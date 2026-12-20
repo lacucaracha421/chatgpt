@@ -115,8 +115,12 @@ export global Comics {
     in-out property <int> other-pages:1;
     in-out property <bool> other-failed;
     in-out property <int> reset-panes;
-    out property <bool> board: source == 1 || source == 4 || (split && selected >= main-count);
-    out property <bool> catalog: source == 0 || source == 3 || (split && !board);
+    in-out property <bool> pick-reader;
+    in-out property <bool> position-saving;
+    callback open-pick(string);
+    callback remember-pick(string,int,int);
+    out property <bool> board: !pick-reader && (source == 1 || source == 4 || (split && selected >= main-count));
+    out property <bool> catalog: pick-reader || source == 0 || source == 3 || (split && !board);
     callback suggest(string);
     callback list-editions();
     callback edition-covers(int,int);

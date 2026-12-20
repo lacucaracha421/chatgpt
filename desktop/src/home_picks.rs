@@ -15,6 +15,9 @@ use std::{
 const SLOTS: usize = 3;
 struct Book {
     id: String,
+    pages: i32,
+    last_page: i32,
+    marked: bool,
     title: String,
     origin: &'static str,
     detail: String,
@@ -26,6 +29,9 @@ impl Book {
     fn row(self) -> MangaPick {
         MangaPick {
             id: self.id.into(),
+            pages: self.pages,
+            last_page: self.last_page,
+            marked: self.marked,
             title: self.title.into(),
             origin: self.origin.into(),
             detail: self.detail.into(),
@@ -52,6 +58,9 @@ fn books(
                 .into_iter()
                 .map(|pick| Book {
                     id: pick.key,
+                    pages: pick.pages,
+                    last_page: pick.last_page,
+                    marked: pick.marked,
                     title: pick.title,
                     detail: pick.detail,
                     origin: pick.origin,
@@ -81,6 +90,9 @@ fn books(
         .map(|w| Book {
             cover: works::decode(root, &w.id, 540),
             id: w.id,
+            pages: 0,
+            last_page: 0,
+            marked: false,
             title: w.title,
             detail: w.subtitle,
             origin: "",

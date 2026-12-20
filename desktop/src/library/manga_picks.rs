@@ -8,6 +8,9 @@ use std::{
 
 pub struct Pick {
     pub key: String,
+    pub pages: i32,
+    pub last_page: i32,
+    pub marked: bool,
     pub title: String,
     pub origin: &'static str,
     pub detail: String,
@@ -123,7 +126,8 @@ pub fn draw_many(
       SELECT work.Id, work.Title, work.FileCount,work.Views,work.Posted,work.Thumb,
         p.group_id IN weekly, p.group_id IN (SELECT group_id FROM saved),
         (SELECT group_concat(t.Value, ' · ') FROM catalog.Tags t WHERE t.WorkId=work.Id AND t.Namespace='artist'),
-        (SELECT group_concat(t.Value, ' · ') FROM catalog.Tags t WHERE t.WorkId=work.Id AND t.Namespace='language')
+        (SELECT group_concat(t.Value, ' · ') FROM catalog.Tags t WHERE t.WorkId=work.Id AND t.Namespace='language'),
+        EXISTS (SELECT 1 FROM main.online_catalog_bookmarks b WHERE b.provider='kHentai' AND b.work_id=CAST(work.Id AS TEXT))
       FROM pool p CROSS JOIN catalog.Works work ON work.Id=(
         SELECT w.Id FROM main.online_catalog_group_members m INDEXED BY online_catalog_group_members_reverse CROSS JOIN catalog.Works w ON w.Id=m.catalog_work_id
         WHERE m.provider='kHentai' AND m.group_id=p.group_id AND
@@ -169,6 +173,9 @@ pub fn draw_many(
                     url,
                     Pick {
                         key: format!("manga:kHentai:{id}"),
+                        pages: pages.max(0).min(i32::MAX as i64) as i32,
+                        last_page: 0,
+                        marked: r.get(10)?,
                         title: r.get(1)?,
                         origin,
                         detail: details.join("  ·  "),
@@ -206,6 +213,14 @@ pub fn draw_many(
         .chain(repeats)
         .take(limit)
         .map(|(id, url, mut pick)| {
+            #[cfg(feature = "home-account")]
+            {
+                pick.last_page = app_lib::library::MemoEditor::catalog_position_on(&db, id as u64)
+                    .ok()
+                    .flatten()
+                    .filter(|n| *n > 0 && *n <= pick.pages as u32)
+                    .unwrap_or_default() as i32;
+            }
             pick.cover = url.as_deref().and_then(|raw| cover(&root, id, raw));
             pick
         })

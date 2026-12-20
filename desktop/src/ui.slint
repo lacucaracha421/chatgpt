@@ -492,7 +492,7 @@ export component Trial inherits Window {
     in property <bool> pick-loading;
     private property <int> threshold: 60;
     callback pick-next(int,int);
-    function pick(kind:int) {
+    public function pick(kind:int) {
         calendar.close-picker();
         pick-mode = kind;
         threshold = 60;
@@ -505,6 +505,7 @@ export component Trial inherits Window {
         else if cards-open {cards-open = false;}
         else if task-index >= 0 {task-index = -1;}
         else if pick-mode >= 0 {
+            if Comics.pick-reader {Comics.session(false);}
             resume-pick = false;
             finish-sources(false);
             picks.reset-detail();
@@ -1408,6 +1409,10 @@ export component Trial inherits Window {
             if !private-mode && !archive-page.back() {leave-archive();}
             keys.focus();
         }
+        else if Comics.pick-reader {
+            if !manga-reader.back() {Comics.session(false);}
+            keys.focus();
+        }
         else if comics-open {
             if !private-mode && !manga-reader.back() && !comics-view.back() {leave-comics();}
             keys.focus();
@@ -1525,6 +1530,10 @@ export component Trial inherits Window {
             if root.work-dialog {return work-view.key(event.text);}
             if ReleaseHub.opened {return editions.key(event);}
             if root.album-open {return album.key(event);}
+            if Comics.pick-reader {
+                if event.text==Key.Escape {root.navigate-back();return accept;}
+                return manga-reader.key(event);
+            }
             if root.pick-mode >= 0 && !Clips.viewing {return picks.key(event);}
             if root.task-index >= root.local-task-count {
                 if event.text == Key.Escape {root.close-extra();}
@@ -2546,7 +2555,7 @@ export component Trial inherits Window {
         dismiss=>{root.navigate-back();keys.focus();}
     }
     manga-reader := MangaReader {
-        visible: root.comics-open && !root.private-mode && Comics.page >= 0;
+        visible: (root.comics-open || Comics.pick-reader) && !root.private-mode && Comics.page >= 0;
         reduced-motion:root.reduced-motion;
         width: parent.width; height: parent.height;
         dismiss => {root.navigate-back();}
@@ -2649,7 +2658,8 @@ export component Trial inherits Window {
         dismiss => {root.close-extra();} privacy => {root.toggle-privacy();}
     }
     picks := PickPanel {
-        visible: root.pick-mode >= 0 && !Clips.viewing;
+        visible: root.pick-mode >= 0 && !Clips.viewing && !Comics.pick-reader;
+        read-book(id)=>{Comics.open-pick(id);keys.focus();}
         can-like:!root.library || root.allow-asset-edit;
         mode: root.pick-mode; threshold: root.threshold;
         rows: root.manga-rows; excluded: root.excluded-count; source-filter: root.manga-source;

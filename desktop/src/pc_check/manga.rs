@@ -98,6 +98,10 @@ pub(super) async fn run(app: &Trial, folder: &Path) {
         !app.get_loading() && app.get_total() == 0
     })
     .await;
+    if std::env::var("LAKOMICS_CHECK_MANGA_EDITS").as_deref() == Ok("pick") {
+        picks(app, folder, &root, &main).await;
+        return;
+    }
     ui.set_source(0);
     ui.set_sort(3);
     app.invoke_show_comics();
@@ -789,4 +793,94 @@ async fn recovery(app: &Trial, folder: &Path, db: &rusqlite::Connection) {
     assert_eq!(ui.get_rows().row_count(), 1);
     assert!(source.exists() && !ui.get_recovery_open());
     println!("Stale preview protection, exact matches, prior bookmarks, historical choice and local list refresh passed");
+}
+
+async fn picks(app: &Trial, folder: &Path, root: &Path, db: &rusqlite::Connection) {
+    let pages = root.join("cache/remote-manga/pages/2");
+    std::fs::create_dir_all(&pages).unwrap();
+    for i in 1..=4u32 {
+        let image = image::RgbImage::from_fn(480, 700, |x, y| {
+            image::Rgb([28 + i as u8 * 25, (y / 5) as u8 + 24, (x / 4) as u8 + 50])
+        });
+        image
+            .save_with_format(pages.join(format!("{i}.bin")), image::ImageFormat::Png)
+            .unwrap();
+    }
+    let ui = app.global::<crate::Comics>();
+    ui.set_source(2);
+    ui.set_spread(false);
+    app.invoke_show_home(Default::default());
+    wait_for(app, "Home for recommendations", || {
+        app.get_home_open() && !app.get_home_loading()
+    })
+    .await;
+    app.invoke_pick(0);
+    let suggested = || {
+        app.get_manga_rows()
+            .iter()
+            .find(|r| r.id == "manga:kHentai:2")
+    };
+    wait_for(app, "online recommendations", || !app.get_pick_loading()).await;
+    let r = suggested().expect("bookmarked edition in the weekly pool");
+    assert_eq!(r.pages, 24);
+    assert!(r.marked);
+    ui.invoke_open_pick(r.id.clone());
+    wait_for(app, "first catalog page", || {
+        ui.get_page() == 0 && !ui.get_reading()
+    })
+    .await;
+    assert!(!ui.get_page_failed(), "cached first page");
+    assert!(ui.get_rows().row_data(0).unwrap().marked, "stored bookmark");
+    ui.invoke_mark(0);
+    wait_for(app, "reader bookmark", || !ui.get_saving()).await;
+    assert!(!suggested().unwrap().marked, "{}", ui.get_notice());
+    assert_eq!(db.query_row("SELECT count(*) FROM online_catalog_bookmarks WHERE provider='kHentai' AND work_id='2'",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+    ui.invoke_read(1);
+    wait_for(app, "second page", || !ui.get_reading()).await;
+    ui.invoke_read(3);
+    wait_for(app, "last stored page", || {
+        !ui.get_reading() && !ui.get_position_saving()
+    })
+    .await;
+    assert_eq!(ui.get_page(), 3);
+    assert!(!ui.get_page_failed());
+    press(app, Key::Tab);
+    delay(180).await;
+    capture(app, &folder.join("pick-reader.jpg"));
+    ui.invoke_read(4);
+    wait_for(app, "uncached page", || !ui.get_reading()).await;
+    assert!(ui.get_page_failed());
+    app.invoke_navigate_back();
+    assert_eq!(ui.get_source(), 2);
+    assert!(
+        app.get_home_open()
+            && app.get_pick_mode() == 0
+            && !ui.get_pick_reader()
+            && ui.get_page() < 0
+    );
+    assert_eq!(
+        app_lib::library::MemoEditor::catalog_position_on(db, 2).unwrap(),
+        Some(4)
+    );
+    app.invoke_pick_next(0, 0);
+    wait_for(app, "new draw with saved progress", || {
+        !app.get_pick_loading()
+    })
+    .await;
+    assert_eq!(suggested().unwrap().last_page, 4);
+    capture(app, &folder.join("pick-continue.jpg"));
+    ui.invoke_open_pick(r.id);
+    wait_for(app, "resume from freshly read position", || {
+        !ui.get_reading() && ui.get_page() == 3
+    })
+    .await;
+    assert!(!ui.get_page_failed());
+    press(app, Key::F8);
+    assert!(
+        app.get_private_mode()
+            && ui.get_page() == -1
+            && !ui.get_pick_reader()
+            && ui.get_rows().row_count() == 0
+    );
+    println!("Catalog pick, stored bookmark, failed-page guard, resume and privacy passed");
 }

@@ -356,7 +356,7 @@ pub fn refresh_gallery(root: &Path, id: &str, safe_only: bool) -> Result<Option<
     .pop())
 }
 
-fn local_root(root: &Path) -> Result<PathBuf, String> {
+pub(super) fn local_root(root: &Path) -> Result<PathBuf, String> {
     if !local(root) {
         return Err(CATALOG_ERROR.into());
     }

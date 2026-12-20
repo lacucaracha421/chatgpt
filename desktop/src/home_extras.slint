@@ -36,7 +36,7 @@ export component TaskPanel inherits Rectangle {
     }
 }
 
-export struct MangaPick { id:string, origin:string, title:string, detail:string, info:string, cover:image }
+export struct MangaPick { id:string, pages:int, last-page:int, marked:bool, origin:string, title:string, detail:string, info:string, cover:image }
 
 export component PickPanel inherits Rectangle {
     progress := BusyDelay { active: root.loading || (root.playing && !root.ready && !root.failed); }
@@ -70,6 +70,7 @@ export component PickPanel inherits Rectangle {
     callback dismiss();
     callback privacy();
     callback work(string);
+    callback read-book(string);
     callback draw(int);
     callback change(int);
     public function key(e: KeyEvent) -> EventResult {
@@ -84,6 +85,7 @@ export component PickPanel inherits Rectangle {
         else if detail-open && e.text == Key.LeftArrow {selected = max(0,selected - 1);}
         else if detail-open && e.text == Key.RightArrow {selected = min(rows.length - 1,selected + 1);}
         else if e.text == Key.Return && mode == 0 && !detail-open {open-card(0);}
+        else if e.text == Key.Return && detail-open {read-book(current.id);}
         else if !loading && (e.text == Key.RightArrow || e.text == Key.DownArrow) {draw(threshold);}
         else {return reject;}
         return accept;
@@ -163,10 +165,17 @@ export component PickPanel inherits Rectangle {
                     Text { y: art.height + 87px; x: 8px; width: parent.width - 16px; height: 20px;
                         text: card.detail; color: Graphite.muted; font-size: Graphite.label; overflow: elide; }
                 }
-                for caption[j] in ["다시 뽑기","이번 실행에서 제외"]: Action {
-                    x: j == 0 ? 0px : parent.width * 0.44; width: j == 0 ? parent.width * 0.44 : parent.width * 0.56;
-                    y: parent.height - 36px; height: 34px; label: caption; busy: root.loading;
-                    trigger => {root.swap(i,j == 1);} shortcut(e) => {root.key(e)}
+                if card.pages>0: Action {
+                    x:0px;y:parent.height - 36px;height:34px;width:parent.width*0.46;
+                    label:card.last-page>0?card.last-page+"쪽부터":"바로 읽기";busy:root.loading;active:true;
+                    trigger=>{root.read-book(card.id);} shortcut(e)=>{root.key(e)}
+                }
+                for caption[j] in ["다시 뽑기",card.pages>0?"제외":"이번 실행에서 제외"]: Action {
+                    x:card.pages>0?parent.width*(j==0?0.46:0.80):j==0?0px:parent.width*0.44;
+                    width:card.pages>0?parent.width*(j==0?0.34:0.20):j==0?parent.width*0.44:parent.width*0.56;
+                    y:parent.height - 36px;height:34px;label:caption;busy:root.loading;
+                    accessible-label:j==1?"이번 실행에서 제외":caption;
+                    trigger=>{root.swap(i,j==1);} shortcut(e)=>{root.key(e)}
                 }
             }
         }
@@ -177,7 +186,7 @@ export component PickPanel inherits Rectangle {
                 source: root.current.cover; image-fit: contain;
             }
             Rectangle {
-                x: parent.inset; width: min(600px, parent.width - self.x - 48px); height: min(308px, parent.height - 24px); clip: true;
+                x: parent.inset; width: min(600px, parent.width - self.x - 48px); height: min(368px, parent.height - 24px); clip: true;
                 Text { y: 0px; height: 24px; text: root.current.origin; color: Graphite.teal; font-size: Graphite.label; font-weight: 600; }
                 name := Text {
                     y: 36px; width: parent.width; height: min(132px,self.preferred-height);
@@ -186,7 +195,13 @@ export component PickPanel inherits Rectangle {
                 }
                 Text { y: name.y + name.height + 20px; width: parent.width; height: 24px; text: root.current.detail;
                     color: Graphite.secondary; font-size: Graphite.body; overflow: elide; }
-                Text { y: name.y + name.height + 56px; width: parent.width; height: 70px; text: root.current.info;
+                if root.current.pages>0: Action {
+                    x:0px;y:parent.height - 44px;width:168px;height:40px;active:true;
+                    label:root.current.last-page>0?root.current.last-page+"쪽부터 계속 읽기":"바로 읽기   Enter";
+                    trigger=>{root.read-book(root.current.id);}shortcut(e)=>{root.key(e)}
+                }
+                if root.current.marked: Text { x:184px;y:parent.height - 44px;height:40px;text:"북마크";vertical-alignment:center;color:Graphite.teal;font-size:Graphite.label; }
+                Text { y: name.y + name.height + 56px; width: parent.width; height: max(0px,min(70px,parent.height - self.y - 50px)); text: root.current.info;
                     color: Graphite.muted; font-size: Graphite.body; wrap: word-wrap; overflow: elide; vertical-alignment: top; }
             }
         }

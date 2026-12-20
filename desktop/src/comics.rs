@@ -16,6 +16,9 @@ use std::{
 };
 mod detail;
 mod reader;
+mod picks;
+#[cfg(feature = "home-account")]
+pub(crate) use picks::bind_positions;
 #[cfg(feature = "home-account")]
 mod somi;
 #[cfg(feature = "home-account")]
@@ -298,6 +301,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
     // A slow network miss must not occupy the workers serving local files.
     let network = online.then(|| cover_workers(6, true, None));
     let tx = cover_workers(4, false, network);
+    picks::attach(app, state.clone(), root.clone());
     bind_catalog(app, state.clone(), root.clone(), tx.clone());
     #[cfg(feature = "home-account")]
     if online && root.is_some() {
@@ -312,6 +316,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         state.pending.store(true, Ordering::Relaxed);
         state.index.store(true, Ordering::Relaxed);
         state.clear();
+        ui.set_pick_reader(false);
         if app.get_private_mode() {
             state.recent.borrow_mut().clear();
         }
@@ -1024,7 +1029,7 @@ fn bind_catalog(
         if !ui.get_editable()
             || ui.get_saving()
             || ui.get_loading()
-            || !matches!(ui.get_source(), 0 | 3 | 5)
+            || (!ui.get_pick_reader() && !matches!(ui.get_source(), 0 | 3 | 5))
         {
             return;
         }

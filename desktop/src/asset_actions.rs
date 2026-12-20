@@ -416,6 +416,7 @@ pub fn attach(
         crate::performers::attach(app, library.root.clone(), move || (get.writer)());
         crate::work_editor::attach(app, library.clone());
         crate::home_picks::bind_likes(app, library.clone());
+        crate::comics::bind_positions(app, library.clone());
         tags::attach(app, library.clone());
         if library.root.is_some() && app.global::<crate::Comics>().get_editable() {
             crate::comics::updates::attach(app, library.clone());
@@ -428,11 +429,14 @@ pub fn attach(
             let Ok(id) = key.parse::<u64>() else {
                 return;
             };
-            if !ui.get_editable() || app.get_private_mode() || !app.get_comics_open() {
+            if !ui.get_editable()
+                || app.get_private_mode()
+                || (!app.get_comics_open() && !ui.get_pick_reader())
+            {
                 return;
             }
             ui.set_saving(true);
-            edits.write(
+            edits.catalog_write(
                 &app,
                 move |editor| {
                     editor
@@ -443,9 +447,30 @@ pub fn attach(
                 move |app, result| {
                     let ui = app.global::<crate::Comics>();
                     ui.set_saving(false);
-                    if app.get_comics_open() && !app.get_private_mode() {
+                    if !app.get_private_mode() {
                         if result.is_ok() {
-                            ui.invoke_saved(key, saved);
+                            if app.get_pick_mode() == 0 {
+                                let rows = app.get_manga_rows();
+                                let id = format!("manga:kHentai:{key}");
+                                if let Some((i, mut row)) =
+                                    rows.iter().enumerate().find(|(_, r)| r.id == id.as_str())
+                                {
+                                    row.marked = saved;
+                                    row.origin =
+                                        match (row.origin.as_str().starts_with("주간 인기"), saved)
+                                        {
+                                            (true, true) => "주간 인기 · 북마크",
+                                            (true, false) => "주간 인기",
+                                            (false, true) => "북마크",
+                                            (false, false) => "북마크 해제",
+                                        }
+                                        .into();
+                                    rows.set_row_data(i, row);
+                                }
+                            }
+                            if app.get_comics_open() || ui.get_pick_reader() {
+                                ui.invoke_saved(key, saved);
+                            }
                         } else {
                             ui.set_notice("북마크 저장 실패".into());
                         }

@@ -118,6 +118,11 @@ export component MangaReader inherits TouchArea {
     callback dismiss();
     in property <bool> reduced-motion;
     Rectangle {background:#0b0b0b;}
+    if Comics.pick-reader && Comics.notice!="": Rectangle {
+        y:parent.height - 110px;height:36px;width:min(360px,parent.width - 64px);
+        background: Graphite.surface; border-radius: Graphite.frame-radius;
+        Text {text:Comics.notice;color:Graphite.ink;font-size:Graphite.body;horizontal-alignment:center;vertical-alignment:center;overflow:elide;}
+    }
     private property <bool> keyboard-tools;
     private property <bool> pointing:open && self.has-hover && !overview;
     private property <bool> near-bar:pointing && (self.mouse-y < 96px || self.mouse-y >= self.height - 96px);
@@ -137,7 +142,7 @@ export component MangaReader inherits TouchArea {
     private property <bool> show-tools:open && !overview && (near-bar || motion.running || keyboard-tools || settings || scrub >= 0);
     private property <float> bars:show-tools ? 1 : 0;
     animate bars {duration:root.reduced-motion ? 0ms : 140ms; easing:ease-out;}
-    private property <bool> has-gallery:Comics.source==2 && Comics.selected>=0 && Comics.selected<Comics.rows.length && Comics.rows[Comics.selected].gallery!="";
+    private property <bool> has-gallery:!Comics.pick-reader && Comics.source==2 && Comics.selected>=0 && Comics.selected<Comics.rows.length && Comics.rows[Comics.selected].gallery!="";
     private property <bool> has-mark:(Comics.catalog || Comics.board) && Comics.editable;
     private property <string> position:(scrub >= 0 ? "" + (scrub+1) : Comics.paired ? (Comics.page+1) + "–" + (Comics.page+2) : "" + (Comics.page+1)) + " / " + Comics.pages;
     changed open=>{

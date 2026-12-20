@@ -286,6 +286,12 @@ fn publish(app: &Trial, data: &RefCell<State>) {
     };
     let media = &card.media;
     #[cfg(feature = "home-account")]
+    if valid && turn.remember && ui.get_pick_reader() && ui.get_editable() {
+        if let Media::Catalog(_, id, _) = media {
+            ui.invoke_remember_pick(id.to_string().into(), start + 1, total);
+        }
+    }
+    #[cfg(feature = "home-account")]
     if valid && turn.remember && ui.get_editable() {
         if let Media::Somi { id, .. } = media {
             let id = id.clone();

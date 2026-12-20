@@ -45,6 +45,36 @@ impl MemoEditor {
         self.0.av_link_pending_count().ok()
     }
 
+    pub fn catalog_position_on(
+        db: &Connection,
+        id: u64,
+    ) -> Result<Option<u32>, super::error::LibraryError> {
+        let key = super::catalog_provider::CatalogWorkIdentity::khentai(id);
+        Ok(super::remote_progress::get_progress_on(
+            db,
+            key.provider.as_str(),
+            &key.provider_work_id,
+        )?
+        .map(|row| row.last_page))
+    }
+
+    pub fn save_catalog_position(
+        &self,
+        id: u64,
+        page: u32,
+        count: u32,
+    ) -> Result<(), super::error::LibraryError> {
+        super::remote_progress::save_progress(
+            &self.0,
+            &super::models::RemoteReadingProgress {
+                identity: super::catalog_provider::CatalogWorkIdentity::khentai(id),
+                last_page: page,
+                page_count: count,
+                last_read_at: String::new(),
+            },
+        )
+    }
+
     pub fn catalog_bookmark(&self, id: u64, saved: bool) -> Result<(), super::error::LibraryError> {
         self.0.set_online_catalog_bookmark(
             &super::catalog_provider::CatalogWorkIdentity::khentai(id),

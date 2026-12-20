@@ -41,6 +41,8 @@ pins, local folders, covers, import and cleanup without changing a user
 library. With `LAKOMICS_CHECK_MANGA_EDITS=setup`, the same check uses a
 generated VCK source and a fresh destination to exercise initial catalog
 installation, Japanese checkpoint reset and remote cache cleanup.
+Use `pick` for offline catalog reading from Home, per-edition bookmarks,
+position updates, unavailable pages, resume and privacy.
 Use the value `review` for a two-pair catalog with independent decisions,
 or `recovery` to exercise local bookmark recovery without a server.
 
@@ -423,7 +425,11 @@ manga and bookmarks. Narrow the source to either list. The combined view
 falls back to collection manga when the catalog has no picks. Replace one
 card or the whole row. Exclusions last until reset or exit. Click a card
 to inspect its cached information or open its collection detail. Enter
-opens the first card. The Windows player defaults to ready videos from
+opens the first card. 바로 읽기 opens the regular catalog reader. With
+`--edit-manga`, change the bookmark for the displayed edition or turn a
+page to save a new position. An unavailable page does not advance it.
+Back returns to the same recommendations or the selected detail.
+The Windows player defaults to ready videos from
 실사 and 애니메이션 under 기타. 출처 설정 selects one or more video folders
 including their descendants. The choice applies to both modes until exit.
 Choose a minimum length for videos or an upper
@@ -434,8 +440,7 @@ The history follows the current source and threshold. Drag the playback
 and volume controls, use Space to pause, M to toggle sound and F to like.
 전체 뷰어 opens the library item in the regular viewer. Back returns to the
 pick. Video exclusions last for the current selection. The generated library
-uses a sample clip. External archive folders
-and online manga reading are not connected.
+uses a sample clip. External archive folders are not connected.
 
 ### Archive
 

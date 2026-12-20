@@ -12,11 +12,17 @@ pub(crate) fn get_progress(
     provider: &str,
     work_id: &str,
 ) -> Result<Option<RemoteReadingProgress>, LibraryError> {
+    get_progress_on(&*library.connection()?, provider, work_id)
+}
+
+pub(super) fn get_progress_on(
+    db: &rusqlite::Connection,
+    provider: &str,
+    work_id: &str,
+) -> Result<Option<RemoteReadingProgress>, LibraryError> {
     validate_identity(provider, work_id)?;
-    library
-        .connection()?
-        .query_row(
-            "SELECT provider, work_id, last_page, page_count, last_read_at
+    db.query_row(
+        "SELECT provider, work_id, last_page, page_count, last_read_at
              FROM remote_reading_progress WHERE provider = ?1 AND work_id = ?2",
             (provider, work_id),
             |row| {
