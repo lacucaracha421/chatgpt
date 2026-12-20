@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 mod books;
 mod kakao;
 mod links;
+mod portraits;
 mod providers;
 
 type Reply = Result<Value, &'static str>;
@@ -104,6 +105,7 @@ impl MemoEditor {
                     serde_json::from_value(work).map_err(|_| "작품 정보 확인 필요")?;
                 Ok(json!(db.update_collection(id, request).map_err(failure)?))
             }
+            "favorite-files" => self.pc_favorite_files(input),
             "record" => Ok(json!(db.collection_work_record(id).map_err(failure)?)),
             "set-record" => {
                 use crate::library::collection_pc::WorkRecordEdit;

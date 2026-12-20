@@ -469,6 +469,11 @@ With asset editing and a connected account, open 최애 캐릭터 from the
 collection sidebar. Choose a container or series, open a profile from the
 next 30 days of birthdays, or change the order with the four arrows under a
 card. Only the visible positions move. Hidden entries keep their positions.
+Use 대표 이미지 변경 from a profile to choose from linked images.
+A manually registered character accepts a file, Explorer drop or pasted
+image instead. Move the picture vertically or use the slider and choose
+바꾸기. A dedicated import is stored separately from gallery listings as
+soon as the file is chosen. Cancel leaves the profile unchanged.
 The editing check exercises a generated Favorites document offline.
 
 Select manga and open 카카오 연결 점검 from the sidebar with editing

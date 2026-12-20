@@ -82,7 +82,7 @@ impl Preview {
         };
         let ui = app.global::<WorkEdit>();
         let page = ui.get_page();
-        let favorites = page == "favorite-grid";
+        let favorites = matches!(page.as_str(), "favorite-grid" | "favorite-cover");
         if (!favorites && page != "assets") || app.get_safe_only() || app.get_private_mode() {
             return;
         }

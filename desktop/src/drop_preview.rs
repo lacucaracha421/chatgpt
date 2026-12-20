@@ -98,6 +98,31 @@ pub fn event(app: &Trial, event: &WindowEvent) -> EventResult {
     {
         return EventResult::PreventDefault;
     }
+    let editor = app.global::<crate::WorkEdit>();
+    if editor.get_opened()
+        && editor.get_page() == "favorite-cover"
+        && matches!(
+            event,
+            WindowEvent::DroppedFile(_)
+                | WindowEvent::HoveredFile(_)
+                | WindowEvent::HoveredFileCancelled
+        )
+    {
+        if let WindowEvent::DroppedFile(path) = event {
+            if editor.get_portrait_manual()
+                && !editor.get_busy()
+                && !app.get_private_mode()
+                && !app.get_safe_only()
+            {
+                if let Some(path) = path.to_str() {
+                    editor.invoke_act("portrait-drop".into(), path.into());
+                } else {
+                    editor.set_notice("파일 경로 확인 필요".into());
+                }
+            }
+        }
+        return EventResult::PreventDefault;
+    }
     // Winit emits one event per file for a single Explorer drop.
     if let WindowEvent::DroppedFile(path) = event {
         let transfer = app.global::<Transfer>();

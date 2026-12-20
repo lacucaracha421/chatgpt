@@ -375,7 +375,9 @@ impl State {
         }
         if (matches!(op, "close" | "back" | "tab")
             || op == "pick"
-                && (page == "books" || page == "info" || matches!(arg, "link" | "remove")))
+                && (page == "books"
+                    || page == "info"
+                    || matches!(arg, "link" | "remove" | "portrait")))
             && ui.get_items().iter().any(|f| {
                 f.edit && f.key != "query" && f.original != f.value
                     || (f.key.starts_with("work:") || page == "range") && f.marked != f.initial
@@ -484,6 +486,9 @@ impl State {
             ui.set_opened(true);
             ui.set_docked(false);
             return self.favorite_index(&ui);
+        }
+        if op == "back" && page == "favorite-cover" {
+            return self.favorite_profile(&ui);
         }
         if self.browsing_favorites() && (op == "back" || op == "tab") {
             return self.link_back(&ui);
@@ -741,6 +746,15 @@ impl Session {
                 if op == "register" {
                     return providers::setup::register(&db.inner, root.as_deref(), data);
                 }
+                if op == "portrait-paste" {
+                    let bytes = links::clipboard_png()?;
+                    return db.inner.pc_paste_portrait(&bytes);
+                }
+                if op == "portrait-file" {
+                    return db
+                        .inner
+                        .pc_import_portrait(std::path::Path::new(text(&data)));
+                }
                 if op == "local-image" {
                     use std::io::Read;
                     let file =
@@ -769,7 +783,16 @@ impl Session {
                     return;
                 }
                 let next = res.and_then(|v| session.state.borrow_mut().result(&ui, op, v));
-                if matches!(op, "links" | "favorites" | "favorite-change") && next.is_ok() {
+                if matches!(
+                    op,
+                    "links"
+                        | "favorites"
+                        | "favorite-change"
+                        | "favorite-files"
+                        | "portrait-paste"
+                        | "portrait-file"
+                ) && next.is_ok()
+                {
                     session.preview.thumbs(&app, session.library.root.clone());
                 }
                 session.run(&app, next);
@@ -835,7 +858,10 @@ pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
             }
         }
         if op == "back" && ui.get_page() == "assets"
-            || ui.get_page() == "favorite-grid" && ui.get_opened() && matches!(&next, Ok(None))
+            || (ui.get_page() == "favorite-grid"
+                || (arg == "portrait" && ui.get_page() == "favorite-cover"))
+                && ui.get_opened()
+                && matches!(&next, Ok(None))
         {
             session.preview.thumbs(&app, session.library.root.clone());
         }

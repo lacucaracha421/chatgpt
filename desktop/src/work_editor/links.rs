@@ -1,10 +1,13 @@
 use super::*;
 mod favorites;
+mod portrait;
+pub(super) use portrait::clipboard_png;
 pub(crate) use favorites::check_favorites;
 
 #[derive(Default)]
 pub(super) struct Links {
     index: Option<favorites::Index>,
+    portrait: portrait::Portrait,
     asset: String,
     query: String,
     offset: usize,
@@ -193,6 +196,17 @@ impl Links {
         let new = key.is_empty();
         let manual = key.starts_with("manual-");
         let mut rows = vec![];
+        if !new {
+            rows.push(row(
+                "portrait",
+                "대표 이미지 변경",
+                if manual {
+                    "외부 파일에서 선택 · 놓기 · 붙여넣기"
+                } else {
+                    "연결된 이미지에서 선택"
+                },
+            ));
+        }
         if new || manual {
             rows.push(field("name", "이름", &f["name"], "필수"));
             rows.push(field("seriesName", "시리즈", &f["seriesName"], ""));
@@ -366,6 +380,10 @@ impl State {
         }]));
         call("asset-picker", json!({"asset":arg}))
     }
+    pub(super) fn favorite_profile(&mut self, ui: &WorkEdit) -> Next {
+        self.links.profile(ui, self.id());
+        Ok(None)
+    }
     pub(super) fn links_open(&mut self, ui: &WorkEdit) -> Next {
         show(ui, "loading", "연결 정보", "", vec![]);
         match self.tab.as_str() {
@@ -393,6 +411,9 @@ impl State {
                 self.saved = !self.id().is_empty();
                 return self.links_open(ui);
             }
+            "favorite-files" | "portrait-file" | "portrait-paste" => {
+                self.links.portrait.loaded(ui, op, v);
+            }
             "favorites" => {
                 self.links.data = v;
                 self.links.favorites(ui, self.id());
@@ -417,6 +438,9 @@ impl State {
     pub(super) fn link_action(&mut self, ui: &WorkEdit, op: &str, arg: &str) -> Next {
         let id = self.id().to_owned();
         let l = &mut self.links;
+        if ui.get_page() == "favorite-cover" {
+            return l.portrait_action(ui, op, arg);
+        }
         if op == "submit" {
             return match ui.get_page().as_str() {
                 "assets" | "asset-picker" => {
@@ -521,6 +545,7 @@ impl State {
                 );
             }
             "cover" => return call("cover", json!({"asset":l.selected["id"]})),
+            "portrait" => return l.open_portrait(ui),
             "manual" | "favorite" => {
                 l.favorite = find(&l.data["doc"]["entries"], "characterId", key)
                     .cloned()

@@ -169,6 +169,7 @@ impl Index {
                     .as_str()
                     .unwrap_or_else(|| text(&c.target["thumbnail"]));
                 WorkEntry {
+                    focus_y: c.entry["coverY"].as_f64().unwrap_or(50.) as f32,
                     hint: cover.into(),
                     original: text(&c.target["folder"]).into(),
                     ..row(&format!("favorite:{}", c.id), c.name, c.label)
@@ -299,6 +300,7 @@ pub(crate) async fn check_favorites(app: &Trial, folder: &std::path::Path) {
     updated["entries"].as_array_mut().unwrap().swap(0, 3);
     state.result(&ui, op, updated).unwrap();
     assert_eq!(ui.get_items().row_data(0).unwrap().label, "다온");
+    super::portrait::check_portraits(app, folder, &mut state, &cover).await;
     state.action(app, "back", "").unwrap();
     assert!(!ui.get_opened());
     println!("Scoped Favorites, birthday profile, thumbnail loading and filtered order passed");

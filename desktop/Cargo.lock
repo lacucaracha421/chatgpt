@@ -2210,6 +2210,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
+ "clipboard-win",
  "drag",
  "futures-channel",
  "glow",
