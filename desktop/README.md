@@ -54,6 +54,25 @@ duplicate's source and collection date. The last inspected folder is
 available for another scan in the same library. For the isolated import
 check, use `LAKOMICS_CHECK_TOOLS=metadata` with `--pc-check`.
 
+For the following `--pc-check` cases, set `LAKOMICS_CHECK_TOOLS` to one
+value per process. Use a fresh output folder and a disposable profile.
+The exchange and upload checks use generated data without live transports.
+
+| Selector | Behavior |
+| --- | --- |
+| `system` | Machine profile, idle timer, power saving and Windows tray |
+| `picks` | Archive sources, exclusions and reset |
+| `activity`, `jobs` | Task controls, job history, local backup and exclusive optimization |
+| `issues`, `uploads` | Sync notices and local queue recovery |
+| `exchange-settings`, `exchange` | Credential and firewall prompts, device selection, drops and transfer history |
+| `pet` | Separate window, playback, placement and activity feedback |
+
+The `pet` case uses the check directory for settings. Optionally set
+`LAKOMICS_CHECK_PET_ZIP` to a custom pet archive to exercise drag and drop
+and selection. The two PC clients share the selected pet and playback
+preferences. Use 설정 → 시스템 → 펫 설정 to preview a motion independently
+of what the pet shows on the desktop.
+
 Set `LAKOMICS_CHECK_WORKS=1` for the collection editor and shelf checks
 within `--pc-check`. They use an isolated catalog with generated works and media.
 
@@ -1027,8 +1046,21 @@ This can immediately send pending changes, including trash moves, and
 apply remote updates. It uses the existing PC settings, credentials and
 sync holds. It handles incremental uploads, incoming captures, metadata,
 albums, classifications, collections, catalog bookmarks, pins and Somi
-state. It does not initiate a historical backfill. The encrypted notes
-and finance vault still requires confirmation of its server in Home.
+state. A previously running upload queue resumes when sending is allowed.
+A paused queue stays paused. In 설정 → 연결 → 업로드 점검·복구, the
+preflight is read-only. Starting a full upload or recovering missing queue
+entries requires explicit confirmation. Use the task center to pause or
+resume work. The encrypted notes and finance vault still requires
+confirmation of its server in Home.
+
+The sidebar's 전송 view uses the existing exchange service and separate
+Windows credential. Choose a peer before dropping files or folders. The
+sender archives folders as ZIP files. Incoming files are saved under
+`Lakomics` in the Windows Downloads folder. 설정 → 시스템 → 전용 키·직접 수신
+shows the server and private-network status. The firewall action applies
+to the running executable and requests Windows administrator approval.
+The fixture checks cancel these prompts without changing credentials or
+firewall rules.
 
 Use 설정 → 연결 → 주소와 키 to manage the saved server, its connection
 and publisher keys, and to check the connection. The UI shows credential
