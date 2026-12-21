@@ -10,11 +10,42 @@ pub(super) async fn check(app: &Trial, folder: &Path, case: &str) {
     let db = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
     db.execute_batch("PRAGMA journal_mode=WAL;SELECT count(*) FROM assets;")
         .unwrap();
+    if case == "uploads" {
+        use app_lib::library::models::{IngestMediaRequest, ImportSource};
+        let file = folder.join("fixture.png");
+        image::RgbImage::new(20, 30).save(&file).unwrap();
+        library
+            .ingest_media(IngestMediaRequest {
+                source_path: file,
+                classification_id: None,
+                source_url: None,
+                collected_at: Some("2026-10-04T00:00:00Z".into()),
+                replace_duplicate_metadata: false,
+                source_published_at: None,
+                creator_name: None,
+                creator_handle: None,
+                creator_url: None,
+                import_source: ImportSource::Direct,
+                import_batch_id: "00000000-0000-4000-8000-00000000abce".into(),
+            })
+            .unwrap();
+        db.execute_batch("UPDATE library_settings SET cloud_sync_enabled=1,cloud_api_base_url='https://fixture.invalid';
+                        DELETE FROM cloud_sync_queue WHERE entity_type='asset'").unwrap();
+        // A generated library without a running supervisor. No transport observes the queue.
+        app.set_server_ready(true);
+    }
     drop(library);
     app.set_library(true);
     app.set_allow_asset_edit(true);
     app.set_library_location(root.to_string_lossy().as_ref().into());
-    crate::pc_tools::attach(app, root.clone(), Rc::new(|| None));
+    let connected = (case == "uploads").then(|| {
+        let owner = std::sync::Arc::new(crate::home_notes::Editor::for_assets(&root).unwrap());
+        let settings = folder.join("library-machine.json");
+        fs::write(&settings, b"{}").unwrap();
+        owner.inner.pc_use_machine_settings(settings);
+        owner
+    });
+    crate::pc_tools::attach(app, root.clone(), Rc::new(move || connected.clone()));
     if case == "picks" {
         return picks(app, folder, &root).await;
     }
@@ -24,6 +55,7 @@ pub(super) async fn check(app: &Trial, folder: &Path, case: &str) {
         "system" => system(app, folder).await,
         "issues" => issues(app, folder, &db).await,
         "jobs" => jobs(app, folder, &db).await,
+        "uploads" => uploads(app, folder, &db).await,
         "metadata" => metadata(app, folder, &db).await,
         "library" => switch(app, folder).await,
         "backups" => backups(app, folder, db).await,
@@ -351,5 +383,75 @@ async fn jobs(app: &Trial, folder: &Path, db: &rusqlite::Connection) {
     assert!(ui.get_status().contains("0개 처리"), "{}", ui.get_status());
     println!(
         "15 jobs, duplicate prevention, shared backup history and exclusive optimization passed"
+    );
+}
+
+async fn uploads(app: &Trial, folder: &Path, db: &rusqlite::Connection) {
+    let ui = app.global::<PcTools>();
+    let queued = || {
+        db.query_row(
+            "SELECT COUNT(*) FROM cloud_sync_queue WHERE entity_type='asset' AND status='pending'",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+    ui.invoke_open("uploads".into());
+    wait_for(app, "upload status", || !ui.get_busy()).await;
+    ui.invoke_act("check".into());
+    wait_for(app, "read-only preflight", || !ui.get_busy()).await;
+    assert_eq!(queued(), 0);
+    assert!(
+        ui.get_rows()
+            .iter()
+            .any(|r| r.action == "prepare" && !r.disabled),
+        "{} {:?}",
+        ui.get_status(),
+        ui.get_rows()
+            .iter()
+            .map(|r| (r.label, r.detail))
+            .collect::<Vec<_>>()
+    );
+    ui.invoke_act("prepare".into());
+    assert_eq!(ui.get_pending(), "start");
+    ui.invoke_back();
+    assert_eq!(queued(), 0);
+    delay(90).await;
+    capture(app, &folder.join("uploads.jpg"));
+    ui.invoke_act("prepare".into());
+    ui.invoke_submit();
+    wait_for(app, "seed fixture only", || !ui.get_busy()).await;
+    assert_eq!(queued(), 1, "{}", ui.get_status());
+    ui.invoke_act("pause".into());
+    wait_for(app, "pause", || !ui.get_busy()).await;
+    db.execute(
+        "UPDATE cloud_sync_queue SET status='uploading' WHERE entity_type='asset'",
+        [],
+    )
+    .unwrap();
+    ui.invoke_act("reconcile".into());
+    ui.invoke_submit();
+    wait_for(app, "recover interrupted", || !ui.get_busy()).await;
+    assert_eq!(queued(), 1);
+    db.execute(
+        "UPDATE cloud_sync_queue SET status='failed' WHERE entity_type='asset'",
+        [],
+    )
+    .unwrap();
+    ui.invoke_act("load".into());
+    wait_for(app, "read failure", || !ui.get_busy()).await;
+    assert!(ui.get_rows().iter().any(|r| r.action == "retry"));
+    ui.invoke_act("retry".into());
+    wait_for(app, "retry failure while paused", || !ui.get_busy()).await;
+    assert_eq!(queued(), 1);
+    assert!(ui.get_rows().iter().any(|r| r.action == "resume"));
+    ui.invoke_act("resume".into());
+    wait_for(app, "resume", || !ui.get_busy()).await;
+    let control: String = db
+        .query_row("SELECT state FROM cloud_backfill_control", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(control, "running");
+    println!(
+        "Fixture preflight, cancel, queue, pause, recover, retry, resume passed without transport"
     );
 }

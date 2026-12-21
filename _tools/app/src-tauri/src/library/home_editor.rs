@@ -25,10 +25,14 @@ pub use inbox::IdleInbox;
 mod style;
 mod media_tools;
 mod series;
+mod uploads;
 
 pub struct MemoEditor(pub(super) Library);
 
 impl MemoEditor {
+    pub fn pc_use_machine_settings(&self, settings: std::path::PathBuf) {
+        self.0.use_machine_settings(settings);
+    }
     pub(crate) fn pc_library(&self) -> &Library {
         &self.0
     }

@@ -137,7 +137,7 @@ impl MemoEditor {
     ) -> Option<PcSync> {
         let settings = super::home_editor::machine_settings()?;
         let config = settings.parent()?.to_owned();
-        self.0.use_machine_settings(settings);
+        self.pc_use_machine_settings(settings);
         let (upload, uploads) = mpsc::sync_channel(1);
         let (poll, polls) = mpsc::sync_channel(1);
         let (capture, captures) = mpsc::sync_channel(1);
@@ -264,7 +264,13 @@ impl MemoEditor {
             while !s.stopped() {
                 let state = upload_pending(&library).unwrap_or_else(Health::from);
                 s.emit(Event::Upload(state));
-                let _ = uploads.recv_timeout(Duration::from_secs(10));
+                let fast = matches!(state, Health::Ready)
+                    && !crate::workload::is_restricted()
+                    && matches!(
+                        library.cloud_backfill_control_state(),
+                        Ok(BackfillControlState::Running)
+                    );
+                let _ = uploads.recv_timeout(Duration::from_secs(if fast { 2 } else { 10 }));
             }
         })?;
         let library = self.0.clone();
@@ -373,13 +379,16 @@ fn upload_pending(library: &Library) -> Result<Health, LibraryError> {
     library.ensure_cloud_send()?;
     // Dispatch only already configured, due publications. Never start or resume a historical scan.
     library.run_saved_mobile_publications()?;
-    if library.cloud_backfill_control_state()? != BackfillControlState::Idle {
+    let control = library.cloud_backfill_control_state()?;
+    if control == BackfillControlState::Paused {
         return Ok(Health::Held);
     }
     let pending: bool = library.connection()?.query_row(
         "SELECT EXISTS(SELECT 1 FROM cloud_sync_queue WHERE entity_type='asset' AND operation='upsert' AND status='pending')",
         [], |r| r.get(0))?;
-    if pending {
+    // A running queue also needs a final empty tick to settle its persisted
+    // state. Never seed here: only explicit confirmation can expand its scope.
+    if pending || control == BackfillControlState::Running {
         let r = library.run_cloud_backfill_cycle()?;
         if r.retry_scheduled + r.permanent_failures > 0 {
             return Ok(Health::Retry);

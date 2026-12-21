@@ -10,6 +10,7 @@ use std::{
 };
 
 mod metadata;
+mod uploads;
 mod jobs;
 mod sync_issues;
 mod backups;
@@ -25,6 +26,7 @@ struct Session {
     chosen: RefCell<Option<PathBuf>>,
     backups: RefCell<serde_json::Value>,
     jobs: jobs::Manager,
+    uploads: uploads::Manager,
 }
 
 fn row(
@@ -113,9 +115,11 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
         chosen: Default::default(),
         backups: Default::default(),
         jobs: Default::default(),
+        uploads: Default::default(),
     });
     system::bind(&state);
     jobs::attach(app, &state);
+    uploads::attach(app, &state);
     let ui = app.global::<PcTools>();
     ui.set_available(true);
     ui.set_writable(app.get_allow_asset_edit());
@@ -130,6 +134,7 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
             "system" => system::handle(&app, &action),
             "issues" if app.get_allow_asset_edit() => sync_issues::handle(&app, &state, &action),
             "jobs" if app.get_allow_asset_edit() => jobs::handle(&app, &state, &action),
+            "uploads" if app.get_allow_asset_edit() => uploads::handle(&app, &state, &action),
             "library" => switch::handle(&app, &state, &action),
             "backups" if app.get_allow_asset_edit() => backups::handle(&app, &state, &action),
             "metadata" if app.get_allow_asset_edit() && !app.get_safe_only() => {

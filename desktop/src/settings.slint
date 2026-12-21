@@ -572,6 +572,11 @@ export component SettingsPage inherits Rectangle {
                         y: 36px + i*48px; label: name; value: root.connection(i==3 ? 4 : i);
                     }
                     Action {
+                        x: parent.width - self.width; y: 0px; width: 174px; height: 32px;
+                        label: "업로드 점검·복구"; enabled: PcTools.writable && !PcTools.busy;
+                        trigger => {PcTools.open("uploads");}
+                    }
+                    Action {
                         x: parent.width - self.width; y: 240px; width: 114px; height: Graphite.row-height;
                         label: "지금 동기화"; enabled: root.ready; background: self.highlighted ? Graphite.control-hover : Graphite.control;
                         trigger => {root.sync();}
