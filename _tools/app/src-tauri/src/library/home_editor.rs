@@ -20,6 +20,7 @@ mod organizer;
 mod inbox;
 mod vault;
 mod cloud;
+mod folders;
 pub use inbox::IdleInbox;
 mod style;
 mod media_tools;

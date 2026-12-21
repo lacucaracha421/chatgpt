@@ -19,6 +19,7 @@ pub(super) async fn check(app: &Trial, folder: &Path, case: &str) {
     delay(90).await;
     match case {
         "metadata" => metadata(app, folder, &db).await,
+        "library" => switch(app, folder).await,
         _ => panic!("Unexpected PC settings check"),
     }
 }
@@ -67,4 +68,31 @@ async fn metadata(app: &Trial, folder: &Path, db: &rusqlite::Connection) {
     println!(
         "Metadata scan, skipped file, folder reuse, timestamp, source and exact duplicate passed"
     );
+}
+
+async fn switch(app: &Trial, folder: &Path) {
+    use crate::pc_tools::switch::{arguments, prepare};
+    let other = folder.join("다른 폴더");
+    fs::create_dir(&other).unwrap();
+    prepare(&other, true, true).unwrap();
+    prepare(&other, false, false).unwrap();
+    let args = [
+        "--video-decoder",
+        "nvdec-copy",
+        "--library",
+        "old",
+        "--edit-assets",
+        "--sync-server",
+    ]
+    .map(std::ffi::OsString::from);
+    let changed = arguments(args.to_vec(), &other).unwrap();
+    assert_eq!(changed[3], other.as_os_str());
+    assert_eq!(args[4..], changed[4..]);
+    assert_eq!(args[..3], changed[..3]);
+    let ui = app.global::<PcTools>();
+    ui.invoke_open("library".into());
+    assert!(ui.get_rows().row_count() > 0);
+    delay(75).await;
+    capture(app, &folder.join("library.jpg"));
+    println!("New library, read-only reopen and launch options passed");
 }

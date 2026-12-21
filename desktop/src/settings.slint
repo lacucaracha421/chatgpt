@@ -522,6 +522,11 @@ export component SettingsPage inherits Rectangle {
                     init=>{if Comics.editable {Comics.local-action("status","");}}
                     Heading { y: 0px; label: "현재 라이브러리"; }
                     Action {
+                        x: parent.width - 344px; y: 0px; width: 148px; height: 32px;
+                        label: "라이브러리 변경"; enabled: PcTools.available && !PcTools.busy;
+                        trigger => {PcTools.open("library");}
+                    }
+                    Action {
                         x: parent.width - 190px; y: 0px; width: 190px; height: 32px;
                         label: "메타데이터 가져오기"; enabled: PcTools.writable && !root.safe-only && !PcTools.busy;
                         trigger => {PcTools.open("metadata");}

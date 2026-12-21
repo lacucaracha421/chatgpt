@@ -10,6 +10,7 @@ use std::{
 };
 
 mod metadata;
+pub(crate) mod switch;
 type Writer = Rc<dyn Fn() -> Option<Arc<Editor>>>;
 type JobResult<T> = Result<T, String>;
 
@@ -17,6 +18,7 @@ struct Session {
     root: PathBuf,
     writer: Writer,
     metadata: RefCell<metadata::Folder>,
+    chosen: RefCell<Option<PathBuf>>,
 }
 
 fn row(
@@ -102,6 +104,7 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
         root,
         writer,
         metadata: Default::default(),
+        chosen: Default::default(),
     });
     let ui = app.global::<PcTools>();
     ui.set_available(true);
@@ -114,6 +117,7 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
             return;
         }
         match ui.get_page().as_str() {
+            "library" => switch::handle(&app, &state, &action),
             "metadata" if app.get_allow_asset_edit() && !app.get_safe_only() => {
                 metadata::handle(&app, &state, &action)
             }

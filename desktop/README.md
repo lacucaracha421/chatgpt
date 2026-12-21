@@ -3,7 +3,7 @@
 
 This guide covers `gallery-native`, the default [PC development target](../AGENTS.md#repository-map-and-compatibility). The [Windows pilot results](../docs/roadmap/shared-native-ui.md#windows-pilot-results) describe earlier measurements. Follow the [component instructions](AGENTS.md) for Windows releases.
 
-The gallery targets Windows only and has its own Cargo package. The window starts at 1280 × 800 and can shrink to 960 × 600. Automated comparisons still use 1280 × 800. The gallery uses generated media by default. An explicit library path opens a read-only session by default. The optional `home-account` feature reuses the desktop backend for Home, Notes and Assets. Optional editors can write to the library. Follow the [data rules](../AGENTS.md#data-credentials-and-user-work).
+The gallery targets Windows only and has its own Cargo package. The window starts at 1280 × 800 and can shrink to 960 × 600. Automated comparisons still use 1280 × 800. The full PC build without arguments reopens the last library read-only or asks for a folder. Use `--demo` for generated media. An explicit library path opens a read-only session by default. The optional `home-account` feature reuses the desktop backend for Home, Notes and Assets. Optional editors can write to the library. Follow the [data rules](../AGENTS.md#data-credentials-and-user-work).
 
 ## Choose a focused check
 
@@ -30,6 +30,14 @@ guards on the actual operation state so a delayed label never delays input.
 Rebuild the native binary once when required. Reuse existing fixtures and
 results for unchanged behavior. For shared changes and releases, follow the
 [repository verification policy](../AGENTS.md#verification) alongside these checks.
+
+Use `--choose-library` to open the folder picker even with a saved library.
+Explicit `--library` paths always take precedence. An empty folder requires
+confirmation to create a library. In 설정 → 라이브러리 → 라이브러리 변경,
+select another folder. The normal save guard must allow shutdown before
+a new process can open it. The new window keeps editor and decoder options.
+A shortcut that names a library continues to open that library. Use
+`LAKOMICS_CHECK_TOOLS=library` with `--pc-check` for isolated setup.
 
 Use 설정 → 라이브러리 → 메타데이터 가져오기 to inspect a folder with
 one V3 `lakomics-x-metadata*.json` file. Review skipped files before

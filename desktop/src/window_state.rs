@@ -78,7 +78,7 @@ pub fn attach_zoom(app: &Trial) {
     });
 }
 
-fn view_path() -> Option<PathBuf> {
+pub(crate) fn view_path() -> Option<PathBuf> {
     #[cfg(windows)]
     let config = PathBuf::from(env::var_os("APPDATA")?);
     #[cfg(not(windows))]
@@ -119,6 +119,7 @@ fn view_settings(app: &Trial) -> Value {
         "duration": app.get_preferred_duration(),
         "info": app.get_preferred_info(),
         "sidebarLibrary": library_key(app),
+        "recentLibrary":app.get_library_location().as_str(),
         "metadataFolder": app.global::<super::PcTools>().get_recent_folder().as_str(),
         "openedFolders": app.global::<super::IndexTree>().get_opened_folders().iter()
             .map(|id| id.to_string()).collect::<Vec<_>>(),
@@ -431,6 +432,10 @@ fn restore_window(app: &Trial, path: &Path, view: Option<PathBuf>) {
             }
             if app.get_memo_pending() {
                 app.invoke_close_memos();
+                return CloseRequestResponse::KeepWindowShown;
+            }
+            #[cfg(feature = "home-account")]
+            if !crate::pc_tools::switch::complete(&app) {
                 return CloseRequestResponse::KeepWindowShown;
             }
         }
