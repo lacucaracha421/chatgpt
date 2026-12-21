@@ -264,7 +264,7 @@ test('Anthropic request carries a base64 image block, the structured schema, Kor
   assert.match(call.body.system, /"source":"Jeff"/);
   const schema = call.body.output_config.format.schema;
   assert.deepEqual(Object.keys(schema.properties), ['lines']);
-  assert.deepEqual(schema.properties.lines.items.required, ['original', 'korean', 'kind', 'box']);
+  assert.deepEqual(schema.properties.lines.items.required, ['box', 'original', 'kind', 'korean']);
   assert.deepEqual(schema.properties.lines.items.properties.kind, {type: 'string', enum: ['dialogue', 'sfx']});
   assert.match(call.body.system, /"kind" is "sfx" for a sound effect/);
   assertBoxSchema(schema);
@@ -1646,4 +1646,97 @@ test('document scroll throttles pageOccluders within 80ms and skips probe when o
   await f.timer.advance(100);
   assert.equal(hits, 0, 'offscreen image must not call elementsFromPoint');
   f.actions.destroy(); f.close();
+});
+
+test('SCHEMA_GEMINI lists box first and instruction covers gikun ruby, full vertical bubbles, and small bubbles', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(core.join('\n'), ctx);
+  const {SCHEMA, SCHEMA_GEMINI, instruction} = ctx.LakomicsTranslationCore.image;
+  assert.deepEqual(plain(Object.keys(SCHEMA.properties.lines.items.properties)), ['box', 'original', 'kind', 'korean']);
+  assert.deepEqual(plain(SCHEMA.properties.lines.items.required), ['box', 'original', 'kind', 'korean']);
+  assert.deepEqual(plain(Object.keys(SCHEMA_GEMINI.properties.lines.items.properties)), ['box', 'original', 'kind', 'korean']);
+  assert.deepEqual(plain(SCHEMA_GEMINI.properties.lines.items.required), ['box', 'original', 'kind', 'korean']);
+  const text = instruction([], {convention: 'gemini'});
+  assert.match(text, /leftmost stroke to the rightmost stroke/i);
+  assert.match(text, /gikun\/ateji ruby/i);
+  assert.match(text, /include the ruby area inside "box"/i);
+  assert.match(text, /small, short bubbles/i);
+  assert.match(text, /\{box, original, kind, korean\}/);
+});
+
+function makeCanvas(w, h, bg = [40, 40, 40, 255]) {
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < data.length; i += 4) data.set(bg, i);
+  const set = (x, y, rgba) => { if (x >= 0 && x < w && y >= 0 && y < h) data.set(rgba, (y * w + x) * 4); };
+  const fill = (x0, y0, x1, y1, rgba) => { for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) set(x, y, rgba); };
+  return {width: w, height: h, data, set, fill};
+}
+
+test('refineBoxes expands a partial strip inside an enclosed bubble, aborts open leaks, snaps clipped edges, and drops duplicate fragments', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(core.join('\n'), ctx);
+  const {refineBoxes} = ctx.LakomicsTranslationCore.image;
+
+  // Enclosed white shout bubble [96..150, 10..108] with 2px black border inside a dark 160x120 panel (~23% area).
+  const enc = makeCanvas(160, 120, [30, 30, 30, 255]);
+  enc.fill(94, 8, 152, 110, [0, 0, 0, 255]);
+  enc.fill(96, 10, 150, 108, [255, 255, 255, 255]);
+  // Left column ink (inside model's partial strip x=100..118) and missed right column ink (x=132..144).
+  enc.fill(104, 20, 112, 92, [10, 10, 10, 255]);
+  enc.fill(132, 18, 144, 90, [10, 10, 10, 255]);
+  const [expanded] = refineBoxes(enc, [{
+    original: '人間が色欲してる！', korean: '달링이 색욕을 부리고 있어!', kind: 'dialogue',
+    paper: '#ffffff', paperFlat: true,
+    box: {x0: Math.round(100 / 160 * 1000), y0: Math.round(16 / 120 * 1000), x1: Math.round(118 / 160 * 1000), y1: Math.round(102 / 120 * 1000)},
+  }]);
+  // Expanded box covers both columns (x=104..144 => 650..900) while staying inside the bubble border (x=96..150 => 600..938).
+  assert.ok(expanded.box.x0 >= 600 && expanded.box.x0 <= 650, `expected x0 in [600,650], got ${expanded.box.x0}`);
+  assert.ok(expanded.box.x1 >= 900 && expanded.box.x1 <= 938, `expected x1 in [900,938], got ${expanded.box.x1}`);
+
+  // Open/borderless white background touching image edge: flood-fill aborts, edge snap picks up 3px clipped stroke.
+  const open = makeCanvas(100, 100, [255, 255, 255, 255]);
+  open.fill(40, 30, 44, 50, [0, 0, 0, 255]); // clipped ink just right of x=40
+  const origBox = {x0: 200, y0: 280, x1: 400, y1: 520};
+  const [snapped] = refineBoxes(open, [{
+    original: 'はーい', korean: '네~', kind: 'dialogue',
+    paper: '#ffffff', paperFlat: true, box: origBox,
+  }]);
+  // x1 nudged past x=44 + 1px paper margin (= 45 => 450), NOT blown across the whole white canvas.
+  assert.equal(snapped.box.x1, 450);
+  assert.equal(snapped.box.x0, 200);
+
+  // Duplicate-fragment suppression works even with pixels = null.
+  const deduped = refineBoxes(null, [
+    {original: '人間が色欲してる！', korean: '달링이 색욕을 부리고 있어!', kind: 'dialogue', box: {x0: 600, y0: 100, x1: 900, y1: 900}},
+    {original: '色欲', korean: '혼자서', kind: 'dialogue', box: {x0: 760, y0: 480, x1: 920, y1: 600}},
+    {original: '色欲', korean: '두근', kind: 'sfx', box: {x0: 760, y0: 480, x1: 920, y1: 600}},
+  ]);
+  assert.equal(deduped.length, 2);
+  assert.deepEqual(deduped.map(l => l.kind), ['dialogue', 'sfx']);
+});
+
+test('fitCover wraps long unspaced scream inside tight vertical bubble and allows shout font up to 42px', () => {
+  const f = page(), {fitCover} = f.w.LakomicsContextImage;
+  const scream = fitCover({
+    box: {x: 100, y: 100, w: 60, h: 160}, W: 400, H: 400, chars: 10,
+    measure: (size, r, padX, _padY, wrap) => {
+      const avail = Math.max(1, r.w - 2 * padX);
+      const textW = 10 * size;
+      return wrap
+        ? {overflow: 0, height: Math.ceil(textW / avail) * size * 1.22}
+        : {overflow: Math.max(0, textW - avail), height: size * 1.22};
+    },
+  });
+  assert.equal(scream.wrap, true);
+  assert.equal(scream.fallback, false);
+  assert.ok(scream.w <= 76, `wrapped scream stays within tight bubble width, got ${scream.w}`);
+  assert.ok(scream.f >= 11, `font stays readable, got ${scream.f}`);
+
+  const shout = fitCover({
+    box: {x: 20, y: 20, w: 300, h: 300}, W: 400, H: 400, chars: 2,
+    measure: size => ({overflow: 0, height: size * 1.22}),
+  });
+  assert.equal(shout.f, 42);
+  assert.equal(shout.fallback, false);
+  f.close();
 });

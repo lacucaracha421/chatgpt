@@ -74,7 +74,7 @@
   function fitCover({ box, W, H, chars = 1, measure, obstacles = [] }) {
     const short = Math.min(box.w, box.h), bleed = clamp(Math.round(short * .1), 4, 8);
     const pad = clamp(Math.round(short * .08), 2, 6);
-    const start = clamp(Math.round(Math.sqrt(box.w * box.h / Math.max(1, chars)) * .85 * 2) / 2, PAPER_MIN_FONT, 32);
+    const start = clamp(Math.round(Math.sqrt(box.w * box.h / Math.max(1, chars)) * .85 * 2) / 2, PAPER_MIN_FONT, 42);
     const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
     const r = { ...box };
     const grow = (axis, target) => {
@@ -94,14 +94,24 @@
       return true;
     };
     grow("x", box.w + 2 * bleed); grow("y", box.h + 2 * bleed);
+    const tight = { ...r };
     const fits = f => { const m = measure(f, r, pad, pad, false); return m.overflow <= .5 && m.height <= r.h - 2 * pad + .5; };
     const blocked = obstacles.some(b => b.x < box.x + box.w + 2 && b.x + b.w > box.x - 2 && b.y < box.y + box.h + 2 && b.y + b.h > box.y - 2);
     const largest = () => { if (!blocked) for (let f = start; f >= PAPER_MIN_FONT; f -= .5) if (fits(f)) return f; return 0; };
     let f = largest();
-    const maxW = Math.max(r.w, Math.min(Math.max(1, W - 8), Math.max(r.w * 1.7, r.w + 48)));
+    const maxW = Math.max(r.w, Math.min(Math.max(1, W - 8), box.h > box.w * 1.3 ? Math.max(r.w * 1.35, r.w + 24) : Math.max(r.w * 1.7, r.w + 48)));
     while (!f && grow("x", Math.min(maxW, r.w + 8))) f = largest();
     while (!f && grow("y", Math.min(H, r.h + 4))) f = largest();
-    return { ...r, f: f || PAPER_MIN_FONT, padX: pad, padY: pad, wrap: false, fallback: !f };
+    let wrap = false;
+    if (!f && !blocked && measure(PAPER_MIN_FONT, tight, pad, pad, false).overflow > .5) {
+      for (let size = start; size >= PAPER_MIN_FONT; size -= .5) {
+        const m = measure(size, tight, pad, pad, true);
+        if (m.overflow <= .5 && m.height <= tight.h - 2 * pad + .5) {
+          f = size; Object.assign(r, tight); wrap = true; break;
+        }
+      }
+    }
+    return { ...r, f: f || PAPER_MIN_FONT, padX: pad, padY: pad, wrap, fallback: !f };
   }
   // All variants use premeasured whole words. Never trade legibility for separation.
   function noteVariants(fit, { W, H }, measure) {

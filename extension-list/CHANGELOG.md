@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.0.0 — 2026-12-21
+
+- **Image translation**: Reordered `box` ahead of text fields in structured schemas, upgraded prompts for full multi-column vertical Japanese bubbles, gikun/ateji ruby meaning and bounds, and small short bubbles. Added pixel-based `refineBoxes` (enclosed speech-bubble flood-fill, edge ink-bleed snap, and overlapping duplicate-fragment suppression), long unspaced scream wrapping with a 42 px shout cap and tighter vertical bubble widths, softer paper-cover corners, `thinkingLevel: "medium"` for Gemini image requests, a text-only residual CJK cleanup pass, persistent IndexedDB LRU caching (200 images), `name=large` X media upgrades, 400 KB PNG pass-through cap, `max_tokens: 8192`, and throttled 4×4 occluder checks.
+- **YouTube subtitles**: Added parallel speculative first-chunk translation, cross-provider `glossaryModel` support, adaptive 120-word first chunk on long transcripts, `meta.title` dictionary matching, dangling-ending merges with speaker guards, Japanese clause breaks, extreme cue splitting, 40 s attempt / 120 s budget timeouts, shared per-provider 429 cooldowns with jitter, and background Kotoba health prefetching.
+- **X translation**: Added synchronous in-memory cache fast paths, dedicated interactive lane for image/context calls, consolidated `{ dictionary, posts }` batch payloads with escaping, cross batch/single in-flight deduplication, read-only hashtag/mention link hints, SNS tone instructions, fallback retry/split hardening, fence stripping, and Korean middle-dot normalization.
+
 ## Source update on 2026-12-17
 
 - Added **이 페이지 번역** to the browser menu in `33620d48`. Google Translate starts the first translation. Users can switch to AI or show the original text.

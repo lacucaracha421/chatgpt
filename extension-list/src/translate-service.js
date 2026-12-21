@@ -357,11 +357,14 @@
     const system = body.messages.filter(item => item.role === "system").map(item => item.content).join("\n\n");
     const schema = body.response_format?.json_schema?.schema;
     const hasImage = body.messages.some(item => Array.isArray(item.content) && item.content.some(part => part?.type === "image_url"));
+    const thinkingConfig = hasImage && meta?.thinkingConfig?.thinkingLevel === "low"
+      ? { ...meta.thinkingConfig, thinkingLevel: "medium" }
+      : meta?.thinkingConfig;
     const generationConfig = {
       ...(Number.isFinite(body.temperature) ? { temperature: body.temperature } : {}),
       ...(Number.isFinite(body.max_tokens) ? { maxOutputTokens: body.max_tokens } : {}),
       ...(schema ? { responseMimeType: "application/json", responseJsonSchema: schema } : {}),
-      ...(meta?.thinkingConfig ? { thinkingConfig: meta.thinkingConfig } : {}),
+      ...(thinkingConfig ? { thinkingConfig } : {}),
       ...(hasImage ? { mediaResolution: "MEDIA_RESOLUTION_HIGH" } : {}),
     };
     return {
@@ -1400,7 +1403,10 @@
           }
         }
       }
-      if (lines) for (const line of lines) if (line.box) Object.assign(line, core.image.paperSample(prepared.pixels, line.box));
+      if (lines) {
+        for (const line of lines) if (line.box) Object.assign(line, core.image.paperSample(prepared.pixels, line.box));
+        if (core.image.refineBoxes) lines = core.image.refineBoxes(prepared.pixels, lines);
+      }
       if (!lines) return { ok: false, code: "invalid_translation" };
       if (imageKey && epoch === generation) {
         const entry = { lines: cloneImageLines(lines), model: result.model, usedAt: Date.now() };

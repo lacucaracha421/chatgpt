@@ -198,7 +198,7 @@ test('direct Google Gemini API handles X single, batch, context, page, image and
   const img = await context.LakomicsTranslation.handle({ type: 'translation:image', dataUrl: 'data:image/png;base64,AAAA' }, pageSender);
   assert.equal(img.ok, true);
   assert.equal(requests[3].url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-carbon:generateContent');
-  assert.deepEqual(requests[3].body.generationConfig.thinkingConfig, { thinkingLevel: 'low' });
+  assert.deepEqual(requests[3].body.generationConfig.thinkingConfig, { thinkingLevel: 'medium' });
   assert.equal(requests[3].body.generationConfig.mediaResolution, 'MEDIA_RESOLUTION_HIGH');
   assert.deepEqual(requests[3].body.contents[0].parts[0], { inlineData: { mimeType: 'image/png', data: 'AAAA' } });
   assert.deepEqual({ ...img.lines[0].box }, { x0: 200, y0: 100, x1: 500, y1: 300 });
@@ -329,4 +329,44 @@ test('options page exposes Google Gemini key card and links YouTube Gemini model
   assert.equal(w.document.querySelector('#translation-gemini-key-state').textContent, '✓ 저장됨');
   assert.match(w.document.querySelector('#youtube-model-key-meta').textContent, /Google Gemini 키/);
   dom.window.close();
+});
+
+test('Gemini thinkingLevel upgrades low to medium for image requests only and keeps minimal unchanged', async () => {
+  const { context, requests } = createWorker(translationSources, {
+    stored: {
+      'lakomics:translation:storage-v4': true,
+      'lakomics:translation:cache-indexeddb-v1': true,
+      'lakomics:translation:v1': {
+        enabled: true, geminiApiKey: 'AIza-test-key',
+        model: 'gemini:gemini-3.1-flash-lite', contextModel: 'gemini:gemini-4-hydrogen',
+        imageModel: 'gemini:gemini-4-hydrogen', fallbackModel: '',
+      },
+    },
+    fetchImpl: async (_url, init) => {
+      const payload = JSON.parse(init.body);
+      const isImage = payload.contents?.some(c => c.parts?.some(p => p.inlineData));
+      return {
+        ok: true, status: 200,
+        async json() {
+          return {
+            candidates: [{
+              finishReason: 'STOP',
+              content: { parts: [{ text: isImage ? JSON.stringify({ lines: [{ box: [10, 20, 30, 40], original: 'テスト', kind: 'dialogue', korean: '테스트' }] }) : '안녕' }] },
+            }],
+          };
+        },
+      };
+    },
+  });
+  context.LakomicsTranslationCore.image.fromDataUrl = () => ({ mediaType: 'image/png', bytes: new Uint8Array([1]) });
+  context.LakomicsTranslationCore.image.prepare = async () => ({ width: 200, height: 200, mediaType: 'image/png', base64: 'AAAA', pixels: null });
+
+  await context.LakomicsTranslation.handle({ type: 'translation:request', text: 'hi' }, pageSender);
+  await context.LakomicsTranslation.handle({ type: 'translation:context', kind: 'translate.ko.inline', text: 'hello' }, pageSender);
+  await context.LakomicsTranslation.handle({ type: 'translation:image', dataUrl: 'data:image/png;base64,AAAA' }, pageSender);
+
+  assert.deepEqual(requests[0].body.generationConfig.thinkingConfig, { thinkingLevel: 'minimal' });
+  assert.deepEqual(requests[1].body.generationConfig.thinkingConfig, { thinkingLevel: 'low' });
+  assert.deepEqual(requests[2].body.generationConfig.thinkingConfig, { thinkingLevel: 'medium' });
+  assert.equal(requests[2].body.generationConfig.mediaResolution, 'MEDIA_RESOLUTION_HIGH');
 });
