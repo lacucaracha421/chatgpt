@@ -361,6 +361,10 @@ fn bind_tail(app: &Trial, root: PathBuf, items: layout::Catalog, query: Query) {
                 append(app.get_video_states(), rows.iter().map(|r| r.preparation));
                 append(app.get_likes(), rows.iter().map(|r| r.favorite));
                 append(
+                    app.global::<crate::SeriesHub>().get_marks(),
+                    rows.iter().map(|r| r.class_mark.as_str().into()),
+                );
+                append(
                     app.get_titles(),
                     rows.iter().map(|r| r.title.as_str().into()),
                 );
@@ -434,6 +438,7 @@ impl Media {
                 }
                 app.set_video_states(model(vec![0; ids.len()]));
                 app.set_video_lengths(model(lengths));
+                app.global::<crate::SeriesHub>().set_marks(model(vec![]));
                 app.set_likes(model(ids.iter().copied().map(captions::liked).collect()));
                 captions.bind(app, ids.clone());
                 app.set_details(details::samples(
@@ -465,6 +470,7 @@ impl Media {
                         .collect(),
                 ));
                 bind_catalog_video(app, items.clone());
+                app.global::<crate::SeriesHub>().set_marks(model(rows.iter().map(|r|r.class_mark.as_str().into()).collect()));
                 app.set_likes(model(rows.iter().map(|i| i.favorite).collect()));
                 app.set_titles(model(
                     rows.iter()
@@ -734,6 +740,25 @@ fn bind_folders(app: &Trial, root: PathBuf) {
                         }
                         let model = app.global::<crate::IndexTree>().get_groups();
                         for (i, mut group) in model.iter().enumerate() {
+                            // The background folder pass can finish after the
+                            // active shelf has already published projected counts.
+                            if group.owner == app.get_series_id() && !app.get_series_loading() {
+                                if group.count >= 0 {
+                                    continue;
+                                }
+                                let hub = app.global::<crate::SeriesHub>();
+                                let current = hub.get_current();
+                                let active = (current.kind == "group" && current.id == group.group_key)
+                                    .then_some(current)
+                                    .or_else(|| hub.get_cards().iter().find(|c| {
+                                        c.kind == "group" && c.id == group.group_key
+                                    }));
+                                if let Some(card) = active {
+                                    group.count = card.count;
+                                    model.set_row_data(i, group);
+                                    continue;
+                                }
+                            }
                             group.count = counts.get(group.group_key.as_str()).copied().unwrap_or(0);
                             model.set_row_data(i, group);
                         }

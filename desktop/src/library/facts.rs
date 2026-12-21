@@ -4,6 +4,12 @@ use std::path::Path;
 
 #[derive(Default)]
 pub struct Facts {
+    pub class_state: String,
+    pub class_name: String,
+    pub class_target: String,
+    pub class_hash: String,
+    pub class_asset: String,
+    pub can_clear: bool,
     pub source: String,
     pub creator: [String; 3],
     pub works: Vec<(String, String, String, String)>,
@@ -164,6 +170,23 @@ pub fn facts(root: &Path, id: &str, safe_only: bool, series: &str) -> Result<Fac
         })
         .map_err(|_| CATALOG_ERROR)?;
     if !series.is_empty() && !safe_only {
+        #[cfg(feature = "home-account")]
+        if let Some(p) =
+            app_lib::library::character_triage::placements(&tx, &root, series, Some(id))
+                .map_err(|_| CATALOG_ERROR)?
+                .pop()
+        {
+            result.class_state = p.state;
+            result.class_name = if p.count > 1 {
+                format!("{} 외 {}명", p.name, p.count - 1)
+            } else {
+                p.name
+            };
+            result.class_target = p.target;
+            result.class_hash = p.hash;
+            result.class_asset = p.asset;
+            result.can_clear = p.can_clear;
+        }
         result.characters = tx
             .prepare(
                 "WITH links(id,reference) AS (

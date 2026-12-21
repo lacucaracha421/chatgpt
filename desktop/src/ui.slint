@@ -2066,6 +2066,7 @@ export component Trial inherits Window {
         matching:root.matching-count; selection:root.marked-indices;
         folders:root.folders; pick(i)=>{root.pick-folder(i);}
         available:!root.loading && !root.folder-saving && !root.series-loading && !SeriesHub.saving;
+        shortcut(e)=>{root.nav-key(e)}
     }
     series-shelf := SeriesShelf {
         visible: root.grid-visible && root.in-series && !root.private-mode;
@@ -2175,6 +2176,28 @@ export component Trial inherits Window {
                 if !checked && (root.selected == index || root.menu-index == index): Rectangle {
                     border-width: 2px; border-color: Graphite.focus; border-radius: Graphite.tile-radius;
                     Rectangle { width: parent.width - 4px; height: parent.height - 4px; border-width: 1px; border-color: Graphite.bg; border-radius: 1px; }
+                }
+                private property <string> class-mark: !masked && !root.series-loading && root.in-series && SeriesHub.show-marks
+                    && preparation == 0 && index >= 0 && index < SeriesHub.marks.length ? SeriesHub.marks[index] : "";
+                if class-mark != "" && tile.h >= 40px && tile.w >= 54px: Rectangle {
+                    private property <string> caption: parent.class-mark;
+                    private property <length> left-pad: parent.checked ? 26px : 6px;
+                    private property <length> right-pad: root.likes[parent.index] ? 30px : 6px;
+                    private property <length> avail: max(0px, tile.w - left-pad - right-pad);
+                    visible: avail >= 28px;
+                    x: left-pad; y: 6px; height: 20px;
+                    width: min(avail, mark-label.preferred-width + 12px);
+                    background: #0b0b0bcc;
+                    border-width: 1px; border-color: #ffffff24;
+                    border-radius: Graphite.mark-radius;
+                    clip: true;
+                    mark-label := Text {
+                        x: 6px; width: max(0px, parent.width - 12px);
+                        text: parent.caption;
+                        color: Graphite.media-ink;
+                        font-size: Graphite.caption; font-weight: 600;
+                        vertical-alignment: center; overflow: elide;
+                    }
                 }
                 tile-hit := TouchArea {
                     changed has-hover => {
@@ -3020,6 +3043,7 @@ export component Trial inherits Window {
     if SeriesHub.popover && !root.private-mode: SeriesMenu {
         finished=>{keys.focus();}
         unfold=>{series-shelf.unfold();}
+        privacy=>{root.toggle-privacy();}
     }
     if SeriesHub.dialog != "" && !SeriesHub.popover && !root.private-mode: SeriesDialog {
         safe-only: root.safe-only;

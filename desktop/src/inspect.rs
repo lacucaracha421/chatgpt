@@ -104,6 +104,12 @@ fn present(data: library::Facts) -> Facts {
                 .collect::<Vec<_>>(),
         )),
         source_label: label.into(),
+        class_state:data.class_state.as_str().into(),
+        class_name:data.class_name.as_str().into(),
+        class_target:data.class_target.as_str().into(),
+        class_hash:data.class_hash.as_str().into(),
+        class_asset:data.class_asset.as_str().into(),
+        can_clear:data.can_clear,
         source: data.source.as_str().into(),
         folders: data
             .folders

@@ -707,7 +707,7 @@ impl Controller {
             owner.state.borrow_mut().catalog = owner.catalog(app, &inbox, &Value::Null);
             owner.render(app);
             owner.state.borrow_mut().inbox = inbox;
-            if app.get_auto_assets() {
+            if app.get_auto_assets() || !owner.scope.borrow().is_empty() {
                 owner.scan(app);
             }
         });
@@ -737,30 +737,33 @@ impl Controller {
             return;
         }
         let inbox = owner.state.borrow().inbox.clone();
-        owner.query(app, "scan", Value::Null, move |owner, app, out| {
-            let ui = app.global::<Discovery>();
-            ui.set_scanning(false);
-            if ui.get_saving() || owner.state.borrow().inbox.is_null() {
-                return;
-            }
-            let scan = match out {
-                Ok(v) => v,
-                Err(e) => {
-                    ui.set_notice(e.into());
+        owner.query(
+            app,
+            "scan",
+            Value::String(owner.scope.borrow().clone()),
+            move |owner, app, out| {
+                let ui = app.global::<Discovery>();
+                ui.set_scanning(false);
+                if ui.get_saving() || owner.state.borrow().inbox.is_null() {
                     return;
                 }
-            };
-            if scan["named"] == false {
-                ui.set_notice("이름 비교 실패 · 태그와 외형에 따른 제안만 표시".into());
-            } else if scan["skipped"].as_u64().unwrap_or(0) > 0 {
-                ui.set_notice(
-                    format!("이미지 {}장 이름 읽기 실패", scan["skipped"]).into(),
-                );
-            }
-            let catalog = owner.catalog(app, &inbox, &scan);
-            owner.state.borrow_mut().absorb(catalog);
-            owner.render(app);
-        });
+                let scan = match out {
+                    Ok(v) => v,
+                    Err(e) => {
+                        ui.set_notice(e.into());
+                        return;
+                    }
+                };
+                if scan["named"] == false {
+                    ui.set_notice("이름 비교 실패 · 태그와 외형에 따른 제안만 표시".into());
+                } else if scan["skipped"].as_u64().unwrap_or(0) > 0 {
+                    ui.set_notice(format!("이미지 {}장 이름 읽기 실패", scan["skipped"]).into());
+                }
+                let catalog = owner.catalog(app, &inbox, &scan);
+                owner.state.borrow_mut().absorb(catalog);
+                owner.render(app);
+            },
+        );
     }
     fn run(self: &Rc<Self>, app: &Trial, op: &str, i: usize) {
         let ui = app.global::<Discovery>();

@@ -16,6 +16,8 @@ pub struct Series {
     pub entries: Vec<SeriesEntry>,
     pub folders: Vec<String>,
     pub all: i32,
+    pub confirmed: i32,
+    pub estimated: i32,
     pub unclassified: i32,
     pub needs_review: i32,
     pub excluded: i32,
@@ -48,7 +50,7 @@ const BASE: &str = "WITH RECURSIVE folders(id) AS (
     SELECT id,parent_id FROM classification_entries WHERE id=?1
     UNION SELECT e.id,e.parent_id FROM classification_entries e JOIN ancestors a ON e.id=a.parent_id
 ), targets AS MATERIALIZED (
-    SELECT t.id,t.role,m.group_id FROM character_targets t
+    SELECT t.id,t.role,coalesce(m.group_id,t.extras_group_id) AS group_id FROM character_targets t
     LEFT JOIN character_group_members m ON m.target_id=t.id
     WHERE t.series_classification_id=?1
 ";
@@ -66,6 +68,48 @@ const MEMBERS: &str = "), memberships(target_id,asset_id,accepted) AS (
        OR (m.accepted=1 AND EXISTS(SELECT 1 FROM asset_classifications ac WHERE ac.asset_id=m.asset_id AND ac.classification_id IN (SELECT id FROM ancestors)))
 )";
 
+type Classes = HashMap<String, (String, String, String)>;
+
+pub(super) fn classes(db: &Connection, root: &Path, id: &str) -> rusqlite::Result<Classes> {
+    #[cfg(feature = "home-account")]
+    return Ok(
+        app_lib::library::character_triage::placements(db, root, id, None)?
+            .into_iter()
+            .map(|p| (p.asset, (p.state, p.target, p.name)))
+            .collect(),
+    );
+    #[cfg(not(feature = "home-account"))]
+    {
+        let _ = (db, root, id);
+        Ok(Classes::new())
+    }
+}
+pub(super) fn projected(classes: &Classes, filter: &str) -> String {
+    let members = filter.contains(':');
+    let list = classes
+        .iter()
+        .filter(|(_, (state, _, _))| {
+            if members { matches!(state.as_str(), "estimated" | "extras") } else { state == filter }
+        })
+        .map(|(id, (_, target, _))| (id, target))
+        .collect::<Vec<_>>();
+    serde_json::to_string(&list).unwrap_or_default()
+}
+fn with_estimates(slot: &str) -> String {
+    // Preserve an old work-only decision for undo, but hide that membership
+    // while the image is deliberately archived as background.
+    MEMBERS.replace(
+        "), members AS (",
+        &format!(" UNION ALL SELECT t.id,j.value->>0,0 FROM json_each({slot}) j
+            JOIN targets t ON t.id=(j.value->>1) ), members AS ("),
+    ).replace(
+        "WHERE EXISTS(SELECT 1 FROM asset_classifications",
+        &format!("WHERE (t.role!='extras' OR m.asset_id NOT IN
+            (SELECT value->>0 FROM json_each({slot}) WHERE (value->>1)=''))
+            AND (EXISTS(SELECT 1 FROM asset_classifications"),
+    ) + ")"
+}
+
 // A pending tag may point outside this subtree. It is eligible only for 확인.
 const PENDING: &str = concat!(
     ", pending(id) AS MATERIALIZED (
@@ -74,13 +118,7 @@ const PENDING: &str = concat!(
     include_str!("../../../_tools/app/src-tauri/src/library/character_crossover_pending.sql"),
     ") WHERE series_id=?1)"
 );
-const NO_PENDING: &str = ", pending(id) AS (SELECT NULL WHERE FALSE)";
-
-// Do not mix nested series into the parent's 미분류 count.
-const FILTERS: &str = ", nested(id) AS (
-    SELECT s.classification_id FROM character_series s JOIN folders f ON f.id=s.classification_id WHERE f.id<>?1
-    UNION SELECT e.id FROM classification_entries e JOIN nested n ON e.parent_id=n.id
-), scoped(id) AS MATERIALIZED (
+const FILTERS: &str = ", scoped(id) AS MATERIALIZED (
     SELECT DISTINCT ac.asset_id FROM folders f CROSS JOIN asset_classifications ac ON ac.classification_id=f.id
 ), candidates AS (
     SELECT id FROM scoped UNION SELECT id FROM pending
@@ -90,13 +128,7 @@ const FILTERS: &str = ", nested(id) AS (
         EXISTS(SELECT 1 FROM asset_classifications ac JOIN character_excluded_folders e ON e.id=ac.classification_id WHERE ac.asset_id=c.id) AS blocked
     FROM candidates c
 ), filters AS (
-    SELECT f.id,f.inside AS total,f.inside AND f.excluded AS excluded,
-        NOT f.excluded AND NOT f.blocked AND f.inside
-        AND NOT EXISTS(SELECT 1 FROM asset_classifications ac WHERE ac.asset_id=f.id AND ac.classification_id IN nested)
-        AND f.id NOT IN (SELECT asset_id FROM memberships WHERE asset_id IS NOT NULL) AS unclassified,
-        NOT f.excluded AND NOT f.blocked AND f.inside
-        AND f.id IN (SELECT m.asset_id FROM memberships m JOIN targets t ON t.id=m.target_id
-                     WHERE m.accepted=1 AND t.role='extras') AS extras,
+    SELECT f.id,f.inside AS total,
         NOT f.excluded AND NOT f.blocked AND (f.pending_tag OR EXISTS(
             SELECT 1 FROM character_autotag_jobs j WHERE j.asset_id=f.id
             AND j.state='completed' AND j.review_state='partially_resolved'
@@ -121,14 +153,15 @@ pub(super) fn scope(q: &Query) -> Result<(String, &str), &'static str> {
             ),
             "",
         ),
-        mode @ ("unclassified" | "needs_review" | "extras" | "excluded") => {
-            let pending = if mode == "needs_review" {
-                PENDING
-            } else {
-                NO_PENDING
-            };
-            (format!("{BASE}{MEMBERS}{pending}{FILTERS} SELECT id AS asset_id FROM filters WHERE ?2='' AND {mode}"), "")
-        }
+        "unclassified" | "extras" | "excluded" | "confirmed" | "estimated" => (
+            "SELECT value->>0 AS asset_id FROM json_each(:placements) WHERE ?1<>'' AND ?2=''"
+                .into(),
+            "",
+        ),
+        "needs_review" => (
+            format!("{BASE}){PENDING}{FILTERS} SELECT id AS asset_id FROM filters WHERE ?2='' AND needs_review"),
+            "",
+        ),
         mode => {
             let (kind, id) = mode
                 .split_once(':')
@@ -136,16 +169,23 @@ pub(super) fn scope(q: &Query) -> Result<(String, &str), &'static str> {
                 .ok_or(CATALOG_ERROR)?;
             let key = match kind {
                 "target" => "t.id",
-                "group" => "m.group_id",
+                "group" => "coalesce(m.group_id,t.extras_group_id)",
                 _ => return Err(CATALOG_ERROR),
             };
             (
-                format!("{BASE} AND {key}=?2 {MEMBERS} SELECT asset_id FROM shown"),
+                format!(
+                    "{BASE} AND {key}=?2 {} SELECT asset_id FROM shown",
+                    with_estimates(":placements")
+                ),
                 id,
             )
         }
     };
-    let sql = sql.replace("?1", "?8").replace("?2", "?10");
+    let slot = 11 + q.tags.len() + usize::from(!q.tags.is_empty());
+    let sql = sql
+        .replace("?1", "?8")
+        .replace("?2", "?10")
+        .replace(":placements", &format!("?{slot}"));
     Ok((sql, id))
 }
 
@@ -396,7 +436,10 @@ fn load(
     }
     // Count a shared image only once in a group. Keep a small fallback for
     // characters without chosen art, and four recent thumbnails for 기타.
-    let stats_sql = format!("{BASE}{MEMBERS}, ranked AS (
+    let classes = classes(db, root, id)?;
+    let guesses = projected(&classes, "target:");
+    let members = with_estimates("?2");
+    let stats_sql = format!("{BASE}{members}, ranked AS (
         SELECT s.*, count(*) OVER (PARTITION BY s.target_id) AS total,
             row_number() OVER (PARTITION BY s.target_id ORDER BY asset.collected_at DESC,asset.id DESC) AS pos
         FROM shown s CROSS JOIN assets asset ON asset.id=s.asset_id WHERE {eligible}
@@ -406,7 +449,7 @@ fn load(
     ORDER BY 1 DESC,2,5");
     let mut stats = db.prepare(&stats_sql)?;
     let mut fallback = HashMap::<usize, Vec<String>>::new();
-    let mut rows = stats.query([id])?;
+    let mut rows = stats.query([id, &guesses])?;
     while let Some(row) = rows.next()? {
         let group: bool = row.get(0)?;
         let Some(&index) = lookup.get(&(group, row.get(1)?)) else {
@@ -446,19 +489,24 @@ fn load(
         // Automatic covers are ready before the unrelated review counts.
         preview(shelf(&data, true));
     }
-    let counts = format!("{BASE}{MEMBERS}{PENDING}{FILTERS}
-        SELECT count(*) FILTER(WHERE f.total),count(*) FILTER(WHERE f.unclassified),
-            count(*) FILTER(WHERE f.needs_review),count(*) FILTER(WHERE f.excluded),count(*) FILTER(WHERE f.extras)
-        FROM filters f CROSS JOIN assets asset ON asset.id=f.id WHERE {eligible}");
-    (
-        data.all,
-        data.unclassified,
-        data.needs_review,
-        data.excluded,
-        data.extras,
-    ) = db.query_row(&counts, [id], |r| {
-        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
-    })?;
+    let counts = format!("{BASE}){PENDING}{FILTERS}
+        SELECT f.id,f.total,f.needs_review FROM filters f CROSS JOIN assets asset ON asset.id=f.id WHERE {eligible}");
+    let mut counts = db.prepare(&counts)?;
+    let mut rows = counts.query([id])?;
+    while let Some(row) = rows.next()? {
+        data.all += row.get::<_, i32>(1)?;
+        data.needs_review += row.get::<_, i32>(2)?;
+        if let Some((kind, _, _)) = classes.get(&row.get::<_, String>(0)?) {
+            match kind.as_str() {
+                "confirmed" => data.confirmed += 1,
+                "estimated" => data.estimated += 1,
+                "unclassified" => data.unclassified += 1,
+                "extras" => data.extras += 1,
+                "excluded" => data.excluded += 1,
+                _ => {}
+            }
+        }
+    }
     if safe_only {
         data.entries.retain(|e| e.count > 0);
     }

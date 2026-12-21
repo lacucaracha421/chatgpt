@@ -100,6 +100,7 @@ pub struct Page {
 
 #[derive(Clone)]
 pub struct Item {
+    pub class_mark: String,
     pub day: String,
     pub width: u32,
     pub height: u32,
@@ -745,6 +746,7 @@ fn read_item(root: &Path, row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
             .join(format!("{hash}.webp"))
     };
     Ok(Item {
+        class_mark: String::new(),
         day: row.get(0)?,
         width: row.get(1)?,
         height: row.get(2)?,
@@ -938,6 +940,16 @@ fn query(
             bound.push(key);
         }
     }
+    let classes = if !q.series_filter.is_empty() {
+        series::classes(&conn, &root, &q.folder_id).map_err(listing_error)?
+    } else {
+        Default::default()
+    };
+    let projection;
+    if !matches!(q.series_filter.as_str(), "" | "all" | "needs_review") {
+        projection = series::projected(&classes, &q.series_filter);
+        bound.push(&projection);
+    }
     let mut matched = None;
     let rows = statement
         .query_map(bound.as_slice(), |row| {
@@ -952,6 +964,18 @@ fn query(
         .map_err(listing_error)?;
     let more = items.len() > limit;
     items.truncate(limit);
+    if !q.safe_only {
+        for item in &mut items {
+            if let Some((state, _, name)) = classes.get(&item.id) {
+                item.class_mark = match state.as_str() {
+                    "estimated" => format!("{name} 추정"),
+                    "unclassified" => "미분류".into(),
+                    "extras" => "엑스트라".into(),
+                    _ => String::new(),
+                };
+            }
+        }
+    }
     let matching = if count_page {
         Some(matched.unwrap_or_default())
     } else if q.after.is_some() {

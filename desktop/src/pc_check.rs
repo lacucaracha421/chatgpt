@@ -1994,23 +1994,44 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
             .any(|r| r.id == group.id && r.cover.size().width > 0)
     };
     assert!(group_ready());
-    click(720., 69.);
+    hub.invoke_close();
+    hub.invoke_select("unclassified".into(), "".into());
     assert!(group_ready(), "filter cleared the visible group cover");
-    wait_for(app, "unclassified from organize", || {
+    wait_for(app, "unclassified tab", || {
         !app.get_loading() && hub.get_filter() == "unclassified"
     })
     .await;
     assert_eq!(app.get_total(), hub.get_unclassified());
     assert!(group_ready(), "unclassified view lost unchanged group art");
     capture(app, &folder.join("series-unclassified.jpg"));
-    click(236., 70.);
+    assert_eq!(hub.get_confirmed() + hub.get_estimated() + hub.get_unclassified(), hub.get_total());
+    app.set_info_open(true);
+    app.invoke_choose(0, false, false);
+    wait_for(app, "unclassified inspector", || {
+        app.get_facts_owner() == 0 && app.get_facts().class_state == "unclassified"
+    }).await;
+    capture(app, &folder.join("series-inspector.jpg"));
+    hub.invoke_classify("extra".into());
+    wait_for(app, "background placement", || {
+        !hub.get_saving() && !app.get_loading() && !app.get_series_loading() && hub.get_can_undo()
+    }).await;
+    assert_eq!(hub.get_extras(), 1);
+    app.set_info_open(false);
+    hub.invoke_select("extras".into(), "".into());
+    wait_for(app, "background filter", || !app.get_loading() && hub.get_filter() == "extras").await;
+    assert_eq!(app.get_total(), 1);
+    hub.invoke_classify("undo".into());
+    wait_for(app, "undo background", || {
+        !hub.get_saving() && !app.get_loading() && !app.get_series_loading() && hub.get_extras() == 0
+    }).await;
+    hub.invoke_select("all".into(), "".into());
     wait_for(app, "series scope reset", || {
         !app.get_loading() && hub.get_filter() == "all"
     })
     .await;
     assert_eq!(app.get_total(), hub.get_total());
-    click(96., 317.);
-    wait_for(app, "sidebar group gallery", || {
+    hub.invoke_select("group".into(), group.id.clone());
+    wait_for(app, "group gallery", || {
         !app.get_loading() && !app.get_series_loading()
     })
     .await;
@@ -2446,8 +2467,11 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     .await;
     assert!(actions.get_op().is_empty(), "{}", actions.get_problem());
     app.set_info_open(false);
-    assert_eq!(hub.get_extras(), 1);
-    hub.invoke_select("extras".into(), "".into());
+    assert_eq!(hub.get_extras(), 0);
+    hub.invoke_select("group".into(), group.id.clone());
+    wait_for(app, "legacy bucket group", || !app.get_loading()).await;
+    let legacy = hub.get_cards().iter().find(|r| r.kind=="extras").unwrap();
+    hub.invoke_select("extras".into(), legacy.id);
     wait_for(app, "extras bucket", || {
         !app.get_loading() && !app.get_series_loading()
     })

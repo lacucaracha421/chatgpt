@@ -168,12 +168,13 @@ export component AssetsSidebar inherits Rectangle {
         }
         Action {
             x: parent.width - 36px; y: 7px; width: 28px; height: 30px;
-            icon-only: true; label: "메뉴";
+            icon-only: true; label: root.in-series ? "시리즈 더보기" : "패널 닫기";
             icon: "M3 8H3.5 M7.75 8H8.25 M12.5 8H13";
             busy: !root.available;
             trigger => {
                 if root.in-series {
-                    SeriesHub.popup("series-organize", self.absolute-position.x + self.width, self.absolute-position.y + self.height);
+                    if SeriesHub.at-root || SeriesHub.current.kind == "extras" { SeriesHub.ask("series"); }
+                    else { SeriesHub.edit(SeriesHub.current); }
                 } else {
                     root.close-panel();
                 }
@@ -203,50 +204,6 @@ export component AssetsSidebar inherits Rectangle {
                     folder-icon: true; series-icon: true;
                     clicked => { SeriesHub.select("all", ""); }
                 }
-                if root.in-series && SeriesHub.editable && SeriesHub.confirm-count > 0: QuietRow {
-                    label: "확인 필요";
-                    count-text: SeriesHub.number(SeriesHub.confirm-count);
-                    folder-icon: true;
-                    clicked => { Organizer.open("confirm", SeriesHub.series-key); }
-                }
-                if root.in-series && SeriesHub.has-extras: QuietRow {
-                    label: "미등록";
-                    count-text: SeriesHub.extras > 0 ? SeriesHub.number(SeriesHub.extras) : "";
-                    active: SeriesHub.filter == "extras";
-                    folder-icon: true;
-                    clicked => { SeriesHub.select("extras", ""); }
-                }
-
-                // Collapsed New Character Proposals disclosure (only when > 0)
-                if root.in-series && SeriesHub.proposal-count > 0: Rectangle {
-                    height: 36px;
-                    border-radius: Graphite.control-radius;
-                    background: pr-hit.has-hover ? Graphite.hover : transparent;
-                    Path {
-                        x: 10px; width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12;
-                        commands: SeriesHub.show-proposals ? "M2 4L6 8L10 4" : "M4 2L8 6L4 10";
-                        fill: transparent; stroke: Graphite.ochre; stroke-width: 1.5px;
-                    }
-                    Text {
-                        x: 28px; width: parent.width - 70px;
-                        text: "새 캐릭터 제안 " + SeriesHub.number(SeriesHub.proposal-count) + "명";
-                        font-size: Graphite.meta; font-weight: 600; color: Graphite.ochre;
-                        vertical-alignment: center; overflow: elide;
-                    }
-                    pr-hit := TouchArea {
-                        mouse-cursor: pointer; accessible-role: button; accessible-label: "새 캐릭터 제안";
-                        clicked => { SeriesHub.proposal-action("toggle", -1); }
-                    }
-                }
-                for prop[pi] in (root.in-series && SeriesHub.show-proposals ? SeriesHub.cards : []): QuietRow {
-                    visible: prop.kind == "proposal";
-                    height: self.visible ? 36px : 0px;
-                    label: prop.name;
-                    count-text: prop.count >= 0 ? prop.count + "" : "";
-                    has-thumb: prop.cover.width > 0;
-                    thumb: prop.cover;
-                    clicked => { SeriesHub.proposal-action("open", pi); }
-                }
 
                 // Series cards (groups + characters)
                 if root.in-series && SeriesHub.cards.length > 0: Rectangle { height: 6px; }
@@ -264,7 +221,7 @@ export component AssetsSidebar inherits Rectangle {
                     for index[slot] in root.card-indices: QuietRow {
                         private property <SeriesCard> item: SeriesHub.cards[index];
                         y: slot * 38px; width: parent.width;
-                        label: item.name;
+                        label: item.kind == "extras" ? "미등록" : item.name;
                         count-text: item.count >= 0 ? SeriesHub.number(item.count) : "";
                         active: (cards.join && drag.over-card == slot) || (!SeriesHub.at-root && SeriesHub.current.id == item.id);
                         has-thumb: item.cover.width > 0;

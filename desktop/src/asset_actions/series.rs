@@ -177,17 +177,6 @@ fn present_with_art(app: &Trial, state: &State, prior: &Series) {
             .iter()
             .find(|e| e.id == id && e.is_group == (mode == "group"))
     });
-    // A combined 기타 tab may cover several groups. Only a single bucket
-    // can be used as the source of a correction or promotion.
-    let active = active.or_else(|| {
-        let mut buckets = state
-            .data
-            .entries
-            .iter()
-            .filter(|e| e.extras && e.count > 0);
-        let first = buckets.next()?;
-        (filter == "extras" && buckets.next().is_none()).then_some(first)
-    });
     ui.set_current(active.map(card).unwrap_or_default());
     let group = active
         .map(|e| {
@@ -198,9 +187,7 @@ fn present_with_art(app: &Trial, state: &State, prior: &Series) {
             }
         })
         .unwrap_or("");
-    // The combined extras filter still shows the series shelf even if exactly
-    // one group's extras can be used for a correction.
-    let shelf_group = if filter == "extras" { "" } else { group };
+    let shelf_group = group;
     let entries = &state.data.entries;
     ui.set_group_name(
         entries
@@ -381,6 +368,22 @@ fn decode(app: &Trial, state: &State, work: Vec<(Art, Item)>) {
 fn publish_shelf(app: &Trial, st: &State, prior: &Series) {
     let ui = app.global::<SeriesHub>();
     let data = &st.data;
+    // The global folder pass knows durable links only. Once the shelf is
+    // ready, publish its deduplicated counts including current estimates.
+    if !app.get_series_loading() && !app.get_safe_only() {
+        let groups = app.global::<crate::IndexTree>().get_groups();
+        for (i, mut group) in groups.iter().enumerate() {
+            if group.owner != app.get_series_id() {
+                continue;
+            }
+            if let Some(entry) = data.entries.iter().find(|e| {
+                e.is_group && e.id == group.group_key.as_str()
+            }) {
+                group.count = entry.count;
+                groups.set_row_data(i, group);
+            }
+        }
+    }
     ui.set_folder_ids(rows(data.folders.iter().map(|id| id.as_str().into())));
     ui.set_groups(rows(data.entries.iter().filter(|e| e.is_group).map(|e| {
         SeriesOption {
@@ -471,6 +474,9 @@ fn sync(app: &Trial, library: &Rc<Library>, shared: &Shared) -> SharedString {
                 .map_or(-1, |f| f.count),
         );
         ui.set_extras(-1);
+        ui.set_confirmed(-1);
+        ui.set_estimated(-1);
+        ui.set_can_undo(false);
         ui.set_unclassified(-1);
         ui.set_needs_review(0);
         ui.set_excluded(0);
@@ -548,11 +554,7 @@ fn sync(app: &Trial, library: &Rc<Library>, shared: &Shared) -> SharedString {
         let ui = app.global::<SeriesHub>();
         let Ok(Ok(data)) = result else {
             ui.set_editable(false);
-            notify(
-                &app,
-                "시리즈 불러오기 실패 · 새로고침 필요",
-                vec![],
-            );
+            notify(&app, "시리즈 불러오기 실패 · 새로고침 필요", vec![]);
             return;
         };
         let preview = std::mem::replace(&mut st.data, data);
@@ -561,6 +563,8 @@ fn sync(app: &Trial, library: &Rc<Library>, shared: &Shared) -> SharedString {
 
         ui.set_total(data.all);
         ui.set_extras(data.extras);
+        ui.set_confirmed(data.confirmed);
+        ui.set_estimated(data.estimated);
         ui.set_unclassified(data.unclassified);
         ui.set_needs_review(data.needs_review);
         ui.set_excluded(data.excluded);
@@ -595,7 +599,8 @@ fn select(app: &Trial, kind: &str, id: &str) {
     let next = match kind {
         "group" => format!("group:{id}"),
         "character" | "extras" if !id.is_empty() => format!("target:{id}"),
-        "all" | "unclassified" | "needs_review" | "excluded" | "extras" => kind.to_owned(),
+        "all" | "confirmed" | "estimated" | "unclassified" | "needs_review" | "excluded"
+        | "extras" => kind.to_owned(),
         _ => return,
     };
     if ui.get_filter().as_str() == next {
@@ -848,7 +853,117 @@ fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, 
     );
 }
 
+#[cfg(feature = "home-account")]
+fn attach_classification(app: &Trial, library: Rc<Library>) {
+    use app_lib::library::character_triage::Undo;
+    let last = Rc::new(RefCell::new(None::<Undo>));
+    let weak = app.as_weak();
+    app.global::<SeriesHub>().on_classify(move |op| {
+        let app = weak.unwrap();
+        let ui = app.global::<SeriesHub>();
+        if !ui.get_editable()
+            || ui.get_saving()
+            || app.get_private_mode()
+            || app.get_loading()
+            || app.get_series_loading()
+            || app.get_series_id().is_empty()
+        {
+            return;
+        }
+        let series = app.get_series_id().to_string();
+        if op == "scan" {
+            app.global::<crate::Discovery>().invoke_show(series.into());
+            return;
+        }
+        let index = app.get_facts_index();
+        let facts = app.get_facts();
+        if op != "undo" {
+            if index < 0 || index != app.get_facts_owner() || !app.get_reveal_info() {
+                return;
+            }
+            let actions = app.global::<AssetActions>();
+            if actions.invoke_asset_id(index) != facts.class_asset || facts.class_asset.is_empty() {
+                return;
+            }
+            if op == "pick" {
+                let replace = facts.class_state == "confirmed" && facts.can_clear;
+                actions.invoke_character_source(
+                    if replace {
+                        "character-correct"
+                    } else {
+                        "character"
+                    }
+                    .into(),
+                    ModelRc::new(VecModel::from(vec![index])),
+                    if replace {
+                        facts.class_target
+                    } else {
+                        Default::default()
+                    },
+                );
+                return;
+            }
+        } else if !ui.get_can_undo() {
+            return;
+        }
+        let args = (
+            facts.class_asset.to_string(),
+            facts.class_state.to_string(),
+            facts.class_target.to_string(),
+            facts.class_hash.to_string(),
+            op.to_string(),
+        );
+        let token = if op == "undo" { last.take() } else { None };
+        let last = last.clone();
+        let owner = series.clone();
+        ui.set_saving(true);
+        ui.set_can_undo(false);
+        library.write(
+            &app,
+            move |editor| {
+                let (id, state, target, hash, op) = args;
+                let result = if let Some(token) = token {
+                    editor.inner.undo_classification(token).map(|_| None)
+                } else {
+                    editor
+                        .inner
+                        .classify_photo(&series, &id, &state, &target, &hash, &op)
+                        .map(Some)
+                };
+                result.map_err(|e| {
+                    eprintln!("classification: {e}");
+                    "분류 저장 실패 · 최신 상태 확인 필요"
+                })
+            },
+            move |app, result| {
+                let ui = app.global::<SeriesHub>();
+                ui.set_saving(false);
+                if app.get_series_id().as_str() != owner {
+                    return;
+                }
+                match result {
+                    Ok(token) => {
+                        ui.set_can_undo(token.is_some());
+                        last.replace(token);
+                    }
+                    Err(message) => notify(&app, message, vec![]),
+                }
+                if app.get_current() >= 0 {
+                    app.set_pending_refresh(true);
+                    if app.get_facts_index() >= 0 {
+                        app.invoke_read_facts(app.get_facts_index());
+                    }
+                } else {
+                    app.invoke_reload_assets();
+                }
+            },
+        );
+    });
+}
+
 pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::gallery::References) {
+    #[cfg(feature = "home-account")]
+    attach_classification(app, library.clone());
     extras::attach(app, library.clone());
     let shared = Shared::default();
     tags::attach(app, library.clone(), shared.clone());
@@ -866,12 +981,12 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
         for (label, n) in [
             ("캐릭터", members),
             ("그룹", groups),
-            ("미지정", i32::from(extras)),
+            ("미등록", i32::from(extras)),
             ("제안", proposals),
             ("폴더", folders),
         ] {
             if n > 0 {
-                parts.push(if label == "미지정" {
+                parts.push(if label == "미등록" {
                     label.to_owned()
                 } else {
                     format!("{label} {n}")
