@@ -208,11 +208,30 @@ pub fn card_operation_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
+// A client without a library gate deliberately rejects every write in release builds.
+fn card_writer(
+    db: &Connection,
+    approved: &str,
+    settings: std::path::PathBuf,
+) -> Option<crate::cloud::client::CloudClient> {
+    use crate::library::{library_id_on, sync_hold};
+    let gate = sync_hold::process_session().gate(
+        settings,
+        library_id_on(db).ok()?,
+        sync_hold::endpoint_key(approved).ok()?,
+    );
+    crate::cloud::client::CloudClient::with_gate(approved, gate).ok()
+}
+
 pub fn pack(db: &Connection, approved: &str, request: PackRequest<'_>) -> Option<Value> {
     if album_origin(db)?.as_str() != approved {
         return None;
     }
-    let client = crate::cloud::client::CloudClient::new(approved).ok()?;
+    let client = if matches!(&request, PackRequest::Open(..) | PackRequest::Keep(..)) {
+        card_writer(db, approved, crate::library::home_editor::machine_settings()?)?
+    } else {
+        crate::cloud::client::CloudClient::new(approved).ok()?
+    };
     let secret = credential::read_cloud_api_token_os().ok()?;
     let token = secret.expose();
     match request {
@@ -240,7 +259,11 @@ pub fn album(db: &Connection, approved: &str, request: AlbumRequest<'_>) -> Opti
     if album_origin(db)?.as_str() != approved {
         return None;
     }
-    let client = crate::cloud::client::CloudClient::new(approved).ok()?;
+    let client = if matches!(&request, AlbumRequest::Move { .. }) {
+        card_writer(db, approved, crate::library::home_editor::machine_settings()?)?
+    } else {
+        crate::cloud::client::CloudClient::new(approved).ok()?
+    };
     let credential = credential::read_cloud_api_token_os().ok()?;
     let token = credential.expose();
     match request {
@@ -285,6 +308,23 @@ pub fn album_art(db: &Connection, approved: &str, id: &str) -> Option<Vec<u8>> {
 mod tests {
     use super::super::{seal, Content};
     use super::*;
+
+    #[test]
+    fn card_writes_follow_the_library_hold() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = dir.path().join("library-machine.json");
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE library_settings(singleton, library_id);
+            INSERT INTO library_settings VALUES(1, '0123456789abcdef0123456789abcdef');")
+            .unwrap();
+        let id = crate::library::library_id_on(&db).unwrap();
+        for (origin, held) in [("https://pc.example", false), ("https://held.example", true)] {
+            crate::library::machine_settings::set_receive_only_hold(&settings, &id, origin, held)
+                .unwrap();
+            let client = card_writer(&db, origin, settings.clone()).unwrap();
+            assert_eq!(client.ensure_send().is_err(), held);
+        }
+    }
 
     #[test]
     fn home_only_projects_readable_non_secret_drafts() {
