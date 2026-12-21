@@ -426,7 +426,9 @@ to 64 MiB). Import adds copies and requires the same recovery key.
 Open 가계부 for subscriptions and switch to its 가계부 tab to add or edit
 spending and income. A confirmed charge keeps its link to the subscription
 when moved to another month. Price changes retain the earlier price up to
-the effective date. Resolve sync conflicts in the original client.
+the effective date. Open 충돌 검토 from a conflicted quick
+memo or open the affected note. Keep the local copy while loading the
+stored server version. Acknowledge an automatic conflict copy to edit it.
 
 With generated media and `home-account`, the sidebar opens a disposable
 encrypted notebook. The desktop check exercises these editors there

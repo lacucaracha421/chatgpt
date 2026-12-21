@@ -176,6 +176,8 @@ fn tile(n: &Value, rows: &[Value], today: chrono::NaiveDate) -> Option<NoteTile>
             .unwrap_or_default() as i32,
         checklist: kind == "checklist",
         concealed: n["concealed"] == true,
+        conflict: n["conflict"] == true,
+        copy: n["conflictCopy"] == true,
     })
 }
 
@@ -242,6 +244,27 @@ pub fn present(app: &Trial, rows: &[Value], hidden: &[Value]) {
     ui.set_scopes(model(scopes));
     ui.set_all_notes(model(notes));
     filter(&ui);
+}
+
+pub fn ledger_review(app: &Trial, rows: &[Value]) {
+    let ledger = app.global::<Board>().get_ledger_id();
+    let issue = rows.iter().find(|n| {
+        !ledger.is_empty()
+            && (n["id"] == ledger.as_str() || n["ledger"] == ledger.as_str())
+            && (n["conflict"] == true || n["conflictCopy"] == true)
+    });
+    app.global::<NoteUI>().set_ledger_review(
+        issue
+            .map(|n| NoteTile {
+                id: text(n, "id").into(),
+                revision: n["localRevision"].to_string().into(),
+                title: text(n, "month").into(),
+                conflict: n["conflict"] == true,
+                copy: n["conflictCopy"] == true,
+                ..Default::default()
+            })
+            .unwrap_or_default(),
+    );
 }
 
 fn filter(ui: &NoteUI) {
@@ -360,6 +383,7 @@ pub fn clear(app: &Trial) {
     ui.set_kind(0);
     ui.set_scope_id(0);
     ui.set_pin_count(0);
+    ui.set_ledger_review(Default::default());
 }
 
 pub fn saved(app: &Trial, _id: &str) {
@@ -484,6 +508,16 @@ pub fn attach(app: &Trial, concealed: impl Fn(&str) -> Option<Value> + 'static) 
     });
     let weak = app.as_weak();
     ui.on_save(move || submit(&weak.unwrap(), "save"));
+    let weak = app.as_weak();
+    ui.on_review(move || {
+        let app=weak.unwrap();
+        let board=app.global::<Board>();
+        let ui=app.global::<NoteUI>();
+        if !board.get_can_review() || board.get_busy() || board.get_dirty(){return;}
+        let n=if !board.get_ledger_id().is_empty(){ui.get_ledger_review()}else{ui.get_current()};
+        let op=if n.conflict{"resolve"}else if n.copy{"dismiss"}else{return};
+        crate::board::submit(&app,json!({"op":op,"id":n.id.as_str(),"revision":n.revision.parse::<i64>().unwrap_or_default()}));
+    });
     let weak = app.as_weak();
     ui.on_manage(move |action| submit(&weak.unwrap(), &action));
     let weak = app.as_weak();

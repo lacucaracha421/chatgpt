@@ -301,6 +301,23 @@ fn present(app: &Trial, data: &mut State) {
     app.set_expense(detail.expense.into());
     let date = data.selected.to_string();
     app.set_day_memo(data.notes.days.get(&date).map_or("", String::as_str).into());
+    let quick = data
+        .notes
+        .board
+        .iter()
+        .filter(|n| {
+            n["type"] == "text"
+                && n["deleted"] != true
+                && n["title"].as_str().is_some_and(|t| t.trim() == "빠른 메모")
+        })
+        .min_by_key(|n| (n["createdAt"].as_str(), n["id"].as_str()));
+    app.global::<crate::Board>().set_quick_conflict(
+        quick
+            .filter(|n| n["readOnly"] == true)
+            .and_then(|n| n["id"].as_str())
+            .unwrap_or_default()
+            .into(),
+    );
     app.set_quick_memo(data.notes.quick.as_str().into());
     app.set_payments(payment_rows(&data.notes, &date));
     app.set_month_view(data.view());

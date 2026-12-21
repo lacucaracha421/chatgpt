@@ -65,6 +65,7 @@ fn erase_editor(ui: &Secrets) {
     ui.set_deleted(false);
     ui.set_read_only_note(true);
     ui.set_can_trash(false);
+    ui.set_conflict(Default::default());
 }
 
 impl Private {
@@ -113,7 +114,17 @@ impl Private {
         self.hide.stop();
         erase_editor(&ui);
         ui.set_deleted(r["deleted"] == true);
-        let locked = r["readOnly"] == true || r["conflict"] == true;
+        ui.set_conflict(
+            if r["conflict"] == true {
+                "resolve"
+            } else if r["conflictCopy"] == true {
+                "dismiss"
+            } else {
+                ""
+            }
+            .into(),
+        );
+        let locked = r["readOnly"] == true || !ui.get_conflict().is_empty();
         ui.set_can_trash(index.is_some() && !locked);
         ui.set_read_only_note(locked || ui.get_deleted());
         ui.set_title(text(r, "title"));
@@ -332,6 +343,14 @@ impl Private {
         let writable = screen == "edit" && !ui.get_read_only_note();
         match (screen.as_str(), op) {
             ("ask", "back") => ui.set_screen("edit".into()),
+            ("edit", "review") if !ui.get_dirty() && !ui.get_conflict().is_empty() => {
+                let op = if ui.get_conflict() == "resolve" {
+                    "resolve"
+                } else {
+                    "dismiss"
+                };
+                self.request(app, op, self.draft(&ui), false)
+            }
             ("edit", "back") if !ui.get_dirty() => self.present(app),
             ("edit", "save" | "submit" | "back") if writable && ui.get_dirty() => {
                 self.request(app, "save", self.draft(&ui), false)

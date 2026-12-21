@@ -1,3 +1,4 @@
+import { Board } from "board_state.slint";
 import { Action } from "controls.slint";
 import { Graphite } from "graphite.slint";
 
@@ -87,7 +88,12 @@ export component QuickMemo inherits Rectangle {
             return reject;
         }
     }
-    if root.connected && root.can-sync: Action {
+    if root.connected && Board.quick-conflict!="": Action {
+        x:parent.width - 183px;y:-2px;width:94px;height:26px;
+        label:"충돌 검토";busy:root.loading;
+        trigger=>{Board.review-quick();}
+    }
+    if root.connected && root.can-sync && Board.quick-conflict=="": Action {
         x: parent.width - 137px; y: -2px; width: 52px; height: 26px;
         label: "동기화"; busy: root.loading;
         trigger => {root.sync();}
@@ -98,7 +104,7 @@ export component QuickMemo inherits Rectangle {
         }
     }
     draft := DraftField {
-        locked: root.loading || (root.connected && !root.writable);
+        locked: root.loading || (root.connected && (!root.writable || Board.quick-conflict!=""));
         changed editing => {if !self.editing {root.finished();}}
         x: 17px; y: 32px; width: parent.width - 34px; height: parent.height - (root.status == "" ? 44px : 60px);
         label: "빠른 메모"; value <=> root.value;

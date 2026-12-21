@@ -1379,7 +1379,9 @@ mod tests {
                 params![id, serde_json::to_string(&remote).unwrap()],
             )
             .unwrap();
-        let state = lib.notes_resolve_with_key(&key, &id, 1, true).unwrap();
+        home::board_apply_with_key(&lib, &key, serde_json::json!({"op":"resolve","id":id,"revision":1}))
+            .unwrap();
+        let state = lib.notes_state_with_key(&key).unwrap();
         assert_eq!(state.notes.len(), 2);
         assert!(state
             .notes
@@ -1493,8 +1495,18 @@ mod v2_tests {
         let copy = state.notes.iter().find(|n| n.id != id).unwrap();
         assert_eq!(copy.content.title, "로컬");
         assert!(copy.pending && copy.conflict_copy && !copy.conflict);
-        lib.notes_dismiss_conflict_copy(&copy.id).unwrap();
-        assert!(lib.notes_state_with_key(&key).unwrap().notes.iter().all(|n| !n.conflict_copy));
+        home::board_apply_with_key(
+            &lib,
+            &key,
+            json!({"op":"dismiss","id":copy.id,"revision":copy.local_revision}),
+        )
+        .unwrap();
+        assert!(lib
+            .notes_state_with_key(&key)
+            .unwrap()
+            .notes
+            .iter()
+            .all(|n| !n.conflict_copy));
         // With a base, both sides editing the body is still a collision.
         let base = original.content.clone();
         lib.notes_save_with_key(&key, serde_json::from_value(json!({"id":id,"expectedRevision":original.local_revision,"body":"로컬 수정"})).unwrap()).unwrap();

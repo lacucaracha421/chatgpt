@@ -111,6 +111,33 @@ impl MemoEditor {
             "set" => library.notes_secret_set_pin(pin),
             "unlock" => library.notes_secret_unlock(pin),
             "reset" => library.notes_secret_reset_pin(text("key"), pin),
+            "resolve" | "dismiss" => {
+                if !library.notes_secret_touch() {
+                    return Err("암호 메모 잠금 해제 필요".into());
+                }
+                let id = text("id");
+                let rev = arg["revision"].as_i64().ok_or("변경 이력 확인 필요")?;
+                let note = library
+                    .notes_state()
+                    .map_err(as_text)?
+                    .notes
+                    .into_iter()
+                    .find(|n| {
+                        n.id == id
+                            && n.content.kind() == "secret"
+                            && !n.redacted
+                            && n.local_revision == rev
+                    })
+                    .ok_or("암호 메모 다시 열기 필요")?;
+                if op == "resolve" && note.conflict {
+                    library.notes_resolve(id, rev, true)
+                } else if op == "dismiss" && note.conflict_copy && !note.conflict {
+                    library.notes_dismiss_conflict_copy(id).map_err(as_text)?;
+                    library.notes_state()
+                } else {
+                    return Err("충돌 상태 다시 확인 필요".into());
+                }
+            }
             "save" | "trash" | "restore" => {
                 if !library.notes_secret_touch() {
                     return Err("암호 메모 잠금 해제 필요".into());

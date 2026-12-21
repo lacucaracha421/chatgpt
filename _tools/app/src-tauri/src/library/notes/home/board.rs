@@ -94,13 +94,6 @@ pub(in crate::library) fn board_apply_with_key(
     key: &[u8],
     command: Value,
 ) -> Result<String> {
-    let mut db = lib.connection().map_err(|_| Unavailable)?;
-    let tx = db.transaction().map_err(|_| Unavailable)?;
-    let writer = Writer {
-        db: &tx,
-        key,
-        now: chrono::Utc::now().to_rfc3339(),
-    };
     let id = command["id"].as_str().ok_or(Unavailable)?;
     let revision = command["revision"].as_i64().ok_or(Unavailable)?;
     let op = command["op"].as_str().ok_or(Unavailable)?;
@@ -111,6 +104,39 @@ pub(in crate::library) fn board_apply_with_key(
         fresh()
     } else {
         id.to_owned()
+    };
+    if matches!(op, "resolve" | "dismiss") {
+        let row = lib
+            .notes_state_with_key(key)
+            .map_err(|_| Unavailable)?
+            .notes
+            .into_iter()
+            .find(|n| n.id == id)
+            .ok_or(Changed)?;
+        if row.local_revision != revision
+            || row.redacted
+            || !matches!(row.content.kind(), TEXT | CHECKLIST | LEDGER | LEDGER_MONTH)
+        {
+            return Err(Changed);
+        }
+        match op {
+            "resolve" if row.conflict => {
+                lib.notes_resolve_with_key(key, &id, revision, true)
+                    .map_err(|_| Changed)?;
+            }
+            "dismiss" if row.conflict_copy && !row.conflict => lib
+                .notes_dismiss_conflict_copy(&id)
+                .map_err(|_| Unavailable)?,
+            _ => return Err(Changed),
+        }
+        return Ok(id);
+    }
+    let mut db = lib.connection().map_err(|_| Unavailable)?;
+    let tx = db.transaction().map_err(|_| Unavailable)?;
+    let writer = Writer {
+        db: &tx,
+        key,
+        now: chrono::Utc::now().to_rfc3339(),
     };
     let old = writer.read(&id, Some(revision))?;
     if op == "note" {

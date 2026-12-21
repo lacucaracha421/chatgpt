@@ -46,6 +46,7 @@ pub(super) fn publish(app: &Trial, data: &State) {
         app.get_notes_connected()
     });
     b.set_writable(b.get_ready() && (demo || app.get_notes_writable()));
+    b.set_can_review(b.get_writable());
     b.set_sync_available(app.get_notes_writable() && !app.get_notes_origin().is_empty());
     b.set_hidden(app.get_amounts_hidden());
     b.set_error(app.get_notes_status());
@@ -63,6 +64,7 @@ pub(super) fn publish(app: &Trial, data: &State) {
     }
     note_board::present(app, &data.notes.board, &data.notes.concealed);
     note_board::open_requested(app);
+    note_board::ledger_review(app, &data.notes.board);
     let id = b.get_ledger_id();
     if !id.is_empty() {
         if let Some(ledger) = data
@@ -158,9 +160,10 @@ pub(super) fn load(app: &Trial, state: &Shared) {
 #[cfg(feature = "home-account")]
 fn commit(app: &Trial, state: &Shared, command: Value) {
     let b = app.global::<Board>();
+    let review = matches!(command["op"].as_str(), Some("resolve" | "dismiss"));
     if !app.get_board_open()
         || app.get_private_mode()
-        || !b.get_writable()
+        || (!b.get_writable() && !(review && b.get_can_review()))
         || b.get_busy()
         || app.get_memo_pending()
         || app.get_notes_loading()
@@ -221,7 +224,7 @@ fn commit(app: &Trial, state: &Shared, command: Value) {
         b.set_dirty(false);
         if links {
             crate::link_vault::saved(&app, &data.board.links, &id);
-        } else if is_note {
+        } else if is_note || review {
             note_board::saved(&app, &id);
         } else {
             finance::saved(&app);
@@ -298,6 +301,7 @@ pub(super) fn clear(app: &Trial) {
     b.set_busy(false);
     b.set_dirty(false);
     b.set_confirm(false);
+    b.set_can_review(false);
     b.set_sync_available(false);
     b.set_error(Default::default());
 }
@@ -320,6 +324,19 @@ pub(super) fn attach(app: &Trial, state: &Shared) {
     let (weak, s) = (app.as_weak(), state.clone());
     app.on_load_board(move || load(&weak.unwrap(), &s));
     let (weak, s) = (app.as_weak(), state.clone());
+    let request = app.as_weak();
+    b.on_review_quick(move || {
+        let app = request.unwrap();
+        let board = app.global::<Board>();
+        if app.get_notes_connected()
+            && !app.get_private_mode()
+            && !app.get_board_open()
+            && !board.get_quick_conflict().is_empty()
+        {
+            board.set_requested_note(board.get_quick_conflict());
+            app.invoke_show_board();
+        }
+    });
     b.on_find_titles(move || {
         let app = weak.unwrap();
         if app.get_private_mode() || (app.get_library() && !app.get_notes_connected()) {
