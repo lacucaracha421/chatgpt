@@ -1,7 +1,7 @@
 //! PC Archive uses the desktop index in place. Only an explicit import enters Assets.
 use crate::{
-    home_notes::Editor, Archive, ArchiveCrumb, ArchiveNav, ArchiveSlot, ArchiveTag, ArchiveTile,
-    Trial, VideoControls,
+    home_notes::Editor, Archive, ArchiveCrumb, ArchiveNav, ArchiveSibling, ArchiveSlot, ArchiveTag,
+    ArchiveTile, Trial, VideoControls,
 };
 use app_lib::archive as api;
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
@@ -67,6 +67,7 @@ struct Row {
 struct Page {
     nav: Vec<Link>,
     rows: Vec<Row>,
+    all_tags: Vec<String>,
     title: String,
     name: String,
     root_path: String,
@@ -76,7 +77,7 @@ struct Page {
     offline: bool,
     message: String,
 }
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Location {
     place: Place,
     search: String,
@@ -84,7 +85,28 @@ struct Location {
     desc: bool,
     media: usize,
     recursive: bool,
+    favorite_only: bool,
+    tag_filter: String,
+    cond_filter: String,
     page: i32,
+    page_size: i64,
+}
+impl Default for Location {
+    fn default() -> Self {
+        Self {
+            place: Place::default(),
+            search: String::new(),
+            sort: 0,
+            desc: false,
+            media: 0,
+            recursive: false,
+            favorite_only: false,
+            tag_filter: String::new(),
+            cond_filter: String::new(),
+            page: 0,
+            page_size: PAGE,
+        }
+    }
 }
 struct Job {
     op: String,
@@ -304,6 +326,7 @@ fn load(db: &rusqlite::Connection, loc: &mut Location, mut out: Page) -> Result<
         }
     }
     for tag in api::list_tags(db)? {
+        out.all_tags.push(tag.name.clone());
         out.nav.push(Link {
             place: Place {
                 scope: "tag".into(),
@@ -324,14 +347,25 @@ fn load(db: &rusqlite::Connection, loc: &mut Location, mut out: Page) -> Result<
         return Ok(out);
     }
     let recent = place.scope == "recent";
+    let page_size = loc.page_size.clamp(60, 480);
+    let active_tag = if place.scope == "tag" {
+        Some(place.tag.clone())
+    } else if !loc.tag_filter.is_empty() && loc.tag_filter != "__none" {
+        Some(loc.tag_filter.clone())
+    } else {
+        None
+    };
     let mut q = api::ArchiveQuery {
         root_id: (!place.root.is_empty()).then(|| place.root.clone()),
         folder_rel_path: Some(place.folder.clone()),
         recursive: loc.recursive,
         scope: Some(place.scope.clone()),
-        tag: Some(place.tag.clone()),
+        tag: active_tag,
         media_kind: Some(["all", "image", "video"][loc.media].into()),
         search: Some(loc.search.clone()),
+        favorite_only: loc.favorite_only && place.scope != "favorites",
+        untagged_only: place.scope != "tag" && loc.tag_filter == "__none",
+        condition: (!loc.cond_filter.is_empty()).then(|| loc.cond_filter.clone()),
         sort: Some(
             if recent {
                 "recent"
@@ -341,15 +375,15 @@ fn load(db: &rusqlite::Connection, loc: &mut Location, mut out: Page) -> Result<
             .into(),
         ),
         direction: Some(if recent || loc.desc { "desc" } else { "asc" }.into()),
-        limit: Some(PAGE),
-        offset: Some(loc.page as i64 * PAGE),
+        limit: Some(page_size),
+        offset: Some(loc.page as i64 * page_size),
     };
     let mut listing = api::query_listing(db, &q)?;
     out.total = listing.total_items;
-    out.pages = ((out.total + PAGE - 1) / PAGE).max(1) as i32;
+    out.pages = ((out.total + page_size - 1) / page_size).max(1) as i32;
     if loc.page >= out.pages {
         loc.page = out.pages - 1;
-        q.offset = Some(loc.page as i64 * PAGE);
+        q.offset = Some(loc.page as i64 * page_size);
         listing = api::query_listing(db, &q)?;
     }
     out.offline = !listing.root_accessible;
@@ -379,7 +413,14 @@ fn load(db: &rusqlite::Connection, loc: &mut Location, mut out: Page) -> Result<
             .zip(item.height)
             .map(|(w, h)| format!("{w} × {h}"))
             .unwrap_or_default();
-        let meta = if dim_text.is_empty() {
+        let meta = if loc.recursive && !item.folder_rel_path.is_empty() {
+            let folder_leaf = item
+                .folder_rel_path
+                .rsplit('/')
+                .next()
+                .unwrap_or(&item.folder_rel_path);
+            format!("{folder_leaf}  ·  {size_text}")
+        } else if dim_text.is_empty() {
             size_text.clone()
         } else {
             format!("{dim_text}   {size_text}")
@@ -427,6 +468,8 @@ struct Session {
     page: Page,
     revision: Arc<AtomicUsize>,
     media: Arc<AtomicUsize>,
+    split_revision: Arc<AtomicUsize>,
+    split_rows: Vec<Row>,
     history: Vec<(Location, f32, i32)>,
 }
 fn publish_nav(ui: &Archive, session: &Session) {
@@ -436,6 +479,12 @@ fn publish_nav(ui: &Archive, session: &Session) {
     let filtering = !filter.is_empty();
     let tags_folded = ui.get_tags_folded();
     let has_tags = links.iter().any(|l| l.place.scope == "tag");
+    let mut root_folder_counts = std::collections::HashMap::<&str, usize>::new();
+    for l in links {
+        if l.place.scope == "folder" && !l.place.folder.is_empty() {
+            *root_folder_counts.entry(l.place.root.as_str()).or_default() += 1;
+        }
+    }
     let mut hidden = None;
     let mut nav = Vec::new();
     let mut tag_start = -1i32;
@@ -462,7 +511,13 @@ fn publish_nav(ui: &Archive, session: &Session) {
                 .get(index + 1)
                 .is_some_and(|next| next.depth > item.depth);
         let place = &item.place;
-        let expanded = branch && session.expanded.get(place).copied().unwrap_or(true);
+        let large_root = root_folder_counts
+            .get(place.root.as_str())
+            .copied()
+            .unwrap_or(0)
+            > 12;
+        let default_open = !large_root || item.depth == 0;
+        let expanded = branch && session.expanded.get(place).copied().unwrap_or(default_open);
         if branch && !expanded {
             hidden = Some(item.depth);
         }
@@ -562,6 +617,22 @@ fn publish(ui: &Archive, s: &Session, covers: &std::collections::HashMap<String,
     ui.set_sort(loc.sort as i32);
     ui.set_desc(loc.desc);
     ui.set_recursive(loc.recursive);
+    ui.set_fav_only(loc.favorite_only);
+    ui.set_tag_filter(loc.tag_filter.as_str().into());
+    ui.set_cond_filter(loc.cond_filter.as_str().into());
+    ui.set_page_size(loc.page_size as i32);
+    ui.set_all_tags(ModelRc::new(VecModel::from(
+        p.all_tags
+            .iter()
+            .map(|t| t.as_str().into())
+            .collect::<Vec<slint::SharedString>>(),
+    )));
+    if folder_count == 0 {
+        ui.set_split_index(-1);
+        ui.set_split_tiles(Default::default());
+        ui.set_split_heading(Default::default());
+        ui.set_split_total(0);
+    }
     ui.set_message(p.message.as_str().into());
     ui.set_marked(0);
     ui.set_revision(ui.get_revision().wrapping_add(1));
@@ -588,24 +659,79 @@ fn arrange(app: &Trial, session: Rc<RefCell<Session>>) {
         let mut slots = Vec::with_capacity(session.page.rows.len());
         let mut y_cursor = 0f32;
         if folder_count > 0 {
-            y_cursor = 34.;
-            let fcols = (total_width / 158.).round().max(1.) as usize;
-            let fwidth = total_width / fcols as f32;
-            for idx in 0..folder_count {
-                let col = idx % fcols;
-                let row = idx / fcols;
-                slots.push(ArchiveSlot {
-                    column: col as i32,
-                    x: col as f32 * fwidth,
-                    width: (fwidth - 7.).max(1.),
-                    top: y_cursor + row as f32 * fwidth,
-                    height: (fwidth - 7.).max(1.),
-                });
+            let folder_mode = ui.get_folder_mode();
+            let expanded = ui.get_folders_expanded();
+            let fquery = ui.get_folder_filter().trim().to_lowercase();
+            let matching: Vec<usize> = (0..folder_count)
+                .filter(|&i| {
+                    fquery.is_empty()
+                        || session.page.rows[i]
+                            .name
+                            .to_lowercase()
+                            .contains(&fquery)
+                })
+                .collect();
+            ui.set_filtered_folders(matching.len() as i32);
+            y_cursor = 36.;
+            if folder_mode == 2 {
+                // Collapsed folder band
+                for _ in 0..folder_count {
+                    slots.push(ArchiveSlot::default());
+                }
+                ui.set_hidden_folders(matching.len() as i32);
+                ui.set_folder_toggle_y(-1.);
+                y_cursor += 4.;
+            } else {
+                let compact = folder_mode == 0;
+                let fcols = if compact {
+                    (total_width / 224.).floor().max(1.) as usize
+                } else {
+                    (total_width / 158.).round().max(1.) as usize
+                };
+                let fwidth = total_width / fcols as f32;
+                let row_h = if compact { 52. } else { fwidth };
+                let item_h = if compact { 46. } else { (fwidth - 7.).max(1.) };
+                let cap = if expanded || !fquery.is_empty() {
+                    matching.len()
+                } else {
+                    (fcols * 2).min(matching.len())
+                };
+                let hidden = matching.len().saturating_sub(cap);
+                ui.set_hidden_folders(hidden as i32);
+                let mut rank_map = vec![None; folder_count];
+                for (pos, &idx) in matching.iter().take(cap).enumerate() {
+                    rank_map[idx] = Some(pos);
+                }
+                for pos in rank_map {
+                    if let Some(p) = pos {
+                        let col = p % fcols;
+                        let row = p / fcols;
+                        slots.push(ArchiveSlot {
+                            column: col as i32,
+                            x: col as f32 * fwidth,
+                            width: (fwidth - 7.).max(1.),
+                            top: y_cursor + row as f32 * row_h,
+                            height: item_h,
+                        });
+                    } else {
+                        slots.push(ArchiveSlot::default());
+                    }
+                }
+                let shown_rows = cap.div_ceil(fcols);
+                y_cursor += shown_rows as f32 * row_h + 6.;
+                if matching.len() > fcols * 2 && fquery.is_empty() {
+                    ui.set_folder_toggle_y(y_cursor);
+                    y_cursor += 34.;
+                } else {
+                    ui.set_folder_toggle_y(-1.);
+                }
             }
-            y_cursor += folder_count.div_ceil(fcols) as f32 * fwidth + 8.;
             ui.set_files_y(y_cursor);
             y_cursor += 30.;
         } else {
+            ui.set_filtered_folders(0);
+            ui.set_hidden_folders(0);
+            ui.set_folder_toggle_y(-1.);
             ui.set_files_y(-1.);
         }
         if list_view {
@@ -801,6 +927,215 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
         ui.set_tags_folded(!ui.get_tags_folded());
         publish_nav(&ui, &tags_session.borrow());
     });
+    let ff_weak = app.as_weak();
+    ui.on_filter_folders(move |q| {
+        let app = ff_weak.unwrap();
+        let ui = app.global::<Archive>();
+        ui.set_folder_filter(q);
+    });
+    let sib_session = session.clone();
+    let sib_weak = app.as_weak();
+    ui.on_list_siblings(move |parent_path| {
+        let app = sib_weak.unwrap();
+        let ui = app.global::<Archive>();
+        let s = sib_session.borrow();
+        let cur_root = s.loc.place.root.as_str();
+        let cur_folder = s.loc.place.folder.as_str();
+        let parent = parent_path.as_str();
+        let want_depth = if parent.is_empty() {
+            1
+        } else {
+            2 + parent.matches('/').count() as i32
+        };
+        let prefix = if parent.is_empty() {
+            String::new()
+        } else {
+            format!("{parent}/")
+        };
+        let list: Vec<ArchiveSibling> = s
+            .page
+            .nav
+            .iter()
+            .filter(|l| {
+                l.place.scope == "folder"
+                    && l.place.root == cur_root
+                    && l.depth == want_depth
+                    && (prefix.is_empty() || l.place.folder.starts_with(&prefix))
+            })
+            .map(|l| ArchiveSibling {
+                name: l.name.as_str().into(),
+                path: l.place.folder.as_str().into(),
+                count: l.count as i32,
+                active: l.place.folder == cur_folder,
+            })
+            .collect();
+        ui.set_siblings(ModelRc::new(VecModel::from(list)));
+    });
+    let split_root = root.clone();
+    let split_session = session.clone();
+    let split_weak = app.as_weak();
+    ui.on_split_preview(move |idx| {
+        let app = split_weak.unwrap();
+        let ui = app.global::<Archive>();
+        if !ui.get_opened() || app.get_private_mode() {
+            return;
+        }
+        let s = split_session.borrow();
+        let Some(folder_row) = s.page.rows.get(idx as usize).filter(|r| r.folder.is_some()) else {
+            return;
+        };
+        let root_id = folder_row.root.clone();
+        let rel_path = folder_row.folder.clone().unwrap_or_default();
+        let folder_name = folder_row.name.clone();
+        let loc = s.loc.clone();
+        let ticket = s.split_revision.fetch_add(1, Ordering::Relaxed) + 1;
+        drop(s);
+        ui.set_split_index(idx);
+        ui.set_split_heading(folder_name.into());
+        ui.set_split_busy(true);
+        let db_root = split_root.clone();
+        let (tx, rx) = futures_channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let res = api::open_archive_db(&db_root).and_then(|db| {
+                let active_tag = if !loc.tag_filter.is_empty() && loc.tag_filter != "__none" {
+                    Some(loc.tag_filter.clone())
+                } else {
+                    None
+                };
+                let q = api::ArchiveQuery {
+                    root_id: Some(root_id),
+                    folder_rel_path: Some(rel_path),
+                    recursive: true,
+                    scope: Some("folder".into()),
+                    tag: active_tag,
+                    media_kind: Some(["all", "image", "video"][loc.media].into()),
+                    search: Some(loc.search.clone()),
+                    favorite_only: loc.favorite_only,
+                    untagged_only: loc.tag_filter == "__none",
+                    condition: (!loc.cond_filter.is_empty()).then(|| loc.cond_filter.clone()),
+                    sort: Some(["name", "mtime", "size", "duration"][loc.sort].into()),
+                    direction: Some(if loc.desc { "desc" } else { "asc" }.into()),
+                    limit: Some(60),
+                    offset: Some(0),
+                };
+                api::query_listing(&db, &q)
+            });
+            let _ = tx.send(res);
+        });
+        let weak2 = app.as_weak();
+        let st2 = split_session.clone();
+        let thumb_root = split_root.clone();
+        slint::spawn_local(async move {
+            let Ok(Ok(listing)) = rx.await else {
+                if let Some(app) = weak2.upgrade() {
+                    app.global::<Archive>().set_split_busy(false);
+                }
+                return;
+            };
+            let Some(app) = weak2.upgrade() else { return };
+            let ui = app.global::<Archive>();
+            let mut s = st2.borrow_mut();
+            if ticket != s.split_revision.load(Ordering::Relaxed) || !ui.get_opened() {
+                return;
+            }
+            ui.set_split_busy(false);
+            ui.set_split_total(listing.total_items as i32);
+            let mut rows_out = Vec::with_capacity(listing.items.len());
+            let mut tiles_out = Vec::with_capacity(listing.items.len());
+            let mut ids_to_decode = Vec::new();
+            for (i, item) in listing.items.into_iter().enumerate() {
+                let video = item.media_kind == "video";
+                let size_text = size(item.byte_size);
+                let dim_text = item
+                    .width
+                    .zip(item.height)
+                    .map(|(w, h)| format!("{w} × {h}"))
+                    .unwrap_or_default();
+                let meta = if dim_text.is_empty() {
+                    size_text.clone()
+                } else {
+                    format!("{dim_text}   {size_text}")
+                };
+                if i < 36 {
+                    ids_to_decode.push((i, item.id.clone()));
+                }
+                tiles_out.push(ArchiveTile {
+                    name: item.file_name.as_str().into(),
+                    meta: meta.as_str().into(),
+                    tags: item.tags.join(", ").into(),
+                    size_text: size_text.as_str().into(),
+                    dim_text: dim_text.as_str().into(),
+                    date_text: format_date(item.mtime_ms).into(),
+                    path_text: item.rel_path.as_str().into(),
+                    folder: false,
+                    video,
+                    favorite: item.favorite,
+                    duration: item.duration_ms.unwrap_or_default() as i32,
+                    resume: item.resume_ms as i32,
+                    ..Default::default()
+                });
+                rows_out.push(Row {
+                    id: item.id.clone(),
+                    cover: item.id,
+                    root: item.root_id,
+                    name: item.file_name,
+                    meta,
+                    size_text,
+                    dim_text,
+                    date_text: format_date(item.mtime_ms),
+                    path_text: item.rel_path,
+                    favorite: item.favorite,
+                    tags: item.tags,
+                    video,
+                    duration: item.duration_ms.unwrap_or_default(),
+                    resume: item.resume_ms,
+                    ..Default::default()
+                });
+            }
+            s.split_rows = rows_out;
+            let rev_arc = s.split_revision.clone();
+            drop(s);
+            ui.set_split_tiles(ModelRc::new(VecModel::from(tiles_out)));
+            // Decode visible preview thumbnails asynchronously
+            let weak3 = app.as_weak();
+            std::thread::spawn(move || {
+                for (i, id) in ids_to_decode {
+                    if rev_arc.load(Ordering::Relaxed) != ticket {
+                        break;
+                    }
+                    let Ok(bytes) = api::load_or_generate_thumbnail(&thumb_root, &id) else {
+                        continue;
+                    };
+                    let Some(pixels) = crate::works::decode_image(&bytes, 240, false) else {
+                        continue;
+                    };
+                    let rev_check = rev_arc.clone();
+                    let _ = weak3.upgrade_in_event_loop(move |app| {
+                        if rev_check.load(Ordering::Relaxed) != ticket {
+                            return;
+                        }
+                        let ui = app.global::<Archive>();
+                        let model = ui.get_split_tiles();
+                        if let Some(mut row) = model.row_data(i) {
+                            row.cover = Image::from_rgba8(pixels);
+                            model.set_row_data(i, row);
+                        }
+                    });
+                }
+            });
+        })
+        .unwrap();
+    });
+    let open_split_weak = app.as_weak();
+    ui.on_open_split_item(move |_idx| {
+        let app = open_split_weak.unwrap();
+        let ui = app.global::<Archive>();
+        let folder_idx = ui.get_split_index();
+        if folder_idx >= 0 {
+            ui.set_split_view(false);
+            ui.invoke_request("folder".into(), folder_idx, Default::default());
+        }
+    });
     let covers_queue = media(app, root.clone(), session.clone());
     let weak = app.as_weak();
     ui.on_request(move |op, index, value| {
@@ -827,6 +1162,14 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
             ui.set_files_y(-1.);
             ui.set_drawer_open(false);
             ui.set_inspected(-1);
+            ui.set_folder_filter(Default::default());
+            ui.set_folders_expanded(false);
+            ui.set_split_view(false);
+            ui.set_split_index(-1);
+            ui.set_split_tiles(Default::default());
+            ui.set_siblings(Default::default());
+            s.split_revision.fetch_add(1, Ordering::Relaxed);
+            s.split_rows.clear();
             // A mutating request owns the session until its worker returns, even across F8.
             ui.set_busy(ui.get_saving());
             ui.set_marked(0);
@@ -925,6 +1268,42 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
                 loc.recursive = !loc.recursive;
                 loc.page = 0;
             }
+            "fav-only" => {
+                loc.favorite_only = !loc.favorite_only;
+                loc.page = 0;
+            }
+            "tag-filter" => {
+                loc.tag_filter = value.to_string();
+                loc.page = 0;
+            }
+            "cond-filter" => {
+                loc.cond_filter = value.to_string();
+                loc.page = 0;
+            }
+            "reset-filters" => {
+                loc.favorite_only = false;
+                loc.tag_filter.clear();
+                loc.cond_filter.clear();
+                loc.page = 0;
+            }
+            "page-size" => {
+                loc.page_size = index.clamp(60, 480) as i64;
+                loc.page = 0;
+            }
+            "collapse-all" => {
+                let places: Vec<Place> = s
+                    .page
+                    .nav
+                    .iter()
+                    .filter(|link| link.place.scope == "folder")
+                    .map(|link| link.place.clone())
+                    .collect();
+                for p in places {
+                    s.expanded.insert(p, false);
+                }
+                publish_nav(&ui, &s);
+                return;
+            }
             "select" | "all" | "clear" => {
                 let tiles = ui.get_tiles();
                 let mut count = 0;
@@ -981,6 +1360,8 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
         if push {
             loc.search.clear();
             loc.page = 0;
+            ui.set_folder_filter(Default::default());
+            ui.set_folders_expanded(false);
             push = loc.place != s.loc.place;
         }
         let editor = (op == "import").then(|| writer()).flatten();

@@ -84,7 +84,13 @@ pub struct ArchiveQuery {
     pub tag: Option<String>,
     pub media_kind: Option<String>, // "all" | "image" | "video"
     pub search: Option<String>,
-    pub sort: Option<String>, // "name" | "mtime" | "size" | "duration" | "recent"
+    #[serde(default)]
+    pub favorite_only: bool,
+    #[serde(default)]
+    pub untagged_only: bool,
+    #[serde(default)]
+    pub condition: Option<String>, // "resume" | "large" | "recent30"
+    pub sort: Option<String>,      // "name" | "mtime" | "size" | "duration" | "recent"
     pub direction: Option<String>, // "asc" | "desc"
     pub limit: Option<i64>,
     pub offset: Option<i64>,
@@ -562,6 +568,43 @@ pub fn query_listing(conn: &Connection, query: &ArchiveQuery) -> Result<ArchiveL
     if let Some(kind) = media_kind {
         clauses.push("i.media_kind = ?".to_string());
         values.push(kind.to_string().into());
+    }
+    if query.favorite_only && scope != "favorites" {
+        clauses.push("i.favorite = 1".to_string());
+    }
+    if scope != "tag" {
+        if query.untagged_only {
+            clauses.push(
+                "NOT EXISTS (SELECT 1 FROM archive_item_tags it WHERE it.item_id = i.id)"
+                    .to_string(),
+            );
+        } else if let Some(tag) = tag_filter {
+            clauses.push(
+                "(EXISTS (SELECT 1 FROM archive_item_tags it JOIN archive_tags t ON t.id = it.tag_id WHERE it.item_id = i.id AND t.name = ? COLLATE NOCASE)
+                  OR EXISTS (SELECT 1 FROM archive_folder_tags ft JOIN archive_tags t ON t.id = ft.tag_id JOIN archive_folders f ON f.id = ft.folder_id WHERE f.root_id = i.root_id AND (i.folder_rel_path = f.rel_path OR i.folder_rel_path LIKE f.rel_path || '/%') AND t.name = ? COLLATE NOCASE))"
+                    .to_string(),
+            );
+            values.push(tag.to_string().into());
+            values.push(tag.to_string().into());
+        }
+    }
+    match query.condition.as_deref() {
+        Some("resume") => {
+            clauses.push("i.resume_ms > 0".to_string());
+        }
+        Some("large") => {
+            clauses.push("i.byte_size >= 52428800".to_string());
+        }
+        Some("recent30") => {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as i64;
+            let cutoff = now_ms.saturating_sub(30 * 86_400_000);
+            clauses.push("i.mtime_ms >= ?".to_string());
+            values.push(cutoff.into());
+        }
+        _ => {}
     }
     if let Some(ref needle) = search_needle {
         clauses.push(

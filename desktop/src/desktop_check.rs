@@ -2606,8 +2606,23 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     capture(app, &folder.join("archive.jpg"));
     assert!(ui.get_tiles().row_data(0).unwrap().folder);
     let tile = ui.get_slots().row_data(0).unwrap();
-    assert_eq!(tile.width, tile.height);
-    assert!(tile.height > 0.);
+    assert_eq!(tile.height, 46.);
+    assert!(tile.width > tile.height);
+    ui.set_folder_mode(1);
+    delay(80).await;
+    let card_tile = ui.get_slots().row_data(0).unwrap();
+    assert_eq!(card_tile.width, card_tile.height);
+    ui.set_folder_mode(0);
+    delay(80).await;
+    ui.set_split_view(true);
+    wait("archive split preview", || {
+        ui.get_split_index() == 0 && !ui.get_split_busy()
+    })
+    .await;
+    delay(80).await;
+    capture(app, &folder.join("archive-split.jpg"));
+    ui.set_split_view(false);
+    delay(80).await;
     assert!(ui.get_crumbs().row_count() >= 1);
     assert!(ui.get_masonry() && !ui.get_captions() && ui.get_columns() == 5);
     let right = app.get_view_width();

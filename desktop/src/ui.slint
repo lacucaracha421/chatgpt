@@ -67,7 +67,7 @@ import { ArtistSource, ArtistLink, StyleImage, ArtistHub, ArtistStrip, ArtistDia
 import { ViewerActions, ViewerLine } from "viewer_actions.slint";
 export { ArtistSource, ArtistLink, StyleImage, ArtistHub, ViewerActions, ViewerLine }
 import { AssetActions, AssetBar, AssetMenu, AssetDialog } from "asset_actions.slint";
-import { SeriesHub, SeriesCard, SeriesOption, SeriesShelf, SeriesDialog, SeriesToolbar, SeriesMenu } from "series.slint";
+import { SeriesHub, SeriesCard, SeriesOption, SeriesShelf, SeriesDialog, SeriesToolbar, SeriesMenu, SeriesSlimStrip, SeriesHubView } from "series.slint";
 export { SeriesHub, SeriesCard, SeriesOption }
 import { FolderShelf } from "folder_shelf.slint";
 import { Transfer, TransferLayer } from "transfer.slint";
@@ -91,8 +91,8 @@ export struct Day {
 }
 
 import { Action, Toolbar, ScrollRail } from "controls.slint";
-import { Archive, ArchiveNav, ArchiveCrumb, ArchiveTile, ArchiveSlot, ArchiveTag, ArchiveTags, ArchivePage, ArchiveIndex, ArchiveViewer } from "archive.slint";
-export { Archive, ArchiveNav, ArchiveCrumb, ArchiveTile, ArchiveSlot, ArchiveTag }
+import { Archive, ArchiveNav, ArchiveCrumb, ArchiveSibling, ArchiveTile, ArchiveSlot, ArchiveTag, ArchiveTags, ArchivePage, ArchiveIndex, ArchiveViewer } from "archive.slint";
+export { Archive, ArchiveNav, ArchiveCrumb, ArchiveSibling, ArchiveTile, ArchiveSlot, ArchiveTag }
 import { ViewerControls, VideoControls } from "viewer_controls.slint";
 export { VideoControls }
 
@@ -720,7 +720,7 @@ export component Trial inherits Window {
     in-out property <bool> info-open;
     in-out property <bool> assets-sidebar-open: true;
     in-out property <int> assets-sidebar-tab: 0;
-    private property <bool> assets-dock-active: !Archive.opened && !comics-open && !works-open && !home-open && !overview-open && area == 0 && current < 0 && !private-mode;
+    private property <bool> assets-dock-active: !Archive.opened && !comics-open && !works-open && !home-open && !overview-open && area == 0 && !in-series && current < 0 && !private-mode;
     in-out property <int> preferred-sort;
     in-out property <int> preferred-duration;
     in-out property <bool> preferred-info;
@@ -1021,10 +1021,11 @@ export component Trial inherits Window {
     in property <bool> library;
     in property <bool> catalog-error;
     in property <string> listing-error;
-    // Photo-first layout: top filmstrips replaced by always-open right AssetsSidebar.
+    // Adaptive Character Hub (Option A): full-width gallery + 54px slim portrait strip in series.
     out property <length> shelf-span: 0px;
     private property <bool> show-series-subbar: root.grid-visible && root.in-series && !root.private-mode;
-    private property <length> compact-top: folder-shelf.y + (show-series-subbar ? 36px : 0px);
+    private property <length> series-top-height: show-series-subbar && !SeriesHub.hub-open ? series-slim.height : 0px;
+    private property <length> compact-top: folder-shelf.y + series-top-height;
     out property <length> layout-height: self.height - compact-top - 35px;
     private property <bool> shelf-revealed;
     private property <float> reveal: shelf-revealed ? 1 : 0;
@@ -1500,6 +1501,7 @@ export component Trial inherits Window {
         else if (group-index.editing) { keys.focus(); }
         else if (toolbar.editing) { toolbar.cancel-search(); }
         else if (assets-dock-active && assets-sidebar-open && assets-sidebar-tab == 1) { assets-sidebar-tab = 0; }
+        else if (in-series && SeriesHub.hub-open) { SeriesHub.hub-open = false; keys.focus(); }
         else if (!assets-dock-active && info-open) { toggle-info(); }
         else if (marked-count > 0) { clear-selection(); }
         else if (!private-mode && !loading && indexed && group-id != "") {
@@ -2084,39 +2086,13 @@ export component Trial inherits Window {
         safe-only: root.safe-only;
         shortcut(e) => {root.nav-key(e)}
     }
-    // Compact 36px series scope subbar replacing the 187px filmstrip
-    if root.show-series-subbar: Rectangle {
-        x: grid.x; y: folder-shelf.y; width: grid.width; height: 36px;
-        background: Graphite.bg;
-        Rectangle { y: parent.height - 1px; height: 1px; background: Graphite.border; }
-        HorizontalLayout {
-            x: 12px; y: 4px; height: 28px; spacing: 4px; alignment: start;
-            for sc in [
-                {k: "all", l: "전체", c: SeriesHub.total},
-                {k: "confirm", l: "확인 필요", c: SeriesHub.confirm-count},
-                {k: "extras", l: "미등록", c: SeriesHub.extras},
-                {k: "excluded", l: "제외", c: SeriesHub.excluded}
-            ]: Rectangle {
-                visible: sc.k == "all" || (sc.k == "excluded" ? (SeriesHub.excluded > 0 || SeriesHub.filter == "excluded") : (SeriesHub.editable && (sc.c > 0 || SeriesHub.filter == sc.k)));
-                width: self.visible ? (sc-txt.preferred-width + 18px) : 0px;
-                height: 28px; border-radius: Graphite.mark-radius;
-                background: (SeriesHub.at-root && SeriesHub.filter == sc.k) ? Graphite.selected : sh.has-hover ? Graphite.hover : transparent;
-                sc-txt := Text {
-                    text: sc.l + (sc.c > 0 ? " " + SeriesHub.number(sc.c) : "");
-                    font-size: Graphite.meta;
-                    font-weight: (SeriesHub.at-root && SeriesHub.filter == sc.k) ? 650 : 500;
-                    color: (SeriesHub.at-root && SeriesHub.filter == sc.k) ? Graphite.ink : Graphite.muted;
-                    horizontal-alignment: center; vertical-alignment: center;
-                }
-                sh := TouchArea {
-                    mouse-cursor: pointer; accessible-role: button; accessible-label: sc.l;
-                    clicked => {
-                        if sc.k == "confirm" { Organizer.open("confirm", SeriesHub.series-key); }
-                        else { SeriesHub.select(sc.k, ""); }
-                    }
-                }
-            }
-        }
+    // Option A: 54px slim portrait avatar strip above the full-width gallery.
+    series-slim := SeriesSlimStrip {
+        visible: root.show-series-subbar && !SeriesHub.hub-open;
+        x: grid.x; y: folder-shelf.y; width: grid.width;
+        available: !root.loading && !root.folder-saving && !SeriesHub.saving;
+        loading-series: root.series-loading;
+        shortcut(e) => { root.nav-key(e) }
     }
     grid := TouchArea {
         visible: root.grid-visible;
@@ -2404,6 +2380,15 @@ export component Trial inherits Window {
     }
     if Metadata.editing: TouchArea {
         scroll-event(_) => {return accept;}
+    }
+    if root.show-series-subbar && SeriesHub.hub-open: SeriesHubView {
+        x: grid.x; y: folder-shelf.y; width: grid.width; height: parent.height - self.y;
+        folders: root.folders;
+        safe-only: root.safe-only;
+        available: !root.loading && !root.folder-saving && !SeriesHub.saving;
+        loading-series: root.series-loading;
+        pick-folder(i) => { root.pick-folder(i); }
+        shortcut(e) => { root.nav-key(e) }
     }
     if root.assets-dock-active && root.assets-sidebar-open && root.dock-width > 0px: AssetsSidebar {
         x: root.width - root.dock-width; y: 52px;
@@ -3129,7 +3114,7 @@ export component Trial inherits Window {
     }
     if SeriesHub.popover && !root.private-mode: SeriesMenu {
         finished=>{keys.focus();}
-        unfold=>{series-shelf.unfold();}
+        unfold=>{SeriesHub.hub-open = true;}
     }
     if SeriesHub.dialog != "" && !SeriesHub.popover && !root.private-mode: SeriesDialog {
         safe-only: root.safe-only;

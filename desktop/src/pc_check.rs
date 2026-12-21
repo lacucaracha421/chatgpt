@@ -1673,6 +1673,13 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
             .any(|r| r.name == "하늘" && r.cover.size().width > 0)
     })
     .await;
+    delay(80).await;
+    capture(app, &folder.join("series-slim.jpg"));
+    hub.set_hub_open(true);
+    delay(80).await;
+    capture(app, &folder.join("series-hub.jpg"));
+    press(app, Key::Escape);
+    assert!(!hub.get_hub_open());
     let first = hub.get_members().row_data(0).unwrap();
     assert_eq!(first.count, 1);
     assert!(first.manual);

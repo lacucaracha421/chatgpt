@@ -459,6 +459,8 @@ fn sync(app: &Trial, library: &Rc<Library>, shared: &Shared) -> SharedString {
         ui.set_confirm_count(-1);
         ui.set_has_extras(false);
         ui.set_show_proposals(false);
+        ui.set_hub_open(false);
+        ui.set_hub_query(Default::default());
         ui.set_groups(Default::default());
         ui.set_refs(Default::default());
         ui.set_current(Default::default());
@@ -879,6 +881,18 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
             }
         }
         parts.join(" · ").into()
+    });
+    ui.on_hub_indices(|cards, query| {
+        let q = query.trim().to_lowercase();
+        rows(cards.iter().enumerate().filter_map(|(i, card)| {
+            if !q.is_empty()
+                && !card.name.to_lowercase().contains(&q)
+                && !card.description.to_lowercase().contains(&q)
+            {
+                return None;
+            }
+            Some(i as i32)
+        }))
     });
     ui.on_sidebar_indices(|cards| {
         rows(cards.iter().enumerate().filter_map(|(i, card)| {
