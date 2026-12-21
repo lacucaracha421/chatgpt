@@ -1,6 +1,7 @@
 import { BusyDelay } from "busy.slint";
 import { Graphite, SegmentTrack } from "graphite.slint";
 import { Action } from "controls.slint";
+import { Connection, ConnectionPanel } from "connection.slint";
 import { Toggle } from "options.slint";
 import { Comics } from "comics.slint";
 import { CatalogVisibility } from "catalog_visibility.slint";
@@ -376,7 +377,7 @@ export component SettingsPage inherits Rectangle {
     private property <int> section:initial-section;
     private property <bool> policy;
     private property <bool> catalog-tools;
-    changed section => {policy=false;catalog-tools=false;}
+    changed section => {policy=false;catalog-tools=false;Connection.close();}
     private property <[string]> sections: ["자주 쓰는 것", "자동 작업", "화면", "라이브러리", "연결", "망가", "정보"];
     private property <[string]> icons: [
         "M8 1L10 5.5L15 6L11 9.5L12.5 14.5L8 12L3.5 14.5L5 9.5L1 6L6 5.5Z",
@@ -396,7 +397,8 @@ export component SettingsPage inherits Rectangle {
     keys := FocusScope {
         enabled: root.pairing-mode == 0;
         key-pressed(e) => {
-            if e.text == Key.Escape && root.catalog-tools {root.catalog-tools=false;}
+            if e.text == Key.Escape && Connection.page!=0 {Connection.back();}
+            else if e.text == Key.Escape && root.catalog-tools {root.catalog-tools=false;}
             else if e.text == Key.Escape && root.policy {root.policy=false;}
             else if e.text == Key.Escape {root.back();}
             else if e.text == Key.F8 {root.privacy();}
@@ -524,8 +526,16 @@ export component SettingsPage inherits Rectangle {
                         y: 192px + i*48px; label: name; value: root.counts.length>i && root.counts[i]>=0 ? root.counts[i]+"개" : "확인 중";
                     }
                 }
-                if root.section == 4: Rectangle {
+                if root.section==4 && Connection.page!=0:ConnectionPanel {
+                    privacy=>{root.privacy();}
+                }
+                if root.section == 4 && Connection.page==0: Rectangle {
                     Heading { y: 0px; label: "서버 동기화"; }
+                    for title[i] in ["주소와 키","받기·송신"]:Action {
+                        x:i*134px;y:240px;width:128px;height:Graphite.row-height;
+                        label:title;enabled:root.ready && !Connection.busy;
+                        trigger=>{Connection.open(i+1);}
+                    }
                     for name[i] in ["라이브러리","에셋 전송","서버 수집함","소미 북마크·진도"]: Setting {
                         y: 36px + i*48px; label: name; value: root.connection(i==3 ? 4 : i);
                     }

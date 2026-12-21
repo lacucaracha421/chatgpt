@@ -1,0 +1,163 @@
+import { Graphite } from "graphite.slint";
+import { Action } from "controls.slint";
+import { Toggle } from "options.slint";
+
+export global Connection {
+    in-out property <int> page;
+    in-out property <string> saved;
+    in-out property <string> address;
+    in-out property <string> secret;
+    in-out property <string> edit-key;
+    in-out property <string> notice;
+    in-out property <string> confirm;
+    in-out property <bool> loaded;
+    in-out property <bool> busy;
+    in property <bool> has-api;
+    in property <bool> has-publisher;
+    in property <bool> receive;
+    in property <bool> replicate;
+    in property <bool> held;
+    in property <bool> restart;
+    in property <string> waiting;
+    out property <bool> ready:loaded && !busy;
+    out property <bool> changed-address:saved!=address;
+    callback execute(string);
+
+    public function close(){
+        page=0;secret="";edit-key="";address="";saved="";loaded=false;notice="";confirm="";
+    }
+    public function back(){
+        if confirm!="" {confirm="";}
+        else if edit-key!="" {secret="";edit-key="";}
+        else {close();}
+    }
+    public function open(next:int){
+        if busy {return;}
+        close();page=next;execute("load");
+    }
+    public function key-input(kind:string){
+        secret="";edit-key=kind;notice="";
+    }
+    public function accept(){
+        let op=confirm;
+        confirm="";execute(op);
+    }
+}
+
+component Line inherits Text {
+    vertical-alignment:center;overflow:elide;color:Graphite.secondary;font-size:Graphite.label;
+}
+component Button inherits Action {
+    height:Graphite.row-height;enabled:Connection.ready;
+}
+component Field inherits Rectangle {
+    in property <bool> masked;
+    in-out property <string> value;
+    in property <string> hint;
+    callback shortcut(KeyEvent)->EventResult;
+    height:38px;background:Graphite.bg;border-width:1px;border-radius:Graphite.control-radius;
+    border-color:entry.has-focus?Graphite.focus:Graphite.strong;
+    TouchArea {mouse-cursor:text;clicked=>{entry.focus();}}
+    if !entry.has-focus && root.value=="":Line {x:12px;width:parent.width - 24px;text:root.hint;color:Graphite.muted;}
+    entry:=TextInput {
+        x:12px;width:parent.width - 24px;single-line:true;vertical-alignment:center;
+        font-size:Graphite.body;color:Graphite.ink;text<=>root.value;
+        accessible-label:root.hint;input-type:root.masked?password:text;
+        enabled:Connection.ready && Connection.confirm=="";
+        selection-background-color:Graphite.accent;selection-foreground-color:Graphite.on-accent;
+        key-pressed(e)=>{root.shortcut(e)}
+    }
+}
+export component ConnectionPanel inherits Rectangle {
+    callback privacy();
+    private property <bool> address:Connection.page==1;
+    private property <bool> access:Connection.page==2;
+    private property <bool> key-edit:Connection.edit-key!="";
+    private property <string> op:Connection.confirm;
+    private property <bool> removing:op=="delete-api" || op=="delete-publisher";
+    private property <bool> configured:Connection.ready && Connection.saved!="";
+    private property <string> question:op=="address" ? "기존 키를 사용할 서버 주소 변경" :
+        op=="release"?"다음 실행부터 이 PC의 송신 재개":
+        op=="hold"?"이 PC의 송신 보류":
+        op=="delete-api"?"Windows에 저장된 연결 키 삭제":
+        op=="delete-publisher"?"Windows에 저장된 송신 키 삭제":
+        op=="api"?"저장된 연결 키 교체":"저장된 송신 키 교체";
+
+    function shortcut(e:KeyEvent)->EventResult {
+        if e.text==Key.Escape {Connection.back();return accept;}
+        if e.text==Key.F8 {root.privacy();return accept;}
+        return reject;
+    }
+    init=>{keys.focus();}
+    keys:=FocusScope {key-pressed(e)=>{root.shortcut(e)}}
+    Line {x:0px;y:0px;height:32px;font-size:Graphite.heading;font-weight:600;color:Graphite.ink;
+        text:root.address?"서버 주소와 키":"받기와 송신";}
+    Button {x:parent.width - 96px;y:0px;width:96px;label:"연결 설정";enabled:true;
+        icon:"M10 3L5 8L10 13";trigger=>{Connection.close();}}
+    Line {x:0px;y:44px;height:32px;width:parent.width;
+        text:Connection.busy?"처리 중":Connection.notice!=""?Connection.notice:
+             !Connection.loaded?"서버 설정 확인 필요":root.address?"키는 Windows 자격 증명에 저장됩니다.":"서버  ·  "+Connection.saved;
+        color:Connection.notice!=""?Graphite.ink:Graphite.secondary;}
+    if !Connection.loaded && !Connection.busy:Button {x:0px;y:92px;width:116px;label:"다시 시도";enabled:true;trigger=>{Connection.execute("load");}}
+    if root.address && Connection.loaded:Rectangle {
+        x:0px;y:88px;
+        Field {x:0px;y:0px;width:parent.width - 124px;hint:"서버 주소";value<=>Connection.address;shortcut(e)=>{root.shortcut(e)}}
+        Button {x:parent.width - 116px;y:2px;width:116px;label:"주소 저장";enabled:Connection.ready && Connection.changed-address && !root.key-edit;
+            trigger=>{Connection.confirm="address";}}
+        Line {x:0px;y:54px;height:32px;width:parent.width - 132px;text:Connection.changed-address?"주소 변경 중 · 저장 후 연결 확인 가능":Connection.saved==""?"저장된 서버 없음":"저장된 주소와 연결 키로 확인";}
+        Button {x:parent.width - 116px;y:54px;width:116px;label:"연결 확인";
+            enabled:root.configured && !Connection.changed-address && Connection.has-api && !root.key-edit;
+            trigger=>{Connection.execute("test");}}
+        Rectangle {x:0px;y:106px;height:1px;background:Graphite.border;}
+        for name[i] in ["연결 키","송신 키"]:Rectangle {
+            private property <bool> stored:i==0?Connection.has-api:Connection.has-publisher;
+            private property <string> target:i==0?"api":"publisher";
+            x:0px;y:124px+i*60px;height:48px;
+            Line {x:0px;width:126px;text:name;color:Graphite.ink;font-size:Graphite.body;}
+            Line {x:130px;width:parent.width - 354px;text:parent.stored?"저장됨":"미저장";}
+            Button {x:parent.width - 214px;width:122px;label:parent.stored?"키 변경":"키 입력";
+                enabled:Connection.ready && !Connection.changed-address;trigger=>{Connection.key-input(parent.target);}}
+            Button {x:parent.width - 84px;width:84px;label:"삭제";enabled:Connection.ready && parent.stored && !root.key-edit && !Connection.changed-address;
+                trigger=>{Connection.confirm="delete-"+parent.target;}}
+        }
+        if root.key-edit: Rectangle {
+            x:0px;y:254px;height:86px;
+            Line {x:0px;y:0px;height:30px;text:Connection.edit-key=="api"?"새 연결 키":"새 송신 키";}
+            Field {x:0px;y:37px;width:parent.width - 180px;masked:true;hint:"새 키 입력";value<=>Connection.secret;shortcut(e)=>{root.shortcut(e)}}
+            Button {x:parent.width - 170px;y:40px;width:76px;label:"취소";trigger=>{Connection.back();}}
+            Button {x:parent.width - 86px;y:40px;width:86px;label:"키 저장";active:true;
+                enabled:Connection.ready && Connection.secret!="" && !Connection.changed-address;
+                trigger=>{if Connection.edit-key=="api"? Connection.has-api : Connection.has-publisher {Connection.confirm=Connection.edit-key;}else{Connection.execute(Connection.edit-key);}}}
+        }
+    }
+    if root.access && Connection.loaded:Rectangle {
+        x:0px;y:86px;
+        Toggle {y:0px;label:"클라우드에서 받기";hint:"서버 수집함에서 새 항목 받기";active:Connection.receive;
+            enabled:root.configured || (Connection.ready && Connection.receive); flip=>{Connection.execute("receive");}}
+        Toggle {y:54px;label:"라이브러리 복제";hint:"변경된 자료 동기화";active:Connection.replicate;
+            enabled:root.configured || (Connection.ready && Connection.replicate);flip=>{Connection.execute("replicate");}}
+        Rectangle {y:118px;height:1px;background:Graphite.border;}
+        Line {x:0px;y:144px;height:34px;width:parent.width - 184px;color:Graphite.ink;font-size:Graphite.body;
+            text:Connection.saved==""?"서버 주소 필요":Connection.restart?"송신 보류 · 다음 실행부터 해제":Connection.held?"이 PC의 송신 보류 중":"이 PC의 송신 허용";}
+        Button {x:parent.width - 176px;y:144px;width:176px;
+            label:Connection.restart?"해제 예약 취소":Connection.held?"송신 보류 해제":"이 PC 송신 보류";
+            enabled:root.configured;trigger=>{Connection.confirm=Connection.held && !Connection.restart?"release":"hold";}}
+        Line {x:0px;y:202px;height:32px;text:"수신은 유지됩니다. 송신 보류는 즉시 적용되며 해제는 앱을 다시 시작한 뒤 적용됩니다.";}
+        if Connection.held:Line {x:0px;y:240px;height:32px;text:"태블릿 변경 대기  "+Connection.waiting+"건";}
+    }
+    if root.op!="": Rectangle {
+        background:#0009;
+        TouchArea {clicked=>{Connection.confirm="";}}
+        Rectangle {
+            width:min(486px,parent.width - 24px);height:216px;background:Graphite.panel;
+            border-radius:Graphite.dialog-radius;border-width:1px;border-color:Graphite.strong;
+            TouchArea {}
+            Line {x:22px;y:18px;height:36px;width:parent.width - 44px;font-size:Graphite.heading;text:root.question;color:Graphite.ink;}
+            Line {x:22px;y:62px;height:72px;width:parent.width - 44px;wrap:word-wrap;
+                text:root.op=="address"?(Connection.address==""?"저장된 서버 주소를 삭제합니다.":Connection.address):Connection.saved;}
+            Button {x:parent.width - 210px;y:156px;width:84px;label:"취소";trigger=>{Connection.confirm="";}}
+            Button {x:parent.width - 118px;y:156px;width:94px;active:true;
+                label:root.removing?"삭제":root.op=="address"?"변경":"확인";trigger=>{Connection.accept();}}
+        }
+    }
+}

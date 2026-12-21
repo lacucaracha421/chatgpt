@@ -2399,6 +2399,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             });
             app.set_server_enabled(true);
             app.set_server_ready(true);
+            crate::server::connection::check_access(app);
             app.invoke_visit(5, "settings".into(), Default::default());
             delay(80).await;
             click(app, 92., 280., Left);
@@ -2435,6 +2436,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             assert_eq!(app.get_app_zoom(), 100);
             click(app, 92., 212., Left);
             delay(60).await;
+            check_connection(app,&folder).await;
             click(app, 872., 422., Left);
             wait("tablet pairing", || {
                 app.get_pairing_image().size().width > 0
@@ -2996,4 +2998,45 @@ async fn check_vault(
     assert!(!app.get_board_open() && app.get_home_open());
     println!("Private list, reveal expiry, private copy, save, relock and search isolation passed");
     println!("Recovery setup, storage confirmation, gated QR and clearing on Back passed");
+}
+
+#[cfg(feature = "home-account")]
+async fn check_connection(app: &Trial, folder: &std::path::Path) {
+    let ui = app.global::<crate::Connection>();
+    let done = || !ui.get_busy();
+    let action = |name: &str| ui.invoke_execute(name.into());
+    let left = app.get_sidebar_width().clamp(188., 256.) + 28.;
+    click(
+        app,
+        left + 56.,
+        325.,
+        slint::platform::PointerEventButton::Left,
+    );
+    wait("saved connection", || done() && ui.get_loaded()).await;
+    assert!(ui.get_has_api() && !ui.get_has_publisher() && ui.get_secret().is_empty());
+    ui.invoke_key_input("publisher".into());
+    ui.set_secret("fixture-only".into());
+    action("publisher");
+    wait("publisher stored", done).await;
+    assert!(ui.get_has_publisher() && ui.get_secret().is_empty());
+    action("test");
+    wait("saved target check", done).await;
+    assert!(ui.get_notice().contains("2건"));
+    delay(65).await;
+    capture(app, &folder.join("server-keys.jpg"));
+    ui.invoke_close();
+    ui.invoke_open(2);
+    wait("cloud directions", done).await;
+    action("receive");
+    wait("receipt enabled", done).await;
+    action("hold");
+    wait("hold applied", done).await;
+    action("release");
+    wait("hold release scheduled", done).await;
+    assert!(ui.get_receive() && ui.get_replicate() && ui.get_held() && ui.get_restart());
+    delay(65).await;
+    capture(app, &folder.join("server-directions.jpg"));
+    ui.invoke_close();
+    assert!(ui.get_address().is_empty() && ui.get_secret().is_empty());
+    delay(50).await;
 }

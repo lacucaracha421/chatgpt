@@ -1,4 +1,6 @@
 import { BusyDelay } from "busy.slint";
+import {Connection} from "connection.slint";
+export { Connection }
 import { SettingsPage, Automation, RecognitionRow, VerdictRow, RefreshTask, BroadFallbackRow } from "settings.slint";
 export { Automation, RecognitionRow, VerdictRow, RefreshTask, BroadFallbackRow }
 import { MangaReader } from "reader.slint";
@@ -182,6 +184,7 @@ export component Trial inherits Window {
     }
     changed settings-open => {
         if !settings-open && pairing-mode!=0 {pair(0);}
+        if !settings-open {Connection.close();}
     }
     in property <bool> auto-assets;
     in property <[string]> creator-fields;
@@ -1366,6 +1369,7 @@ export component Trial inherits Window {
         if WorkEdit.opened {WorkEdit.back();return;}
         if server-panel {server-panel=false;keys.focus();return;}
         if pairing-mode!=0 {pair(0);return;}
+        if settings-open && Connection.page!=0 {Connection.back();return;}
         if settings-open {settings-open=false;keys.focus();return;}
         if drop-open && cleanup-page!=0 {clear-drop();return;}
         if more-menu {more-menu=false;keys.focus();return;}

@@ -1,5 +1,6 @@
 //! One library lease for the UI, the collector and all server work.
 pub(crate) mod pairing;
+pub(crate) mod connection;
 use crate::{home_notes::Editor, Comics, Trial};
 use app_lib::library::native_sync::{Event, Health, PickerState};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -139,6 +140,7 @@ pub fn attach(app: &Trial, root: &Path) -> Option<Arc<Editor>> {
     };
     let account = editor.clone();
     pairing::attach(app, move || account.inner.extension_pairing_link());
+    connection::attach(app, editor.clone());
     app.set_server_ready(true);
     // A newly received video should not wait for two idle gallery turns.
     // The ordinary idle worker still owns any deferred or excess work.

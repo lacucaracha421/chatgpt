@@ -1004,6 +1004,12 @@ albums, classifications, collections, catalog bookmarks, pins and Somi
 state. It does not initiate a historical backfill. The encrypted notes
 and finance vault still requires confirmation of its server in Home.
 
+Use 설정 → 연결 → 주소와 키 to manage the saved server, its connection
+and publisher keys, and to check the connection. The UI shows credential
+presence only. 받기·송신 separates capture receipt and library replication
+from this PC's send hold. The hold takes effect immediately. Releasing it
+takes effect after restarting the app.
+
 Companion uses the same paired key and loopback address
 (`127.0.0.1:32145`). The picker reads the window's privacy and rating
 filters on demand and stays locked if the window cannot answer. Close
