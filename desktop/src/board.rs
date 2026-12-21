@@ -41,7 +41,7 @@ pub(super) fn publish(app: &Trial, data: &State) {
     let demo = data.root.is_none();
     b.set_busy(false);
     b.set_ready(if demo {
-        !data.notes.board.is_empty()
+        !data.notes.board.is_empty() || !data.notes.concealed.is_empty()
     } else {
         app.get_notes_connected()
     });
@@ -61,7 +61,7 @@ pub(super) fn publish(app: &Trial, data: &State) {
         );
         return;
     }
-    note_board::present(app, &data.notes.board);
+    note_board::present(app, &data.notes.board, &data.notes.concealed);
     note_board::open_requested(app);
     let id = b.get_ledger_id();
     if !id.is_empty() {
@@ -138,6 +138,7 @@ pub(super) fn load(app: &Trial, state: &Shared) {
             if let Ok((demo, Some(view))) = result {
                 data.board.demo = demo;
                 data.notes.board = view.board;
+                data.notes.concealed = view.concealed;
                 publish(&app, &data);
             } else {
                 let b = app.global::<Board>();
@@ -238,6 +239,7 @@ fn commit(app: &Trial, state: &Shared, command: Value) {
             data.edit.changed = true;
         } else {
             data.notes.board = view.board;
+            data.notes.concealed = view.concealed;
             data.notes.ledger = view.ledger;
         }
         if !app.get_private_mode() {
@@ -305,7 +307,15 @@ pub(super) fn attach(app: &Trial, state: &Shared) {
     #[cfg(feature = "home-account")]
     super::vault::attach(app, state);
     finance::attach(app);
-    note_board::attach(app);
+    let s = state.clone();
+    note_board::attach(app, move |id| {
+        s.borrow()
+            .notes
+            .concealed
+            .iter()
+            .find(|n| n["id"] == id)
+            .cloned()
+    });
     let b = app.global::<Board>();
     let (weak, s) = (app.as_weak(), state.clone());
     app.on_load_board(move || load(&weak.unwrap(), &s));

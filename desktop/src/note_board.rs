@@ -58,7 +58,6 @@ fn tasks(ui: &NoteUI) {
 fn visible_kind(n: &Value) -> Option<&str> {
     let kind = n["type"].as_str().unwrap_or("text");
     if !matches!(kind, "text" | "checklist" | "ledger")
-        || n["concealed"] == true
         || n["redacted"] == true
         || (kind == "checklist" && text(n, "title").starts_with("달력 메모 "))
     {
@@ -73,7 +72,7 @@ pub fn titles(rows: &[Value]) -> ModelRc<crate::NoteTitle> {
         rows.iter()
             .filter_map(|n| {
                 visible_kind(n)?;
-                if n["deleted"] == true {
+                if n["deleted"] == true || n["concealed"] == true {
                     return None;
                 }
                 let title = text(n, "title").trim();
@@ -176,10 +175,11 @@ fn tile(n: &Value, rows: &[Value], today: chrono::NaiveDate) -> Option<NoteTile>
             .position(|&v| v == text(n, "color"))
             .unwrap_or_default() as i32,
         checklist: kind == "checklist",
+        concealed: n["concealed"] == true,
     })
 }
 
-pub fn present(app: &Trial, rows: &[Value]) {
+pub fn present(app: &Trial, rows: &[Value], hidden: &[Value]) {
     let ui = app.global::<NoteUI>();
     let today = app
         .get_month_view()
@@ -188,8 +188,16 @@ pub fn present(app: &Trial, rows: &[Value]) {
         .parse::<chrono::NaiveDate>()
         .unwrap_or_else(|_| chrono::Local::now().date_naive());
     let mut notes: Vec<_> = rows.iter().filter_map(|n| tile(n, rows, today)).collect();
+    // The list model must not carry hidden bodies or labels, even for filtering.
+    notes.extend(hidden.iter().filter_map(|n| {
+        let mut item = tile(n, &[], today)?;
+        item.body = Default::default();
+        item.labels = Default::default();
+        item.preview = "내용 숨김".into();
+        Some(item)
+    }));
     notes.sort_by(|a, b| b.stamp.cmp(&a.stamp).then(a.id.cmp(&b.id)));
-    let mut scopes = vec!["모든 메모", "고정", "보관함", "휴지통"]
+    let mut scopes = vec!["모든 메모", "고정", "보관함", "휴지통", "내용 숨김"]
         .into_iter()
         .map(|title| NoteScope {
             title: title.into(),
@@ -198,6 +206,9 @@ pub fn present(app: &Trial, rows: &[Value]) {
         .collect::<Vec<_>>();
     let mut labels = BTreeMap::new();
     for note in &notes {
+        if note.concealed && !note.deleted {
+            scopes[4].count += 1;
+        }
         if note.deleted {
             scopes[3].count += 1;
         } else if note.archived {
@@ -218,12 +229,12 @@ pub fn present(app: &Trial, rows: &[Value]) {
     }));
     let prior = ui.get_scope_id();
     let selected = ui.get_scopes().row_data(prior as usize);
-    if prior >= 4 {
+    if prior >= 5 {
         ui.set_scope_id(
             scopes
                 .iter()
                 .enumerate()
-                .skip(4)
+                .skip(5)
                 .find(|(_, s)| selected.as_ref().is_some_and(|p| p.title == s.title))
                 .map_or(0, |(i, _)| i as i32),
         );
@@ -251,6 +262,7 @@ fn filter(ui: &NoteUI) {
                 1 => active && n.pinned,
                 2 => n.archived && !n.deleted,
                 3 => n.deleted,
+                4 => n.concealed && !n.deleted,
                 _ => active && n.labels.split(", ").any(|s| s == label.as_str()),
             };
             inside
@@ -260,9 +272,11 @@ fn filter(ui: &NoteUI) {
                     _ => true,
                 }
                 && (query.is_empty()
-                    || [&n.title, &n.body, &n.labels, &n.preview]
-                        .iter()
-                        .any(|s| s.to_lowercase().contains(&query)))
+                    || n.title.to_lowercase().contains(&query)
+                    || !n.concealed
+                        && [&n.body, &n.labels, &n.preview]
+                            .iter()
+                            .any(|s| s.to_lowercase().contains(&query)))
         })
         .collect();
     if scope == 0 {
@@ -284,7 +298,10 @@ pub fn open_requested(app: &Trial) {
     }
     board.set_requested_note(Default::default());
     let ui = app.global::<NoteUI>();
-    let found = ui.get_all_notes().iter().find(|n| n.id == id && !n.deleted);
+    let found = ui
+        .get_all_notes()
+        .iter()
+        .find(|n| n.id == id && !n.deleted && !n.concealed);
     match found {
         Some(n) if n.ledger => board.set_ledger_id(id),
         Some(n) => edit(app, n),
@@ -298,6 +315,7 @@ fn edit(app: &Trial, n: NoteTile) {
     ui.set_body(n.body.clone());
     ui.set_labels(n.labels.clone());
     ui.set_pinned(n.pinned);
+    ui.set_concealed(n.concealed);
     ui.set_tint(n.tint);
     ui.set_current(n);
     tasks(&ui);
@@ -366,6 +384,9 @@ fn submit(app: &Trial, action: &str) {
         }
         command["title"] = json!(ui.get_title().as_str());
         command["pinned"] = json!(ui.get_pinned());
+        if ui.get_concealed() != n.concealed {
+            command["concealed"] = json!(ui.get_concealed());
+        }
         if n.labels != ui.get_labels() {
             let labels = ui.get_labels();
             let mut unique = Vec::new();
@@ -394,7 +415,7 @@ fn submit(app: &Trial, action: &str) {
     crate::board::submit(app, command);
 }
 
-pub fn attach(app: &Trial) {
+pub fn attach(app: &Trial, concealed: impl Fn(&str) -> Option<Value> + 'static) {
     let ui = app.global::<NoteUI>();
     let weak = app.as_weak();
     ui.on_refresh(move || filter(&weak.unwrap().global::<NoteUI>()));
@@ -426,7 +447,13 @@ pub fn attach(app: &Trial) {
         }
         let found = ui.get_all_notes().iter().find(|n| n.id == id);
         if let Some(n) = found {
-            if n.ledger && !n.deleted {
+            if n.concealed {
+                if let Some(full) = concealed(&id)
+                    .and_then(|row| tile(&row, &[], chrono::Local::now().date_naive()))
+                {
+                    edit(&app, full);
+                }
+            } else if n.ledger && !n.deleted {
                 app.global::<Board>().invoke_open_ledger(id);
             } else {
                 edit(&app, n);

@@ -87,6 +87,13 @@ export component VaultPanel inherits Rectangle {
             VaultButton {x:0px;y:0px;width:204px;label:"복구키와 QR 보기";trigger=>{Vault.action("reveal");}}
             VaultText {x:226px;y:0px;height:Graphite.row-height;width:parent.width - 228px;text:"다른 기기에서 같은 메모 열기";}
         }
+        if card.manage: Rectangle {
+            x:22px;y:174px;width:parent.width - 44px;
+            VaultButton {x:0px;y:0px;width:204px;label:"암호화 백업 내보내기";trigger=>{Vault.action("export");}}
+            VaultText {x:226px;y:0px;height:Graphite.row-height;width:parent.width - 228px;text:"휴지통 포함 · 최대 64 MiB";}
+            VaultButton {x:0px;y:54px;width:204px;label:"백업에서 사본 추가";trigger=>{Vault.action("import");}}
+            VaultText {x:226px;y:50px;height:46px;width:parent.width - 228px;text:"같은 복구키로 만든 백업만 가능.\n기존 메모를 유지하고 사본을 추가합니다.";}
+        }
         if card.gate: Rectangle {
             x:26px;y:65px;width:parent.width - 52px;
             VaultText {y:0px;height:34px;text:"이 PC의 암호 메모 PIN을 입력해야 복구키를 볼 수 있습니다.";}

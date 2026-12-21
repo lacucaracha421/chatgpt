@@ -18,6 +18,7 @@ enum Reply {
     Connected,
     Key(String),
     AskPin,
+    Backup(String, Option<Box<app_lib::library::home::Snapshot>>),
 }
 type Answer = Result<Reply, String>;
 type Check = Arc<dyn Fn(&str, &str, &str) -> Answer + Send + Sync>;
@@ -119,6 +120,9 @@ impl Session {
             app.global::<crate::Secrets>().invoke_act(op.into(), 0);
             return;
         }
+        if page == "manage" && ui.get_busy() {
+            return;
+        }
         if op == "back" {
             self.reset(app);
             match page.as_str() {
@@ -155,6 +159,8 @@ impl Session {
                 app.global::<crate::Secrets>().invoke_act("start".into(), 0);
                 return;
             }
+            ("manage", "export") if b.get_writable() => "export",
+            ("manage", "import") if b.get_writable() => "import",
             ("manage", "reveal") if b.get_writable() => "reveal",
             ("reveal-pin", "submit") if b.get_writable() => {
                 pin = ui.get_pin().to_string();
@@ -221,6 +227,34 @@ impl Session {
                 let (root, writer) = context.ok_or("라이브러리 연결 확인 필요")?;
                 let editor = crate::asset_actions::editing::editor(Some(root), writer)
                     .map_err(String::from)?;
+                if matches!(action, "export" | "import") {
+                    let dialog =
+                        rfd::FileDialog::new().add_filter("Lakomics 암호화 메모", &["lakonotes"]);
+                    if action == "export" {
+                        if let Some(mut path) =
+                            dialog.set_file_name("lakomics-notes.lakonotes").save_file()
+                        {
+                            if path.extension().is_none() {
+                                path.set_extension("lakonotes");
+                            }
+                            let count = editor.inner.pc_export_notes(&path)?;
+                            return Ok(Reply::Backup(
+                                format!("암호화 백업 저장 완료 · {count}개"),
+                                None,
+                            ));
+                        }
+                    } else if let Some(path) = dialog.pick_file() {
+                        let count = editor.inner.pc_import_notes(&path)?;
+                        let view = editor.inner.snapshot().map(Box::new);
+                        let result = if view.is_some() {
+                            format!("사본 {count}개 추가 완료 · 기존 메모 유지")
+                        } else {
+                            "사본 추가 완료 · 목록 다시 열기 필요".into()
+                        };
+                        return Ok(Reply::Backup(result, view));
+                    }
+                    return Ok(Reply::Backup("파일 선택 취소".into(), None));
+                }
                 if action == "reveal" {
                     return editor
                         .inner
@@ -250,6 +284,18 @@ impl Session {
                     ui.set_confirmed(false);
                     ui.set_page(if action == "new" { "generated" } else { "key" }.into());
                     this.protect(&app);
+                }
+                Ok(Reply::Backup(message, view)) => {
+                    ui.set_notice(message.into());
+                    if let (Some(view), Some(owner)) = (view, this.owner.upgrade()) {
+                        let mut data = owner.borrow_mut();
+                        data.notes = (*view).into();
+                        data.edit.changed = true;
+                        super::present(&app, &mut data);
+                        super::board::publish(&app, &data);
+                        drop(data);
+                        super::editor::finish(&app, &owner);
+                    }
                 }
                 Ok(Reply::AskPin) => {
                     ui.set_page("reveal-pin".into());

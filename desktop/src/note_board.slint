@@ -9,7 +9,7 @@ export struct NoteTask { title:string, checked:bool, line:int }
 export struct NoteTile {
     id:string, revision:string, title:string, body:string, labels:string, stamp:string, created:string,
     date:string, preview:string, summary:string, pinned:bool, archived:bool, deleted:bool, ledger:bool,
-    locked:bool, tint:int, checklist:bool
+    locked:bool, tint:int, checklist:bool, concealed:bool
 }
 export global NoteUI {
     in property <[NoteTile]> all-notes;
@@ -28,6 +28,7 @@ export global NoteUI {
     in-out property <string> body;
     in-out property <string> labels;
     in-out property <bool> pinned;
+    in-out property <bool> concealed;
     in-out property <int> tint;
     out property <bool> unlocked: Board.writable && !Board.busy && !current.deleted && !current.locked;
     out property <bool> browsing: !editing && Board.ledger-id == "";
@@ -70,12 +71,12 @@ export component NoteIndex inherits Rectangle {
     Flickable {
         x: 0px; y: 28px; width: parent.width; height: max(0px,parent.height - 28px - (Vault.available && Board.writable ? Graphite.row-step + 12px : 0px));
         content-width: self.width; content-height: max(self.height,NoteUI.scopes.length * Graphite.row-step + 38px);
-        if NoteUI.scopes.length > 4: Text {
-            x: 20px; y: 4 * Graphite.row-step + 10px; height: 20px;
+        if NoteUI.scopes.length > 5: Text {
+            x: 20px; y: 5 * Graphite.row-step + 10px; height: 20px;
             text: "라벨"; color: Graphite.muted; font-size: Graphite.caption; vertical-alignment: center;
         }
         for item[i] in NoteUI.scopes: NoteButton {
-            x: 8px; y: i * Graphite.row-step + (i > 3 ? 36px : 0px); width: root.width - 16px;
+            x: 8px; y: i * Graphite.row-step + (i > 4 ? 36px : 0px); width: root.width - 16px;
             label: item.title; icon-only: true; active: NoteUI.scope-id == i && NoteUI.browsing;
             enabled: !Board.dirty; trigger => { NoteUI.scope(i); }
             Path {
@@ -85,6 +86,7 @@ export component NoteIndex inherits Rectangle {
                     i == 1 ? "M4 2H12L10 5V8L13 11H3L6 8V5Z M8 11V15" :
                     i == 2 ? "M1 2H15V5H1Z M2 5L3 14H13L14 5 M6 8H10" :
                     i == 3 ? "M2 4H14 M6 4V2H10V4 M3 4L4 14H12L13 4 M7 7V11 M9 7V11" :
+                    i == 4 ? "M1 8Q8 -2 15 8Q8 18 1 8M2 2L14 14" :
                     "M2 2H8L15 9L9 15L2 8Z M5 5H6V6H5Z";
             }
             Text { x:36px; width:parent.width - 83px; text:item.title; font-size:Graphite.label; overflow:elide; color:Graphite.ink; vertical-alignment:center; }
@@ -254,8 +256,14 @@ component Editor inherits Rectangle {
         else if !NoteUI.todo {body.focus();}
     }
     Text {
-        x:32px; y:24px; height:32px; width:parent.width - 400px; overflow:elide;
+        x:32px; y:24px; height:32px; width:max(0px,parent.width - 542px); overflow:elide;
         text:NoteUI.current.date; vertical-alignment:center; color:Graphite.muted; font-size:Graphite.meta;
+    }
+    if !NoteUI.current.deleted && !NoteUI.current.ledger: NoteButton {
+        x:parent.width - 504px;y:24px;width:151px;
+        label:NoteUI.concealed ? "목록에서 내용 보이기" : "목록에서 내용 숨기기";
+        enabled:NoteUI.unlocked;active:NoteUI.concealed;
+        trigger => {NoteUI.concealed = !NoteUI.concealed; Board.dirty = true;}
     }
     if !NoteUI.current.deleted: NoteButton {
         x:parent.width - 347px; y:24px; width:86px;

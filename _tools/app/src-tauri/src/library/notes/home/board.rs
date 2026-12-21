@@ -166,7 +166,7 @@ impl Writer<'_> {
         let Stored::Typed(note) = open_str(self.key, id, &payload).map_err(|_| Unavailable)? else {
             return Err(Unavailable);
         };
-        if note.concealed
+        if (note.concealed && !matches!(note.kind(), TEXT | CHECKLIST))
             || is_day(&note)
             || !matches!(note.kind(), TEXT | CHECKLIST | LEDGER | LEDGER_MONTH)
         {
@@ -354,7 +354,15 @@ fn note_patch(old: Option<&Content>, cmd: &Value) -> Result<Draft> {
     let mut draft = patch(
         cmd,
         &[
-            "title", "body", "type", "pinned", "archived", "deleted", "color", "labels",
+            "title",
+            "body",
+            "type",
+            "pinned",
+            "archived",
+            "deleted",
+            "color",
+            "labels",
+            "concealed",
         ],
     )?;
     let kind = draft
@@ -362,7 +370,7 @@ fn note_patch(old: Option<&Content>, cmd: &Value) -> Result<Draft> {
         .as_deref()
         .or_else(|| old.map(Content::kind))
         .unwrap_or(TEXT);
-    if !matches!(kind, TEXT | CHECKLIST | LEDGER) {
+    if !matches!(kind, TEXT | CHECKLIST | LEDGER) || (kind == LEDGER && draft.concealed.is_some()) {
         return Err(Unavailable);
     }
     if let Some(items) = cmd.get("items") {

@@ -12,6 +12,7 @@ pub struct Notes {
     pub quick: String,
     pub ledger: Vec<serde_json::Value>,
     pub board: Vec<serde_json::Value>,
+    pub concealed: Vec<serde_json::Value>,
     pub tasks: Vec<(String, Vec<String>)>,
     pub days: BTreeMap<String, String>,
     pub payments: BTreeMap<String, Vec<Payment>>,
@@ -176,6 +177,7 @@ impl From<app_lib::library::home::Snapshot> for Notes {
             days: view.days,
             ledger: view.ledger,
             board: view.board,
+            concealed: view.concealed,
             tasks: view.tasks,
             ..Default::default()
         }

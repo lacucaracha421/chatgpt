@@ -1642,6 +1642,25 @@ pub fn run(app: &Trial, folder: PathBuf) {
                 .get_all_notes()
                 .iter()
                 .any(|r| r.id == list.id && r.pinned && r.checklist && r.body == list.body));
+            n.invoke_select(list.id.clone());
+            n.set_concealed(true);
+            b.set_dirty(true);
+            n.invoke_save();
+            wait("conceal checklist",||!b.get_busy()).await;
+            n.invoke_scope(4);
+            let masked=n.get_tiles().iter().find(|row|row.id==list.id).unwrap();
+            assert!(masked.body.is_empty() && masked.labels.is_empty() && masked.preview=="내용 숨김");
+            assert!(!b.invoke_find_titles().iter().any(|row|row.id==list.id));
+            delay(55).await;
+            capture(app,&folder.join("note-hidden.jpg"));
+            n.invoke_select(list.id.clone());
+            assert_eq!(n.get_body(),list.body);
+            n.set_concealed(false);
+            b.set_dirty(true);
+            n.invoke_save();
+            wait("restore checklist previews",||!b.get_busy()).await;
+            n.invoke_scope(0);
+            assert!(n.get_tiles().iter().any(|r| r.id==list.id && r.body==list.body && r.checklist));
             n.invoke_create("ledger".into());
             wait("subscriptions", || f.get_active().row_count() == 1).await;
             delay(100).await;
@@ -2900,6 +2919,8 @@ async fn check_vault(
     assert!(
         ui.get_recovery().is_empty() && ui.get_qr().size().width == 0 && ui.get_page() == "manage"
     );
+    delay(50).await;
+    capture(app, &folder.join("note-backup.jpg"));
     let secrets = app.global::<crate::Secrets>();
     let select = |op: &str, i| secrets.invoke_act(op.into(), i);
     act("secrets");

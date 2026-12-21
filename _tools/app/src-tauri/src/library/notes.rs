@@ -158,6 +158,11 @@ pub struct Backup {
     vault: String,
     items: Vec<BackupItem>,
 }
+impl Backup {
+    pub(in crate::library) fn count(&self) -> usize {
+        self.items.len()
+    }
+}
 #[derive(Serialize, Deserialize)]
 struct BackupItem {
     id: String,

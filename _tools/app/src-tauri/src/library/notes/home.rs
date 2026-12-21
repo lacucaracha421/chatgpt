@@ -23,6 +23,8 @@ pub struct Snapshot {
     pub days: BTreeMap<String, String>,
     pub ledger: Vec<Value>,
     pub board: Vec<Value>,
+    /// Normal notes hidden from previews. Never include in Home or global search.
+    pub concealed: Vec<Value>,
     pub tasks: Vec<(String, Vec<String>)>,
     pub unreadable: usize,
 }
@@ -51,7 +53,15 @@ pub(in crate::library) fn project(db: &Connection, key: &[u8]) -> rusqlite::Resu
             snapshot.unreadable += 1;
             continue;
         };
-        if note.concealed || !matches!(note.kind(), TEXT | CHECKLIST | LEDGER | LEDGER_MONTH) {
+        if note.concealed {
+            if matches!(note.kind(), TEXT | CHECKLIST) && !board::is_day(&note) {
+                let mut item = board::project(row, &id, &note)?;
+                item["concealed"] = Value::Bool(true);
+                snapshot.concealed.push(item);
+            }
+            continue;
+        }
+        if !matches!(note.kind(), TEXT | CHECKLIST | LEDGER | LEDGER_MONTH) {
             continue;
         }
         if !board::is_day(&note) {

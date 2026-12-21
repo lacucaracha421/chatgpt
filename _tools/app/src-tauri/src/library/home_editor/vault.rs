@@ -56,6 +56,40 @@ impl MemoEditor {
 }
 
 impl MemoEditor {
+    pub fn pc_export_notes(&self, path: &std::path::Path) -> Result<usize, String> {
+        use std::io::Write;
+        let backup = self.0.notes_export().map_err(as_text)?;
+        let bytes = serde_json::to_vec(&backup).map_err(|_| "메모 백업 생성 실패")?;
+        if bytes.len() > notes::MAX_BACKUP_BYTES {
+            return Err("메모 백업 용량 제한 초과 · 최대 64 MiB".into());
+        }
+        // Keep an existing backup intact if the drive fills up while saving.
+        let mut file = tempfile::NamedTempFile::new_in(path.parent().ok_or("저장 경로 확인 필요")?)
+            .map_err(|_| "메모 백업 파일 생성 실패")?;
+        file.write_all(&bytes)
+            .and_then(|_| file.as_file().sync_all())
+            .map_err(|_| "메모 백업 쓰기 실패")?;
+        file.persist(path).map_err(|_| "메모 백업 저장 실패")?;
+        Ok(backup.count())
+    }
+    pub fn pc_import_notes(&self, path: &std::path::Path) -> Result<usize, String> {
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)
+            .map_err(|_| "메모 백업 열기 실패")?
+            .take(notes::MAX_BACKUP_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "메모 백업 읽기 실패")?;
+        if bytes.len() > notes::MAX_BACKUP_BYTES {
+            return Err("메모 백업 용량 제한 초과 · 최대 64 MiB".into());
+        }
+        let backup: notes::Backup =
+            serde_json::from_slice(&bytes).map_err(|_| "메모 백업 형식 확인 필요")?;
+        let count = backup.count();
+        self.0.notes_import(backup).map_err(as_text)?;
+        Ok(count)
+    }
+
     pub fn pc_lock_secrets(&self) {
         self.0.notes_secret_lock();
     }
@@ -177,6 +211,32 @@ mod tests {
         assert!(!editor.0.notes_secret_status().unwrap().unlocked);
     }
 
+    #[test]
+    fn backup_import_keeps_concealed_notes_separate_and_adds_copies() {
+        let dir = tempfile::tempdir().unwrap();
+        let editor = MemoEditor(Library::open(dir.path()).unwrap());
+        editor
+            .pc_open_notes(Some(&MemoEditor::pc_generate_note_key().unwrap()))
+            .unwrap();
+        let id=editor.apply(json!({"op":"note","type":"text","id":"","revision":0,"title":"빠른 메모","body":"fixture hidden preview","concealed":true})).unwrap();
+        let file = dir.path().join("test.lakonotes");
+        assert_eq!(editor.pc_export_notes(&file).unwrap(), 1);
+        assert!(!std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("fixture hidden preview"));
+        assert_eq!(editor.pc_import_notes(&file).unwrap(), 1);
+        let snap = editor.snapshot().unwrap();
+        assert!(snap.board.is_empty() && snap.quick.is_empty());
+        assert_eq!(snap.concealed.len(), 2);
+        let row = snap.concealed.iter().find(|n| n["id"] == id).unwrap();
+        editor
+            .apply(json!({"op":"note","id":id,"revision":row["localRevision"],"concealed":false}))
+            .unwrap();
+        let snap = editor.snapshot().unwrap();
+        assert_eq!(snap.board.len(), 1);
+        assert_eq!(snap.concealed.len(), 1);
+        assert_eq!(snap.quick, "fixture hidden preview");
+    }
     #[test]
     fn private_field_round_trip_does_not_enter_home() {
         let dir = tempfile::tempdir().unwrap();

@@ -418,7 +418,11 @@ The PIN stays on this device.
 
 In 메모, search by text or filter by label, pin, archive or trash. Choose
 새 메모 to write or switch to 할 일. Save explicitly or go back to save.
-The list excludes secret and concealed notes and calendar storage rows.
+목록에서 내용 숨기기 keeps only the title in the note list. Use 내용 숨김
+to find concealed notes and restore previews. Home, links and global search
+exclude concealed notes. Secret notes and calendar storage stay separate.
+메모 관리 also exports encrypted .lakonotes backups (including trash, up
+to 64 MiB). Import adds copies and requires the same recovery key.
 Open 가계부 for subscriptions and switch to its 가계부 tab to add or edit
 spending and income. A confirmed charge keeps its link to the subscription
 when moved to another month. Price changes retain the earlier price up to
