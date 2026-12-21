@@ -344,6 +344,19 @@ fn restore_window(app: &Trial, path: &Path, view: Option<PathBuf>) {
                     eprintln!("Could not save gallery view settings: {error}");
                 }
             }
+            let connection = app.global::<super::Connection>();
+            let secrets = app.global::<super::Secrets>();
+            if connection.get_busy()
+                || connection.get_running()
+                || secrets.get_pending()
+                || app.global::<super::Vault>().get_busy()
+            {
+                return CloseRequestResponse::KeepWindowShown;
+            }
+            if secrets.get_dirty() && !secrets.get_read_only_note() {
+                secrets.invoke_act("save".into(), 0);
+                return CloseRequestResponse::KeepWindowShown;
+            }
             let archive = app.global::<super::Archive>();
             if archive.get_saving() {
                 if archive.get_opened() && !app.get_private_mode() {

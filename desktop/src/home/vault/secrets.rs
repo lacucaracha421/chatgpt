@@ -38,6 +38,7 @@ impl Backend {
 const TIMEOUT: Duration = Duration::from_secs(300);
 #[derive(Default)]
 struct Private {
+    owner: std::rc::Weak<RefCell<super::State>>,
     backend: RefCell<Option<Backend>>,
     rows: RefCell<Vec<Value>>,
     current: Cell<Option<usize>>,
@@ -242,6 +243,23 @@ impl Private {
                 return;
             };
             app.global::<Secrets>().set_pending(false);
+            // Follow the same per-session sync approval as ordinary board saves.
+            // An old writer cannot enqueue work for a newly connected vault.
+            if response.is_ok() && matches!(op, "save" | "trash" | "restore" | "resolve") {
+                if let (Backend::Device(editor), Some(owner)) = (&store, this.owner.upgrade()) {
+                    let mut data = owner.borrow_mut();
+                    if data
+                        .edit
+                        .writer
+                        .as_ref()
+                        .is_some_and(|w| Arc::ptr_eq(w, editor))
+                    {
+                        data.edit.changed = true;
+                        drop(data);
+                        super::super::editor::finish(&app, &owner);
+                    }
+                }
+            }
             let vault = app.global::<Vault>();
             if lock
                 || this.backend.borrow().is_none()
@@ -454,7 +472,10 @@ impl Private {
 }
 
 pub(super) fn bind(app: &Trial, session: Rc<Session>) {
-    let state = Rc::new(Private::default());
+    let state = Rc::new(Private {
+        owner: session.owner.clone(),
+        ..Default::default()
+    });
     let ui = app.global::<Secrets>();
     let (weak, s) = (app.as_weak(), state.clone());
     ui.on_reset(move || s.reset(&weak.unwrap()));
