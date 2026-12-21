@@ -56,7 +56,7 @@ pub(crate) fn name_order(left: &[u16], right: &[u16]) -> std::cmp::Ordering {
     }
 }
 
-#[derive(Clone, Default, PartialEq, Debug)]
+#[derive(Clone, Default, Debug)]
 pub struct Query {
     pub area: i32,
     pub group_id: String,
@@ -65,6 +65,7 @@ pub struct Query {
     pub favorite: bool,
     pub folder_id: String,
     pub series_filter: String,
+    pub series_snapshot: SeriesSnapshot,
     pub direct_only: bool,
     pub media_filter: i32,
     pub duration_filter: i32,
@@ -512,7 +513,9 @@ mod series;
 pub use series::series_group_counts;
 #[path = "similarity_review.rs"]
 pub mod similarity_review;
-pub use series::{series, series_places, PlaceKind, Series, SeriesEntry, SeriesPlace};
+pub use series::{
+    series, series_places, PlaceKind, Series, SeriesEntry, SeriesPlace, SeriesSnapshot,
+};
 mod indices;
 pub use indices::{artist_groups, groups, sidebar_counts};
 
@@ -941,7 +944,9 @@ fn query(
         }
     }
     let classes = if !q.series_filter.is_empty() {
-        series::classes(&conn, &root, &q.folder_id).map_err(listing_error)?
+        q.series_snapshot
+            .get(&conn, &root, &q.folder_id)
+            .map_err(listing_error)?
     } else {
         Default::default()
     };

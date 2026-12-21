@@ -263,6 +263,21 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
         assert_eq!(series.get_total(), folder.count);
         assert_eq!(app.get_matching_count(), series.get_total());
         println!("Series and counts ready in {:?}", started.elapsed());
+        for (filter, count) in [
+            ("confirmed", series.get_confirmed()),
+            ("estimated", series.get_estimated()),
+            ("unclassified", series.get_unclassified()),
+        ] {
+            let opened = Instant::now();
+            series.invoke_select(filter.into(), "".into());
+            ready(app, || !app.get_loading()).await;
+            assert_eq!(series.get_filter(), filter);
+            assert_eq!(app.get_matching_count(), count);
+            println!(
+                "Series tab {filter}: {count} items in {:?}",
+                opened.elapsed()
+            );
+        }
         if let Some(group) = series.get_cards().iter()
             .filter(|c| c.kind == "group" && c.count > 0)
             .max_by_key(|c| c.count)

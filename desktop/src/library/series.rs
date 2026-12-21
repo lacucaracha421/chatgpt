@@ -7,6 +7,7 @@ use rusqlite::{Connection, OptionalExtension};
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
+    sync::{Arc, Mutex},
 };
 
 #[derive(Clone, Default)]
@@ -70,7 +71,30 @@ const MEMBERS: &str = "), memberships(target_id,asset_id,accepted) AS (
 
 type Classes = HashMap<String, (String, String, String)>;
 
-pub(super) fn classes(db: &Connection, root: &Path, id: &str) -> rusqlite::Result<Classes> {
+// The shelf, filter tabs and continuation pages share one immutable
+// classification pass. Reloading the shelf creates a new snapshot, so late
+// reads from a previous navigation cannot repopulate the active one.
+#[derive(Clone, Default, Debug)]
+pub struct SeriesSnapshot(Arc<Mutex<Option<Arc<Classes>>>>);
+
+impl SeriesSnapshot {
+    pub(super) fn get(
+        &self,
+        db: &Connection,
+        root: &Path,
+        id: &str,
+    ) -> rusqlite::Result<Arc<Classes>> {
+        let mut snapshot = self.0.lock().unwrap();
+        if let Some(ready) = snapshot.as_ref() {
+            return Ok(ready.clone());
+        }
+        let ready = Arc::new(classes(db, root, id)?);
+        *snapshot = Some(ready.clone());
+        Ok(ready)
+    }
+}
+
+fn classes(db: &Connection, root: &Path, id: &str) -> rusqlite::Result<Classes> {
     #[cfg(feature = "home-account")]
     return Ok(
         app_lib::library::character_triage::placements(db, root, id, None)?
@@ -314,13 +338,22 @@ pub fn series(
     root: &Path,
     series_id: &str,
     safe_only: bool,
+    classification: SeriesSnapshot,
     preview: impl FnMut(Series),
 ) -> Result<Series, String> {
     let root = local_root(root)?;
     let (mut db, _guards) = open(&root)?;
     tune_reader(&db);
     let snapshot = db.transaction().map_err(|_| CATALOG_ERROR)?;
-    load(&snapshot, &root, series_id, safe_only, preview).map_err(|_| CATALOG_ERROR.into())
+    load(
+        &snapshot,
+        &root,
+        series_id,
+        safe_only,
+        &classification,
+        preview,
+    )
+    .map_err(|_| CATALOG_ERROR.into())
 }
 
 fn load(
@@ -328,6 +361,7 @@ fn load(
     root: &Path,
     id: &str,
     safe_only: bool,
+    classification: &SeriesSnapshot,
     mut preview: impl FnMut(Series),
 ) -> rusqlite::Result<Series> {
     let (auto_classify, hero_id): (bool, Option<String>) = db.query_row(
@@ -436,7 +470,7 @@ fn load(
     }
     // Count a shared image only once in a group. Keep a small fallback for
     // characters without chosen art, and four recent thumbnails for 기타.
-    let classes = classes(db, root, id)?;
+    let classes = classification.get(db, root, id)?;
     let guesses = projected(&classes, "target:");
     let members = with_estimates("?2");
     let stats_sql = format!("{BASE}{members}, ranked AS (

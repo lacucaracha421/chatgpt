@@ -403,7 +403,12 @@ fn publish_shelf(app: &Trial, st: &State, prior: &Series) {
     ui.set_art_revision(ui.get_art_revision().wrapping_add(1));
 }
 
-fn sync(app: &Trial, library: &Rc<Library>, shared: &Shared) -> SharedString {
+fn sync(
+    app: &Trial,
+    library: &Rc<Library>,
+    shared: &Shared,
+    snapshot: &std::sync::Mutex<library::SeriesSnapshot>,
+) -> SharedString {
     let Some(path) = library.root.clone() else {
         return Default::default();
     };
@@ -426,6 +431,8 @@ fn sync(app: &Trial, library: &Rc<Library>, shared: &Shared) -> SharedString {
     if !registered && st.owner.is_empty() {
         return Default::default();
     }
+    let classification = library::SeriesSnapshot::default();
+    *snapshot.lock().unwrap() = classification.clone();
     ui.invoke_extras_scope(Default::default());
     if !same {
         st.proposals.clear();
@@ -506,11 +513,17 @@ fn sync(app: &Trial, library: &Rc<Library>, shared: &Shared) -> SharedString {
     let library = library.clone();
     std::thread::spawn(move || {
         let mut stages = [early, ranked].into_iter();
-        let _ = send.send(library::series(&path, &id, safe, move |data| {
-            if let Some(stage) = stages.next() {
-                let _ = stage.send(data);
-            }
-        }));
+        let _ = send.send(library::series(
+            &path,
+            &id,
+            safe,
+            classification,
+            move |data| {
+                if let Some(stage) = stages.next() {
+                    let _ = stage.send(data);
+                }
+            },
+        ));
     });
     slint::spawn_local(async move {
         if !same && !safe {
@@ -1013,7 +1026,8 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
     ui.on_mark(move |index| reference::mark(&view.unwrap(), &preview, index));
     let (view, preview, root) = (app.as_weak(), shared.clone(), library.root.clone());
     ui.on_page(move |i| reference::page(&view.unwrap(), preview.clone(), root.clone(), i));
-    app.on_sync_series(move || sync(&weak.unwrap(), &source, &state));
+    let snapshot = references.snapshot.clone();
+    app.on_sync_series(move || sync(&weak.unwrap(), &source, &state, &snapshot));
     let (weak, state) = (app.as_weak(), shared.clone());
     app.on_register_series(move |id, name| {
         let app = weak.unwrap();
@@ -1175,7 +1189,11 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
         let Some(entry) = st.data.entries.iter().find(|r| r.id == id.as_str()) else {
             return;
         };
-        references.lock().unwrap().clone_from(&entry.references);
+        references
+            .items
+            .lock()
+            .unwrap()
+            .clone_from(&entry.references);
         ui.set_refs(rows(entry.references.iter().map(|r| SeriesOption {
             id: r.id.as_str().into(),
             name: r.title.as_str().into(),

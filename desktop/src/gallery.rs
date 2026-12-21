@@ -62,6 +62,7 @@ fn current_query(
         } else {
             String::new()
         },
+        series_snapshot: Default::default(),
         direct_only: app.get_direct_only(),
         media_filter: app.get_media_filter(),
         aspect: app.get_aspect(),
@@ -90,9 +91,12 @@ fn remap<K: std::hash::Hash + Eq>(
     )
 }
 
-// The native view holds only the references of the character being inspected.
-// Share these with the temporary viewer without re-querying the catalog.
-pub(crate) type References = Arc<Mutex<Vec<library::Item>>>;
+// Session-local data shared by the series shelf, gallery and reference viewer.
+#[derive(Clone, Default)]
+pub(crate) struct References {
+    pub items: Arc<Mutex<Vec<library::Item>>>,
+    pub snapshot: Arc<Mutex<library::SeriesSnapshot>>,
+}
 
 type FirstPaint = Vec<(usize, slint::SharedPixelBuffer<slint::Rgb8Pixel>)>;
 
@@ -249,7 +253,7 @@ fn display(
         let post = if let Some(post) = revisit.take() {
             post
         } else if ui.get_dialog() == "character" && !app.get_post_mode() {
-            let items = references.lock().unwrap();
+            let items = references.items.lock().unwrap();
             if app.get_private_mode()
                 || app.get_loading()
                 || ui.get_saving()
@@ -832,6 +836,9 @@ pub fn library_session(app: &Trial, root: PathBuf, interactive: bool) {
         let mut query = current_query(&app, &text, favorite, oldest, shuffle_seed.get());
         if !requested.is_empty() {
             query.series_filter = requested.to_string();
+        }
+        if !query.series_filter.is_empty() {
+            query.series_snapshot = references.snapshot.lock().unwrap().clone();
         }
         let loaded = if app.get_keep_position() {
             app.get_total() as usize
