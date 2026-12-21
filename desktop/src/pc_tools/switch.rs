@@ -123,6 +123,28 @@ pub(crate) fn startup(mut args: Vec<OsString>) -> Option<Vec<OsString>> {
             dialog("선택한 라이브러리를 다시 확인하십시오.", false);
             return None;
         }
+        let task = &data["task"];
+        if !task.is_null() {
+            if !args.iter().any(|arg| arg == "--edit-assets") {
+                return None;
+            }
+            match task["kind"].as_str() {
+                Some("local" | "server") => {
+                    if task["kind"] == "server" && !args.iter().any(|arg| arg == "--sync-server") {
+                        return None;
+                    }
+                    super::backups::recover(root, task.clone(), args);
+                    return None;
+                }
+                Some("reopen") => {
+                    if Library::migrate_database(&root).is_err() {
+                        dialog("라이브러리 다시 열기 실패 · 복원 상태 확인 필요", false);
+                        return None;
+                    }
+                }
+                _ => return None,
+            }
+        }
         return Some(args);
     }
     let select = args.get(offset).is_some_and(|s| s == "--choose-library");
@@ -308,6 +330,9 @@ fn launch(app: &Trial, root: &Path, task: &Value) -> Option<()> {
     if app.get_allow_asset_edit() && !args.iter().any(|v| v == "--edit-assets") {
         args.push("--edit-assets".into());
     }
+    spawn(args, root, task)
+}
+pub(super) fn spawn(args: Vec<OsString>, root: &Path, task: &Value) -> Option<()> {
     let payload = serde_json::to_vec(&json!({"root":root.to_str()?,"task":task})).ok()?;
     if payload.len() > 65536 {
         return None;

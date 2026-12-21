@@ -544,7 +544,12 @@ export component SettingsPage inherits Rectangle {
                     }
                     Setting { y: 36px; label: "폴더"; value: root.location; }
                     Setting { y: 84px; label: "에셋"; value: root.writable ? "편집 가능" : "읽기 전용"; }
-                    Heading { y: 156px; label: root.safe-only ? "전연령 에셋" : "에셋"; }
+                    Action {
+                        x: parent.width - 164px; y: 150px; width: 164px; height: 32px;
+                        label: "백업과 복원"; enabled: PcTools.writable && !PcTools.busy;
+                        trigger => {PcTools.open("backups");}
+                    }
+                    Heading { y: 156px; width: parent.width - 168px; x: 0px; label: root.safe-only ? "전연령 에셋" : "에셋"; }
                     for name[i] in ["전체","작가","앨범","정리함"]: Setting {
                         y: 192px + i*48px; label: name; value: root.counts.length>i && root.counts[i]>=0 ? root.counts[i]+"개" : "확인 중";
                     }

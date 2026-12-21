@@ -31,6 +31,14 @@ Rebuild the native binary once when required. Reuse existing fixtures and
 results for unchanged behavior. For shared changes and releases, follow the
 [repository verification policy](../AGENTS.md#verification) alongside these checks.
 
+In 설정 → 라이브러리 → 백업과 복원, save a local metadata backup or
+publish a server recovery point. Restore the selected local snapshot or
+the latest server copy with managed media. Whole-database recovery runs
+only after shutdown. It rechecks library identity, the selected snapshot
+or server, and the shared authority guards. Existing snapshots are listed
+even when an adopted domain blocks replacement. Use
+`LAKOMICS_CHECK_TOOLS=backups` with `--pc-check` for local fixture recovery.
+
 Use `--choose-library` to open the folder picker even with a saved library.
 Explicit `--library` paths always take precedence. An empty folder requires
 confirmation to create a library. In 설정 → 라이브러리 → 라이브러리 변경,

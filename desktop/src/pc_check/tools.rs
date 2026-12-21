@@ -20,6 +20,7 @@ pub(super) async fn check(app: &Trial, folder: &Path, case: &str) {
     match case {
         "metadata" => metadata(app, folder, &db).await,
         "library" => switch(app, folder).await,
+        "backups" => backups(app, folder, db).await,
         _ => panic!("Unexpected PC settings check"),
     }
 }
@@ -95,4 +96,58 @@ async fn switch(app: &Trial, folder: &Path) {
     delay(75).await;
     capture(app, &folder.join("library.jpg"));
     println!("New library, read-only reopen and launch options passed");
+}
+
+async fn backups(app: &Trial, folder: &Path, db: rusqlite::Connection) {
+    let root = folder.join("library");
+    let ui = app.global::<PcTools>();
+    ui.invoke_open("backups".into());
+    wait_for(app, "backup list", || !ui.get_busy()).await;
+    assert!(
+        ui.get_rows().iter().any(|row| row.action == "local-save"),
+        "{}",
+        ui.get_status()
+    );
+    ui.invoke_act("local-save".into());
+    wait_for(app, "local snapshot", || !ui.get_busy()).await;
+    assert!(
+        ui.get_rows()
+            .iter()
+            .any(|row| row.action == "file:0" && !row.disabled),
+        "{}",
+        ui.get_status()
+    );
+    ui.invoke_act("file:0".into());
+    assert_eq!(ui.get_pending(), "restore:0");
+    delay(85).await;
+    capture(app, &folder.join("recovery.jpg"));
+    ui.invoke_back();
+    let writer = crate::home_notes::Editor::for_assets(&root).unwrap();
+    let data = writer.inner.pc_backups(false).unwrap();
+    let request =
+        serde_json::json!({"library":data["library"],"kind":"local","file":data["files"][0]});
+    drop(writer);
+    db.execute_batch("CREATE TABLE after_snapshot(id INTEGER)")
+        .unwrap();
+    drop(db);
+    // No reader or live UI services may be holding the database during recovery.
+    let result = app_lib::library::MemoEditor::pc_recover(&root, &request).unwrap();
+    let conn = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+    assert_eq!(
+        conn.query_row(
+            "SELECT count(*) FROM sqlite_master WHERE name='after_snapshot'",
+            [],
+            |row| row.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    assert!(
+        fs::read_dir(root.join("backups"))
+            .unwrap()
+            .flatten()
+            .count()
+            >= 2
+    );
+    println!("Local snapshot, selected restore and pre-restore safety copy passed: {result}");
 }
