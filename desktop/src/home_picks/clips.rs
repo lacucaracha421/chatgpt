@@ -28,7 +28,8 @@ pub(super) struct Strip {
     visible: Vec<Clip>,
     history: Vec<String>,
     position: usize,
-    excluded: Vec<String>,
+    pub(super) excluded: Vec<String>,
+    filter: i32,
 }
 
 impl Strip {
@@ -36,7 +37,11 @@ impl Strip {
         if !self.visible.is_empty() {
             app.invoke_play_drop_video(Default::default());
         }
-        *self = Self::default();
+        let excluded = std::mem::take(&mut self.excluded);
+        *self = Self {
+            excluded,
+            ..Self::default()
+        };
         let ui = app.global::<Clips>();
         ui.set_rows(Default::default());
         ui.set_before(false);
@@ -90,8 +95,32 @@ fn read_clip(
     path: PathBuf,
     guard: File,
     safe: bool,
+    writable: bool,
 ) -> Option<Clip> {
     let path = drop_preview::video_path(&path)?;
+    #[cfg(feature = "home-account")]
+    if let (Some(root), Some(key)) = (root, id.strip_prefix("archive:")) {
+        if safe {
+            return None;
+        }
+        let (title, liked, ms) = super::archive::info(root, key)?;
+        let poster = writable
+            .then(|| {
+                app_lib::archive::load_or_generate_thumbnail(root, key)
+                    .ok()
+                    .and_then(|data| works::decode_image(&data, 640, false))
+            })
+            .flatten();
+        return Some(Clip {
+            id,
+            path,
+            _guard: guard,
+            title,
+            liked,
+            ms,
+            poster,
+        });
+    }
     let (title, liked, ms, poster) = if let Some(root) = root {
         let item = library::refresh_gallery(root, &id, safe).ok()??;
         let poster = item
@@ -133,9 +162,13 @@ fn load(
     count: usize,
     history: Option<&str>,
     safe: bool,
+    filter: i32,
+    writable: bool,
 ) -> Result<Vec<Clip>, String> {
     if let Some(root) = root {
-        let items = if let Some(id) = history {
+        let mut items = if filter == 2 || history.is_some_and(|id| id.starts_with("archive:")) {
+            Vec::new()
+        } else if let Some(id) = history {
             let Some((path, file)) =
                 library::refresh_gallery(root, id, safe)?.and_then(|item| item.video_file())
             else {
@@ -145,9 +178,22 @@ fn load(
         } else {
             library::picks::choices(root, short, threshold, recent, folders, excluded, count)?
         };
+        #[cfg(feature = "home-account")]
+        if filter != 1 && !safe && history.is_none_or(|id| id.starts_with("archive:")) {
+            let archive = super::archive::choices(
+                root, short, threshold, recent, folders, excluded, count, history, writable,
+            )?;
+            // Rotate preferred sources, and place recent results after fresh items.
+            let archive_first = recent.last().is_none_or(|id| !id.starts_with("archive:"));
+            for (i, item) in archive.into_iter().enumerate() {
+                items.insert((2 * i + usize::from(!archive_first)).min(items.len()), item);
+            }
+            items.sort_by_key(|(id, _, _)| (recent.last() == Some(id), recent.contains(id)));
+        }
         return Ok(items
             .into_iter()
-            .filter_map(|(id, path, file)| read_clip(Some(root), id, path, file, safe))
+            .take(count)
+            .filter_map(|(id, path, file)| read_clip(Some(root), id, path, file, safe, writable))
             .collect());
     }
     let path = std::env::current_exe()
@@ -166,7 +212,16 @@ fn load(
     Ok(options
         .into_iter()
         .take(count)
-        .filter_map(|id| read_clip(None, id, path.clone(), File::open(&path).ok()?, false))
+        .filter_map(|id| {
+            read_clip(
+                None,
+                id,
+                path.clone(),
+                File::open(&path).ok()?,
+                false,
+                false,
+            )
+        })
         .collect())
 }
 
@@ -193,16 +248,23 @@ pub(super) fn draw(
         return;
     }
     let folders = s.folders.clone();
+    let filter = s.filters[(mode - 1) as usize];
+    let writable = app.get_allow_asset_edit();
     let recent = s.recent.clone();
     s.epoch += 1;
     let epoch = s.epoch;
     let strip = &mut s.clips;
     if strip.mode != mode
         || strip.threshold != seconds
+        || strip.filter != filter
         || folders != strip.folders
         || matches!(request, Request::Reset)
     {
+        if matches!(request, Request::Reset) {
+            strip.excluded.clear();
+        }
         strip.clear(app);
+        strip.filter = filter;
         strip.mode = mode;
         strip.threshold = seconds;
         strip.folders = folders.clone();
@@ -235,6 +297,9 @@ pub(super) fn draw(
         _ => {}
     }
     let history = cursor.and_then(|i| strip.history.get(i).cloned());
+    if matches!(request, Request::Reset | Request::Replace(_, true)) {
+        s.save(app);
+    }
     let count = if short || target.is_some() { 1 } else { SLOTS };
     let safe = app.get_safe_only();
     app.set_pick_loading(true);
@@ -252,6 +317,8 @@ pub(super) fn draw(
             count,
             history.as_deref(),
             safe,
+            filter,
+            writable,
         ));
     });
     let (weak, session) = (app.as_weak(), session.clone());
@@ -380,7 +447,7 @@ pub(super) fn attach(app: &Trial, root: Option<PathBuf>, session: Shared) {
                 let Some(row) = strip.visible.get(i) else {
                     return;
                 };
-                if !app.get_library() {
+                if !app.get_library() || row.id.starts_with("archive:") {
                     strip.play(&app, i);
                     app.global::<crate::VideoControls>().invoke_expand(true);
                     return;
@@ -393,6 +460,33 @@ pub(super) fn attach(app: &Trial, root: Option<PathBuf>, session: Shared) {
                     return;
                 };
                 if ui.get_saving() {
+                    return;
+                }
+                #[cfg(feature = "home-account")]
+                if let (Some(base), Some(id)) = (root.clone(), row.id.strip_prefix("archive:")) {
+                    if !app.get_allow_asset_edit() || app.get_safe_only() {
+                        return;
+                    }
+                    let id = id.to_owned();
+                    let weak = app.as_weak();
+                    ui.set_saving(true);
+                    let (tx, rx) = futures_channel::oneshot::channel();
+                    std::thread::spawn(move || {
+                        let _ = tx.send(super::archive::like(&base, &id, !row.liked));
+                    });
+                    slint::spawn_local(async move {
+                        let ok = matches!(rx.await, Ok(Ok(())));
+                        if let Some(app) = weak.upgrade() {
+                            let ui = app.global::<Clips>();
+                            ui.set_saving(false);
+                            if ok {
+                                ui.invoke_liked(row.id, !row.liked);
+                            } else {
+                                ui.set_notice("서고 즐겨찾기 저장 실패".into());
+                            }
+                        }
+                    })
+                    .unwrap();
                     return;
                 }
                 if app.get_library() {

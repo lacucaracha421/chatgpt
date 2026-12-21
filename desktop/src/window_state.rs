@@ -349,6 +349,8 @@ pub fn restore(app: &Trial, library: bool) {
     let view = if library { view_path() } else { None };
     if let Some(path) = &view {
         load_view(app, path);
+        let picks = path.with_file_name(format!("native-picks-{}.json", library_key(app)));
+        app.set_pick_settings(picks.to_string_lossy().as_ref().into());
     }
     restore_window(app, &exe.with_file_name("gallery-window-size.txt"), view);
     if app.get_app_zoom() != 100 {

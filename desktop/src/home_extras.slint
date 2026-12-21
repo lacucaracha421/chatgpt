@@ -170,11 +170,11 @@ export component PickPanel inherits Rectangle {
                     label:card.last-page>0?card.last-page+"쪽부터":"바로 읽기";busy:root.loading;active:true;
                     trigger=>{root.read-book(card.id);} shortcut(e)=>{root.key(e)}
                 }
-                for caption[j] in ["다시 뽑기",card.pages>0?"제외":"이번 실행에서 제외"]: Action {
+                for caption[j] in ["다시 뽑기","추천 제외"]: Action {
                     x:card.pages>0?parent.width*(j==0?0.46:0.80):j==0?0px:parent.width*0.44;
                     width:card.pages>0?parent.width*(j==0?0.34:0.20):j==0?parent.width*0.44:parent.width*0.56;
                     y:parent.height - 36px;height:34px;label:caption;busy:root.loading;
-                    accessible-label:j==1?"이번 실행에서 제외":caption;
+                    accessible-label:j==1?"추천에서 영구 제외":caption;
                     trigger=>{root.swap(i,j==1);} shortcut(e)=>{root.key(e)}
                 }
             }

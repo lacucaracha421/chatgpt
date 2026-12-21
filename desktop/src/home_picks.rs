@@ -1,5 +1,8 @@
 //! The pilot never requests a video until the user chooses a Pick mode.
 mod sources;
+mod preferences;
+#[cfg(feature = "home-account")]
+mod archive;
 mod clips;
 pub(crate) use clips::bind_viewer;
 #[cfg(feature = "home-account")]
@@ -108,6 +111,8 @@ struct Session {
     recent: Vec<String>,
     excluded: Vec<String>,
     folders: Vec<String>,
+    settings: Option<PathBuf>,
+    filters: [i32; 2],
 }
 impl Session {
     fn remember(&mut self, id: String) {
@@ -120,14 +125,16 @@ impl Session {
 }
 
 pub fn attach(app: &Trial, root: Option<PathBuf>) {
-    let session = Rc::new(RefCell::new(Session::default()));
+    let session = Rc::new(RefCell::new(Session::load(app)));
     sources::attach(app, root.clone(), session.clone());
     clips::attach(app, root.clone(), session.clone());
     let weak = app.as_weak();
+    let prefs = session.clone();
     app.on_choose_manga_source(move |source| {
         let app = weak.unwrap();
         if app.get_pick_mode() == 0 && !app.get_private_mode() && (0..=2).contains(&source) {
             app.set_manga_source(source);
+            prefs.borrow().save(&app);
             app.set_manga_rows(Default::default());
             app.invoke_pick_next(0, 0);
         }
@@ -165,6 +172,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
         }
         if slot == -2 {
             data.excluded.clear();
+            data.save(&app);
             app.set_excluded_count(0);
         }
         data.epoch += 1;
@@ -224,6 +232,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
                     if let Some(i) = target {
                         if exclude {
                             data.excluded.push(rows[i].id.to_string());
+                            data.save(&app);
                             app.set_excluded_count(data.excluded.len() as i32);
                         }
                         if let Some(card) = fresh.next() {

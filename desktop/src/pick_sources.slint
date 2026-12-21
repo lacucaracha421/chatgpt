@@ -5,6 +5,7 @@ import { Folder, IndexScroll, IndexTree } from "folder_index.slint";
 
 export component PickSources inherits Rectangle {
     progress := BusyDelay { active: root.loading; }
+    in-out property <int> source-kind;
     in property <[Folder]> folders;
     in property <[string]> chosen;
     in property <bool> loading;
@@ -68,8 +69,13 @@ export component PickSources inherits Rectangle {
             color: Graphite.ink; font-size: Graphite.heading; font-weight: 600; vertical-alignment: center;
         }
         Text {
-            x: 20px; y: 48px; height: Graphite.row-height; text: "에셋 영상 폴더";
+            x: 20px; y: 48px; height: Graphite.row-height; text: "에셋 폴더와 서고";
             color: Graphite.secondary; font-size: Graphite.label; font-weight: 600; vertical-alignment: center;
+        }
+        for name[i] in ["전체","에셋","서고"]: Action {
+            x: parent.width - 310px + i * 66px; width: 62px; y: 48px; height: Graphite.row-height;
+            label: name; active: root.source-kind == i; enabled: root.ready;
+            trigger => {root.source-kind = i;} shortcut(e) => {root.shortcut(e, 0)}
         }
         defaults := Action {
             x: parent.width - 106px; y: 48px; width: 86px; height: Graphite.row-height;

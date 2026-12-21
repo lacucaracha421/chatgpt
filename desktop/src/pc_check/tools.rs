@@ -15,6 +15,9 @@ pub(super) async fn check(app: &Trial, folder: &Path, case: &str) {
     app.set_allow_asset_edit(true);
     app.set_library_location(root.to_string_lossy().as_ref().into());
     crate::pc_tools::attach(app, root.clone(), Rc::new(|| None));
+    if case == "picks" {
+        return picks(app, folder, &root).await;
+    }
     app.invoke_visit(5, "settings".into(), Default::default());
     delay(90).await;
     match case {
@@ -188,4 +191,80 @@ async fn system(app: &Trial, folder: &Path) {
     ui.invoke_act("tray".into());
     assert!(!system::hide_on_close(app));
     println!("Machine profile, saving, recovery, Windows tray hide and restore passed");
+}
+
+async fn picks(app: &Trial, folder: &Path, root: &Path) {
+    use app_lib::archive as api;
+    let dir = folder.join("외부 영상");
+    fs::create_dir(&dir).unwrap();
+    fs::copy(
+        std::env::current_exe()
+            .unwrap()
+            .with_file_name("gallery-clip.mp4"),
+        dir.join("바다.mp4"),
+    )
+    .unwrap();
+    let mut db = api::open_archive_db(root).unwrap();
+    let source = api::add_root(&db, &dir, Some("외부 영상")).unwrap();
+    api::scan_root(&mut db, &source.id).unwrap();
+    assert_eq!(
+        db.execute("UPDATE archive_items SET duration_ms=65000", [])
+            .unwrap(),
+        1
+    );
+    let path = folder.join("picks.json");
+    app.set_pick_settings(path.to_string_lossy().as_ref().into());
+    app.set_safe_only(false);
+    app.invoke_show_home(Default::default());
+    wait_for(app, "home recommendations", || {
+        app.get_home_open() && !app.get_home_loading()
+    })
+    .await;
+    crate::home_picks::attach(app, Some(root.into()));
+    let clips = app.global::<crate::Clips>();
+    app.invoke_pick(1);
+    wait_for(app, "archive recommendations", || !app.get_pick_loading()).await;
+    assert!(
+        clips
+            .get_rows()
+            .row_data(0)
+            .is_some_and(|r| r.id.starts_with("archive:")),
+        "{}",
+        app.get_pick_title()
+    );
+    app.invoke_open_sources();
+    wait_for(app, "archive sources", || !app.get_source_loading()).await;
+    assert!(app
+        .get_source_chosen()
+        .iter()
+        .any(|id| id.as_str() == format!("archive:{}", source.id)));
+    app.set_source_kind(2);
+    delay(80).await;
+    capture(app, &folder.join("sources.jpg"));
+    app.invoke_finish_sources(true);
+    wait_for(app, "filtered recommendations", || !app.get_pick_loading()).await;
+    clips.invoke_act("like".into(), 0);
+    wait_for(app, "archive favorite", || !clips.get_saving()).await;
+    assert!(db
+        .query_row("SELECT favorite FROM archive_items", [], |r| r
+            .get::<_, bool>(0))
+        .unwrap());
+    clips.invoke_act("exclude".into(), 0);
+    wait_for(app, "exclude archive item", || !app.get_pick_loading()).await;
+    assert_eq!(clips.get_rows().row_count(), 0);
+    crate::home_picks::attach(app, Some(root.into()));
+    app.invoke_pick(1);
+    wait_for(app, "persistent exclusion", || !app.get_pick_loading()).await;
+    assert_eq!(clips.get_removed(), 1);
+    assert_eq!(clips.get_rows().row_count(), 0);
+    clips.invoke_act("reset".into(), 0);
+    wait_for(app, "reset recommendation exclusions", || {
+        !app.get_pick_loading()
+    })
+    .await;
+    assert_eq!(clips.get_rows().row_count(), 1);
+    assert_eq!(clips.get_removed(), 0);
+    let prefs: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert!(prefs["long"] == 2 && prefs["short"] == 0 && prefs["videos"] == serde_json::json!([]));
+    println!("Archive root, mode filter, favorite, persistent exclusion and reset passed");
 }

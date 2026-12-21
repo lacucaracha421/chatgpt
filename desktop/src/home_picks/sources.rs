@@ -14,8 +14,10 @@ pub(super) fn attach(app: &Trial, root: Option<PathBuf>, session: Rc<RefCell<Ses
             if apply && !app.get_private_mode() && app.get_pick_mode() > 0 {
                 let selection = app.get_source_chosen();
                 if selection.row_count() > 0 {
-                    session.borrow_mut().folders =
-                        selection.iter().map(|v| v.to_string()).collect();
+                    let mut data = session.borrow_mut();
+                    data.folders = selection.iter().map(|v| v.to_string()).collect();
+                    data.filters[(app.get_pick_mode() - 1) as usize] = app.get_source_kind();
+                    data.save(&app);
                 }
             }
             app.set_source_folders(Default::default());
@@ -30,12 +32,20 @@ pub(super) fn attach(app: &Trial, root: Option<PathBuf>, session: Rc<RefCell<Ses
         let generation = generation.clone();
         let weak = app.as_weak();
         let selected = session.borrow().folders.clone();
+        app.set_source_kind(session.borrow().filters[(app.get_pick_mode() - 1) as usize]);
+        let safe = app.get_safe_only();
         let root = root.clone();
         app.set_source_loading(true);
         let (tx, rx) = futures_channel::oneshot::channel();
         std::thread::spawn(move || {
             let folders = if let Some(root) = root {
-                library::picks::video_folders(&root)
+                library::picks::video_folders(&root).map(|mut folders| {
+                    #[cfg(feature = "home-account")]
+                    if !safe {
+                        folders.extend(super::archive::roots(&root));
+                    }
+                    folders
+                })
             } else {
                 Ok(vec![
                     ("live".into(), "기타 › 실사".into(), true),
@@ -50,7 +60,11 @@ pub(super) fn attach(app: &Trial, root: Option<PathBuf>, session: Rc<RefCell<Ses
             let Some(app) = weak.upgrade() else {
                 return;
             };
-            if generation.get() != ticket || !app.get_sources_open() || app.get_private_mode() {
+            if generation.get() != ticket
+                || safe != app.get_safe_only()
+                || !app.get_sources_open()
+                || app.get_private_mode()
+            {
                 return;
             }
             app.set_source_loading(false);

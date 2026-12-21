@@ -52,7 +52,7 @@ export component ClipStage inherits Rectangle {
             Rectangle {
                 x:parent.width - 132px;width:112px;height:244px;
                 border-radius:Graphite.frame-radius;background:Graphite.panel.with-alpha(0.92);
-                for label[i] in ["이전   ↑","다음   ↓",Clips.rows[0].liked?"♥ 좋아요":"♡ 좋아요","전체 뷰어","이번 픽 제외"]: Action {
+                for label[i] in ["이전   ↑","다음   ↓",Clips.rows[0].liked?"♥ 좋아요":"♡ 좋아요","전체 뷰어","추천 제외"]: Action {
                     y:8px + i*46px;width:100px;height:40px;label:label;
                     enabled:!root.lock && (i!=0 || Clips.before) && (i!=2 || (root.can-like && !Clips.saving));
                     active:i==2 && Clips.rows[0].liked;

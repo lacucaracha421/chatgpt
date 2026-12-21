@@ -480,6 +480,9 @@ export component Trial inherits Window {
     in property <[MangaPick]> manga-rows;
     in property <int> excluded-count;
     callback draw-pick(int,int,int,bool);
+    in property <string> pick-settings;
+    in property <bool> pick-save-failed;
+    in-out property <int> source-kind;
     in property <[Folder]> source-folders;
     in property <[string]> source-defaults;
     in-out property <[string]> source-chosen;
@@ -487,7 +490,14 @@ export component Trial inherits Window {
     out property <bool> sources-open;
     private property <bool> resume-pick;
     callback edit-sources(bool,bool);
-    function finish-sources(apply:bool) {
+    public function open-sources() {
+        if private-mode || pick-mode < 1 || pick-loading {return;}
+        resume-pick = pick-id != "" && !paused;
+        paused = true;
+        sources-open = true;
+        edit-sources(true,false);
+    }
+    public function finish-sources(apply:bool) {
         if !sources-open {return;}
         sources-open = false;
         edit-sources(false,apply);
@@ -2683,14 +2693,9 @@ export component Trial inherits Window {
         mode: root.pick-mode; threshold: root.threshold;
         rows: root.manga-rows; excluded: root.excluded-count; source-filter: root.manga-source;
         swap(i,exclude) => {root.draw-pick(0,0,i,exclude); keys.focus();}
-        settings => {
-            root.resume-pick = root.pick-id != "" && !root.paused;
-            root.paused = true;
-            root.sources-open = true;
-            root.edit-sources(true,false);
-        }
+        settings => {root.open-sources();}
         choose-source(index) => {root.choose-manga-source(index); keys.focus();}
-        heading: root.pick-title;
+        heading: root.pick-save-failed ? "추천 설정 저장 실패" : root.pick-title;
         loading: root.pick-loading; playing: root.pick-id != "" && root.pick-mode > 0;
         frame: root.video-frame; ready: root.frame-number > 0; failed: root.video-error;
         paused <=> root.paused; sound <=> root.sound-on; has-sound: root.has-sound;
@@ -2700,9 +2705,10 @@ export component Trial inherits Window {
         dismiss => {root.close-extra();} privacy => {root.toggle-privacy();}
     }
     if root.sources-open && !root.private-mode: PickSources {
+        source-kind <=> root.source-kind;
         folders: root.source-folders; chosen: root.source-chosen; loading: root.source-loading;
         toggle(id) => {root.source-chosen = IndexTree.toggle(root.source-chosen,id);}
-        reset => {root.source-chosen = root.source-defaults;}
+        reset => {root.source-chosen = root.source-defaults;root.source-kind = 0;}
         cancel => {root.finish-sources(false);}
         apply => {root.finish-sources(true);}
         privacy => {root.toggle-privacy();}
