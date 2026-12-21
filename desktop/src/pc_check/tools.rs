@@ -338,6 +338,17 @@ async fn jobs(app: &Trial, folder: &Path, db: &rusqlite::Connection) {
     ui.invoke_act("list".into());
     delay(140).await;
     capture(app, &folder.join("jobs.jpg"));
+    assert!(ui
+        .get_rows()
+        .iter()
+        .any(|r| r.action == "run:launchbox" && r.disabled));
+    assert!(ui
+        .get_rows()
+        .iter()
+        .any(|r| r.action == "run:cardCutouts" && r.disabled));
+    ui.invoke_act("run:mangaSpines".into());
+    wait_for(app, "empty spine queue", || ui.get_active_jobs() == 0).await;
+    assert!(ui.get_status().contains("0개 처리"), "{}", ui.get_status());
     println!(
         "15 jobs, duplicate prevention, shared backup history and exclusive optimization passed"
     );

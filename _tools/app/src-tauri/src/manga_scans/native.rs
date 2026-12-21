@@ -20,7 +20,9 @@ impl Library {
         let running = || {
             active()
                 && !crate::auto_jobs::stopped(library, "mangaSpines")
-                && (work.is_some() || !crate::workload::is_restricted())
+                && (work.is_some()
+                    || crate::auto_jobs::manual(library, "mangaSpines")
+                    || !crate::workload::is_restricted())
         };
         if !running() {
             return Err("책등 수집 중지");

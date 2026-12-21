@@ -44,6 +44,7 @@ fn reason(code: &str) -> &'static str {
         "noFolder" => "폴더 설정 필요",
         "noServer" => "서버 설정 필요",
         "noProviderKey" => "인식 환경 또는 서버 키 확인 필요",
+        "syncHold" => "서버 보내기 보류 중",
         "busy" => "다른 작업이 끝나면 시작",
         "lightweight" => "절약 모드",
         "cooldown" => "다음 시도 대기",
@@ -126,7 +127,7 @@ fn show(app: &Trial, state: &Session) {
             stop
         } else {
             status != "unconfigured"
-                && !matches!(id, "cardCutouts" | "launchbox" | "mangaSpines")
+                && (id != "cardCutouts" || app.get_server_ready())
                 && (id != "cloudBackfill" || app.get_server_ready())
                 && (id != "characterEvidenceRetention" || job["pending"] != 0)
                 && (id != "trash" || job["pending"].as_u64().is_some_and(|n| n > 0))

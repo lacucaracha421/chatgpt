@@ -94,12 +94,47 @@ pub(crate) fn start(app: tauri::AppHandle, state: AppState) {
     let Ok(base) = app.path().app_local_data_dir() else {
         return;
     };
+    let _ = spawn(Some(app), Owner::Host(state), base);
+}
+
+#[derive(Clone)]
+enum Owner {
+    Host(AppState),
+    Native(Library),
+}
+impl Owner {
+    fn current_library(&self) -> Option<Library> {
+        match self {
+            Self::Host(state) => state.current_library(),
+            Self::Native(library) => Some(library.clone()),
+        }
+    }
+}
+
+static PC_ROOT: OnceLock<Option<PathBuf>> = OnceLock::new();
+pub(crate) fn native_available(library: &Library) -> bool {
+    PC_ROOT.get().and_then(Option::as_deref) == Some(library.root())
+}
+pub(crate) fn start_native(library: &Library, base: PathBuf) {
+    PC_ROOT.get_or_init(|| {
+        spawn(None, Owner::Native(library.clone()), base).then(|| library.root().to_path_buf())
+    });
+}
+
+fn spawn(app: Option<tauri::AppHandle>, state: Owner, base: PathBuf) -> bool {
     let root = base.join("card-cutout");
     cache::set_root(root.join("cache"));
-    let _ = std::fs::remove_dir_all(root.join("work"));
+    let work = if app.is_some() {
+        root.join("work")
+    } else {
+        root.join(format!("pc-work-{}", std::process::id()))
+    };
+    if app.is_some() {
+        let _ = std::fs::remove_dir_all(&work);
+    }
     let dirs = Dirs {
         cache: Cache::new(root.join("cache")),
-        work: root.join("work"),
+        work,
         models: root.join("models"),
     };
     let spawned = std::thread::Builder::new()
@@ -145,7 +180,9 @@ pub(crate) fn start(app: tauri::AppHandle, state: AppState) {
         });
     if let Err(error) = spawned {
         eprintln!("card cutouts: thread did not start: {error}");
+        return false;
     }
+    true
 }
 
 struct Dirs {
@@ -161,8 +198,8 @@ struct Session {
 }
 
 struct RealEnv {
-    app: tauri::AppHandle,
-    state: AppState,
+    app: Option<tauri::AppHandle>,
+    state: Owner,
     dirs: Dirs,
     session: Option<Session>,
     worker: Option<worker::Worker>,
@@ -171,7 +208,7 @@ struct RealEnv {
 }
 
 impl RealEnv {
-    fn new(app: tauri::AppHandle, state: AppState, dirs: Dirs) -> Self {
+    fn new(app: Option<tauri::AppHandle>, state: Owner, dirs: Dirs) -> Self {
         Self {
             app,
             state,
@@ -185,9 +222,12 @@ impl RealEnv {
 
     /// The Python interpreter and `card_cutout.py` of the configured character runtime.
     fn runtime(&mut self) -> Option<(PathBuf, PathBuf)> {
-        let (script, settings) = crate::commands::characters::runtime_paths(&self.app).ok()?;
-        let config =
-            crate::library::character_worker::RuntimeConfig::configured(script, &settings).ok()?;
+        let config = if let Some(app) = &self.app {
+            let (script, settings) = crate::commands::characters::runtime_paths(app).ok()?;
+            crate::library::character_worker::RuntimeConfig::configured(script, &settings).ok()?
+        } else {
+            crate::library::MemoEditor::pc_worker_runtime()?
+        };
         let found = (
             config.python_path().to_path_buf(),
             config.sibling_script("card_cutout.py"),
@@ -336,8 +376,25 @@ impl Env for RealEnv {
                 visible: false,
             };
         }
-        if self.state.current_library().is_some_and(|library|crate::auto_jobs::stopped(&library,"cardCutouts")) {
-            return Gate::Closed { reason: "일시 정지됨", visible: true };
+        if self
+            .state
+            .current_library()
+            .is_some_and(|library| crate::auto_jobs::stopped(&library, "cardCutouts"))
+        {
+            return Gate::Closed {
+                reason: "일시 정지됨",
+                visible: true,
+            };
+        }
+        if let Owner::Native(library) = &self.state {
+            if library.ensure_cloud_send().is_err() {
+                crate::auto_jobs::owner_wait(library, "cardCutouts", Some("syncHold"), None);
+                self.session = None;
+                return Gate::Closed {
+                    reason: "서버 보내기 보류 중",
+                    visible: true,
+                };
+            }
         }
         let inputs = gate_inputs(self);
         if let Some(library)=self.state.current_library() {

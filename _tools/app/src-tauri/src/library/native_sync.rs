@@ -275,6 +275,12 @@ impl MemoEditor {
                 let _ = boards.recv_timeout(Duration::from_secs(45));
             }
         })?;
+        if let Some(base) = std::env::var_os("LOCALAPPDATA")
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.is_absolute())
+        {
+            crate::card_cutouts::start_native(&self.0, base.join("com.lakomics.desktop"));
+        }
         Some(sync)
     }
 }

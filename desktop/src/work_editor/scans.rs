@@ -43,6 +43,8 @@ impl Scans {
                     return;
                 };
                 if app.get_auto_assets()
+                    && app.get_idle_work()
+                    && !app_lib::pc_workload::restricted()
                     && app.get_allow_asset_edit()
                     && !app.get_private_mode()
                     && scans.active.borrow().is_none()

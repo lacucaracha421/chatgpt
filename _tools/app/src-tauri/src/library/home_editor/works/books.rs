@@ -8,7 +8,26 @@ impl MemoEditor {
         active: impl Fn() -> bool,
         progress: impl Fn(usize, usize, usize, usize),
     ) -> Result<(), &'static str> {
-        self.0.pc_scan_books(work, active, progress)
+        let mut job = crate::auto_jobs::Run::begin(&self.0, "mangaSpines")
+            .map_err(|_| "다른 작업 진행 중")?;
+        let last = std::cell::Cell::new((0, 0));
+        let result = self
+            .0
+            .pc_scan_books(work, active, |done, total, found, errors| {
+                last.set((found, errors));
+                crate::auto_jobs::progress(
+                    &self.0,
+                    "mangaSpines",
+                    done as u64,
+                    total as u64,
+                    Some(total.saturating_sub(done) as u64),
+                    Some(errors as u64),
+                );
+                progress(done, total, found, errors);
+            });
+        let (found, errors) = last.get();
+        job.finish(result.is_ok() && errors == 0, Some(found as u64));
+        result
     }
 
     pub(super) fn pc_books(&self, op: &str, id: &str, v: &Value) -> Reply {

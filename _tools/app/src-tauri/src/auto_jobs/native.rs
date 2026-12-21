@@ -68,6 +68,19 @@ impl MemoEditor {
         if status.state == "running" {
             return Err("이미 실행 중".into());
         }
+        if id == "cardCutouts" {
+            if !server || !crate::card_cutouts::native_available(library) {
+                return Err("서버와 카드 작업자 확인 필요".into());
+            }
+            library
+                .ensure_cloud_send()
+                .map_err(|_| "서버 보내기 보류 중")?;
+            if !MemoEditor::pc_worker_runtime()
+                .is_some_and(|config| config.sibling_script("card_cutout.py").is_file())
+            {
+                return Err("카드 누끼 실행 환경 설정 필요".into());
+            }
+        }
         if id == "cloudBackfill" {
             if !server || !library.cloud_sync_config().is_ok_and(|v| v.enabled) {
                 return Err("서버 동기화 설정 확인 필요".into());
@@ -118,6 +131,49 @@ impl MemoEditor {
                     return Err("캐릭터 분석 시작 실패".into());
                 }
                 run.owned = false;
+                Ok(0)
+            }
+            "launchbox" => {
+                let path = LAUNCHBOX_CACHE
+                    .get()
+                    .ok_or("게임 정보 캐시 경로 확인 필요")?;
+                crate::library::launchbox::refresh_now(path, &AtomicBool::new(false)).map_err(
+                    |_| "게임 정보 갱신 실패 · 재시도 간격과 네트워크 확인 필요".to_owned(),
+                )
+            }
+            "mangaSpines" => {
+                let done = std::cell::Cell::new(0);
+                let failed = std::cell::Cell::new(0);
+                library
+                    .pc_scan_books(
+                        None,
+                        || active.load(Ordering::Acquire),
+                        |n, total, found, errors| {
+                            done.set(found as u64);
+                            failed.set(errors as u64);
+                            progress(
+                                library,
+                                id,
+                                n as u64,
+                                total as u64,
+                                Some(total.saturating_sub(n) as u64),
+                                Some(errors as u64),
+                            );
+                        },
+                    )
+                    .map_err(str::to_owned)?;
+                if failed.get() > 0 {
+                    return Err(format!(
+                        "책등 {}개 수집 · {}개 실패",
+                        done.get(),
+                        failed.get()
+                    ));
+                }
+                Ok(done.get())
+            }
+            "cardCutouts" => {
+                run.owned = false;
+                crate::card_cutouts::wake();
                 Ok(0)
             }
             retention::VACUUM_JOB => retention::vacuum(library),
