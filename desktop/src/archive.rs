@@ -101,7 +101,7 @@ fn size(bytes: i64) -> String {
         format!("{} KB", (bytes + 1023) / 1024)
     }
 }
-fn launch(path: &str, reveal: bool) -> Result<(), String> {
+pub(crate) fn launch(path: &str, reveal: bool) -> Result<(), String> {
     let file = Path::new(path);
     let path = if reveal && !file.is_dir() {
         file.parent().ok_or("경로를 찾을 수 없음")?

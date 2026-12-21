@@ -3029,6 +3029,25 @@ async fn check_connection(app: &Trial, folder: &std::path::Path) {
     wait("cloud directions", done).await;
     action("receive");
     wait("receipt enabled", done).await;
+    ui.invoke_open(3);
+    wait("manual cloud tools", done).await;
+    ui.set_confirm("characters".into());
+    ui.invoke_accept();
+    wait("manual publication progress", || {
+        ui.get_job_note().contains("3 / 5")
+    })
+    .await;
+    capture(app, &folder.join("server-publish.jpg"));
+    wait("manual publication result", || !ui.get_running()).await;
+    assert!(ui.get_job_note().contains("5개"));
+    ui.set_confirm("verify".into());
+    ui.invoke_accept();
+    wait("authority report result", || !ui.get_running()).await;
+    assert!(ui.get_job_note().contains("누락 없음"));
+    delay(60).await;
+    capture(app, &folder.join("server-verify.jpg"));
+    ui.invoke_open(2);
+    wait("return to sync directions", done).await;
     action("hold");
     wait("hold applied", done).await;
     action("release");

@@ -19,7 +19,12 @@ export global Connection {
     in property <bool> held;
     in property <bool> restart;
     in property <string> waiting;
-    out property <bool> ready:loaded && !busy;
+    in property <bool> running;
+    in property <string> job-server;
+    in property <string> report-server;
+    in property <string> job-note;
+    callback job(string);
+    out property <bool> ready:loaded && !busy && !running;
     out property <bool> changed-address:saved!=address;
     callback execute(string);
 
@@ -40,7 +45,8 @@ export global Connection {
     }
     public function accept(){
         let op=confirm;
-        confirm="";execute(op);
+        confirm="";
+        if op=="verify" || op=="catalog" || op=="characters" {job(op);}else{execute(op);}
     }
 }
 
@@ -72,11 +78,14 @@ export component ConnectionPanel inherits Rectangle {
     callback privacy();
     private property <bool> address:Connection.page==1;
     private property <bool> access:Connection.page==2;
+    private property <bool> tools:Connection.page==3;
+    private property <bool> publish:configured && !Connection.held;
     private property <bool> key-edit:Connection.edit-key!="";
     private property <string> op:Connection.confirm;
     private property <bool> removing:op=="delete-api" || op=="delete-publisher";
     private property <bool> configured:Connection.ready && Connection.saved!="";
-    private property <string> question:op=="address" ? "기존 키를 사용할 서버 주소 변경" :
+    private property <string> question:op=="verify"?"컬렉션을 동기화하고 서버 이전 점검":
+        op=="characters"?"모바일 캐릭터 자료 게시":op=="catalog"?"모바일 카탈로그 게시":op=="address" ? "기존 키를 사용할 서버 주소 변경" :
         op=="release"?"다음 실행부터 이 PC의 송신 재개":
         op=="hold"?"이 PC의 송신 보류":
         op=="delete-api"?"Windows에 저장된 연결 키 삭제":
@@ -91,7 +100,7 @@ export component ConnectionPanel inherits Rectangle {
     init=>{keys.focus();}
     keys:=FocusScope {key-pressed(e)=>{root.shortcut(e)}}
     Line {x:0px;y:0px;height:32px;font-size:Graphite.heading;font-weight:600;color:Graphite.ink;
-        text:root.address?"서버 주소와 키":"받기와 송신";}
+        text:root.address?"서버 주소와 키":root.access?"받기와 송신":"점검과 수동 게시";}
     Button {x:parent.width - 96px;y:0px;width:96px;label:"연결 설정";enabled:true;
         icon:"M10 3L5 8L10 13";trigger=>{Connection.close();}}
     Line {x:0px;y:44px;height:32px;width:parent.width;
@@ -145,6 +154,34 @@ export component ConnectionPanel inherits Rectangle {
         Line {x:0px;y:202px;height:32px;text:"수신은 유지됩니다. 송신 보류는 즉시 적용되며 해제는 앱을 다시 시작한 뒤 적용됩니다.";}
         if Connection.held:Line {x:0px;y:240px;height:32px;text:"태블릿 변경 대기  "+Connection.waiting+"건";}
     }
+    if root.tools && Connection.loaded:Rectangle {
+        x:0px;y:94px;
+        Line {x:0px;y:0px;width:parent.width;height:32px;color:Graphite.ink;
+            text:Connection.held?"송신 보류 중 · 보고서 열기만 가능":
+                Connection.saved==""?"서버 주소 필요":
+                !Connection.has-api && !Connection.has-publisher?"연결 키와 송신 키 필요":
+                !Connection.has-api?"연결 키 필요":!Connection.has-publisher?"점검과 카탈로그 게시에 송신 키 필요":
+                "수동 게시 후에도 자동 게시 일정은 유지됩니다.";}
+        for name[i] in ["컬렉션 서버 이전 점검","모바일 캐릭터","모바일 카탈로그"]:Rectangle {
+            x:0px;y:46px+i*74px;height:70px;
+            Line {x:0px;y:0px;width:parent.width - 190px;height:28px;
+                text:name;color:Graphite.ink;font-size:Graphite.body;}
+            Line {x:0px;y:27px;width:parent.width - 190px;height:24px;
+                text:i==0?"변경 사항을 받은 뒤 컬렉션을 게시하고 누락 여부 확인":
+                    i==1?"현재 캐릭터 보기를 모바일에 반영":"목록과 사용자 설정을 모바일에 반영";}
+            Button {x:parent.width - 172px;y:9px;width:172px;
+                label:i==0?"점검하기":i==1?"캐릭터 자료 게시":"카탈로그 게시";
+                enabled:root.publish && (i==2 || Connection.has-api) && (i==1 || Connection.has-publisher);
+                trigger=>{Connection.confirm=i==0?"verify":i==1?"characters":"catalog";}}
+        }
+        Rectangle {x:0px;y:270px;height:1px;background:Graphite.border;}
+        Line {x:0px;y:281px;width:parent.width - 156px;height:48px;wrap:word-wrap;
+            text:Connection.job-server==Connection.saved && Connection.job-note!=""?Connection.job-note:"대기 중";
+            color:Connection.running?Graphite.ink:Graphite.secondary;}
+        if Connection.report-server!="" && Connection.report-server==Connection.saved:Button {
+            x:parent.width - 148px;y:288px;width:148px;label:"점검 보고서 열기";
+            trigger=>{Connection.job("open");}}
+    }
     if root.op!="": Rectangle {
         background:#0009;
         TouchArea {clicked=>{Connection.confirm="";}}
@@ -157,7 +194,7 @@ export component ConnectionPanel inherits Rectangle {
                 text:root.op=="address"?(Connection.address==""?"저장된 서버 주소를 삭제합니다.":Connection.address):Connection.saved;}
             Button {x:parent.width - 210px;y:156px;width:84px;label:"취소";trigger=>{Connection.confirm="";}}
             Button {x:parent.width - 118px;y:156px;width:94px;active:true;
-                label:root.removing?"삭제":root.op=="address"?"변경":"확인";trigger=>{Connection.accept();}}
+                label:root.removing?"삭제":root.op=="address"?"변경":root.op=="verify"?"점검 시작":root.tools?"게시":"확인";trigger=>{Connection.accept();}}
         }
     }
 }

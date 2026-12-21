@@ -531,7 +531,7 @@ export component SettingsPage inherits Rectangle {
                 }
                 if root.section == 4 && Connection.page==0: Rectangle {
                     Heading { y: 0px; label: "서버 동기화"; }
-                    for title[i] in ["주소와 키","받기·송신"]:Action {
+                    for title[i] in ["주소와 키","받기·송신","점검·게시"]:Action {
                         x:i*134px;y:240px;width:128px;height:Graphite.row-height;
                         label:title;enabled:root.ready && !Connection.busy;
                         trigger=>{Connection.open(i+1);}

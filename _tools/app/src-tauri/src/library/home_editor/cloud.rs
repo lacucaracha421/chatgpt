@@ -2,6 +2,7 @@
 //! Windows credential targets as the original desktop client.
 use super::{MemoEditor, super::credential};
 use crate::cloud::models::CloudSyncConfig;
+mod publish;
 use serde_json::{json, Value};
 
 impl MemoEditor {

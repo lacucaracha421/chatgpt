@@ -1,4 +1,5 @@
 //! Server keys are write-only. Only their presence crosses back into the UI.
+mod jobs;
 use super::Editor;
 use crate::{Connection, Trial};
 use serde_json::Value;
@@ -8,6 +9,7 @@ use std::sync::Arc;
 type Settings = Arc<dyn Fn(&str, &str, &str) -> Result<Value, String> + Send + Sync>;
 
 pub(super) fn attach(app: &Trial, editor: Arc<Editor>) {
+    jobs::bind(app, Some(editor.clone()));
     bind(
         app,
         Arc::new(move |op, endpoint, value| editor.inner.pc_cloud_settings(op, endpoint, value)),
@@ -104,6 +106,7 @@ fn bind(app: &Trial, settings: Settings) {
 }
 
 pub(crate) fn check_access(app: &Trial) {
+    jobs::bind(app, None);
     use serde_json::json;
     let sample = std::sync::Mutex::new(
         json!({"address":"https://example.invalid","api":true,"publisher":false,"replicate":true}),

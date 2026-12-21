@@ -1010,6 +1010,13 @@ presence only. 받기·송신 separates capture receipt and library replication
 from this PC's send hold. The hold takes effect immediately. Releasing it
 takes effect after restarting the app.
 
+점검·게시 runs explicit jobs against the saved endpoint. Collection
+verification receives pending changes and publishes the collection before
+checking for loss. Its report opens only from the app-local
+`collection-authority` folder. The two mobile actions publish character
+views or a catalog snapshot. These operations respect the send hold and
+do not change the automatic publication schedule.
+
 Companion uses the same paired key and loopback address
 (`127.0.0.1:32145`). The picker reads the window's privacy and rating
 filters on demand and stays locked if the window cannot answer. Close
