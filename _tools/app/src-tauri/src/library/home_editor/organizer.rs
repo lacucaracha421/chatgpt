@@ -443,7 +443,9 @@ impl MemoEditor {
     }
 
     pub fn suspend_organizer(&self, suspended: bool) {
-        self.0.character_wake.suspend(suspended);
+        self.0
+            .character_wake
+            .suspend(suspended && !crate::auto_jobs::manual_active(&self.0, "characters"));
     }
 
     pub fn stop_organizer(&self) {

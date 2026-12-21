@@ -29,12 +29,18 @@ mod series;
 pub struct MemoEditor(pub(super) Library);
 
 impl MemoEditor {
-    /// Match Home's last observation without polling the server on the UI's behalf.
-    /// None means the watcher has not established the count yet.
+    pub(crate) fn pc_library(&self) -> &Library {
+        &self.0
+    }
+    pub(crate) fn pc_worker_runtime() -> Option<super::character_worker::RuntimeConfig> {
+        series::runtime().ok()
+    }
     pub fn pc_trim_caches(&self) {
         self.0.trim_memory_caches();
     }
 
+    /// Match Home's last observation without polling the server on the UI's behalf.
+    /// None means the watcher has not established the count yet.
     pub fn pc_pending_captures(&self) -> Option<i64> {
         let config = self.0.cloud_sync_config().ok()?;
         let Some(endpoint) = config.api_base_url.filter(|_| config.enabled) else {

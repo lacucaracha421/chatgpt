@@ -23,6 +23,7 @@ pub(super) async fn check(app: &Trial, folder: &Path, case: &str) {
     match case {
         "system" => system(app, folder).await,
         "issues" => issues(app, folder, &db).await,
+        "jobs" => jobs(app, folder, &db).await,
         "metadata" => metadata(app, folder, &db).await,
         "library" => switch(app, folder).await,
         "backups" => backups(app, folder, db).await,
@@ -295,4 +296,49 @@ async fn issues(app: &Trial, folder: &Path, db: &rusqlite::Connection) {
     );
     assert!(!ui.get_rows().iter().any(|r| r.action == "ack"));
     println!("Sync conflict detail and local acknowledgment passed");
+}
+
+async fn jobs(app: &Trial, folder: &Path, db: &rusqlite::Connection) {
+    let ui = app.global::<PcTools>();
+    let settings = folder.join("config/library-machine.json");
+    crate::library::comics::MACHINE_FILE
+        .set(Some(settings))
+        .unwrap();
+    ui.invoke_open("jobs".into());
+    wait_for(app, "15 automatic jobs", || ui.get_rows().row_count() == 15).await;
+    ui.invoke_act("run:backup".into());
+    assert_eq!(ui.get_active_jobs(), 1);
+    ui.invoke_act("run:backup".into());
+    assert_eq!(ui.get_active_jobs(), 1);
+    wait_for(app, "backup execution", || ui.get_active_jobs() == 0).await;
+    assert!(ui.get_status().contains("백업 완료"), "{}", ui.get_status());
+    ui.invoke_act("run:databaseOptimize".into());
+    assert_eq!(ui.get_pending(), "confirm:databaseOptimize");
+    ui.invoke_submit();
+    wait_for(app, "exclusive database optimization", || {
+        ui.get_active_jobs() == 0
+    })
+    .await;
+    assert!(
+        ui.get_status().contains("최적화 완료"),
+        "{}",
+        ui.get_status()
+    );
+    let integrity: String = db
+        .query_row("PRAGMA quick_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(integrity, "ok");
+    ui.invoke_act("detail:backup".into());
+    wait_for(app, "backup history", || {
+        ui.get_rows()
+            .iter()
+            .any(|r| r.label == "마지막 결과" && r.detail.contains("MiB"))
+    })
+    .await;
+    ui.invoke_act("list".into());
+    delay(140).await;
+    capture(app, &folder.join("jobs.jpg"));
+    println!(
+        "15 jobs, duplicate prevention, shared backup history and exclusive optimization passed"
+    );
 }

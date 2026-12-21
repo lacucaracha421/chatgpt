@@ -1266,6 +1266,29 @@ where
 fn dispatch(app: &tauri::AppHandle, library: &Library, id: &str) -> Result<u64, LibraryError> {
     match id {
         retention::JOB => retention_pass(app, library),
+        "launchbox" => {
+            let cache = app
+                .path()
+                .app_cache_dir()
+                .map_err(|_| LibraryError::CatalogTransportUnavailable)?
+                .join("launchbox");
+            crate::library::launchbox::refresh_now(
+                &cache,
+                &std::sync::atomic::AtomicBool::new(false),
+            )
+            .map_err(|_| LibraryError::CatalogTransportUnavailable)
+        }
+        "autoTags" => {
+            let result = crate::commands::auto_tags::run_inbox_and_report(app, library)?;
+            inbox_result_count(&result)
+        }
+        _ => dispatch_library(library, id),
+    }
+}
+
+mod native;
+fn dispatch_library(library: &Library, id: &str) -> Result<u64, LibraryError> {
+    match id {
         "releaseCalendar" => {
             if library.server_release_calendar_enabled() {
                 if !matches!(
@@ -1326,22 +1349,6 @@ fn dispatch(app: &tauri::AppHandle, library: &Library, id: &str) -> Result<u64, 
                 }
             }
             Ok(changed)
-        }
-        "launchbox" => {
-            let cache = app
-                .path()
-                .app_cache_dir()
-                .map_err(|_| LibraryError::CatalogTransportUnavailable)?
-                .join("launchbox");
-            crate::library::launchbox::refresh_now(
-                &cache,
-                &std::sync::atomic::AtomicBool::new(false),
-            )
-            .map_err(|_| LibraryError::CatalogTransportUnavailable)
-        }
-        "autoTags" => {
-            let result = crate::commands::auto_tags::run_inbox_and_report(app, library)?;
-            inbox_result_count(&result)
         }
         "similarity" => {
             let before = similarity_counts(library);

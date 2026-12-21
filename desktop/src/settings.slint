@@ -123,6 +123,9 @@ component AutomationPanel inherits Rectangle {
     if root.page==0: Rectangle {
         y:50px; height:parent.height - self.y;
         Heading {y:0px; label:"백그라운드";}
+        Action {x:parent.width - 152px; y:0px; width:152px; height:Graphite.row-height;
+            label:"자동 작업 관리"; enabled:PcTools.writable && !PcTools.busy;
+            trigger=>{PcTools.open("jobs");}}
         Toggle {y:42px; label:"유휴 시간에 에셋 정리"; enabled:root.available; active:root.available && root.idle; flip=>{root.idle=!root.idle;}}
         Hint {y:78px; text:!root.available?"에셋 편집이 가능한 창에서만 사용할 수 있습니다.":root.safe?"전연령 필터 사용 중 · 자동 작업 일시 정지":"영상 미리보기 준비, 자동 태그 가져오기, 캐릭터 분류";}
         Heading {y:130px; label:"자동 동기화";}

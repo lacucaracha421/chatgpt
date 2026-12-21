@@ -10,6 +10,7 @@ use std::{
 };
 
 mod metadata;
+mod jobs;
 mod sync_issues;
 mod backups;
 pub(crate) mod switch;
@@ -23,6 +24,7 @@ struct Session {
     metadata: RefCell<metadata::Folder>,
     chosen: RefCell<Option<PathBuf>>,
     backups: RefCell<serde_json::Value>,
+    jobs: jobs::Manager,
 }
 
 fn row(
@@ -110,8 +112,10 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
         metadata: Default::default(),
         chosen: Default::default(),
         backups: Default::default(),
+        jobs: Default::default(),
     });
     system::bind(&state);
+    jobs::attach(app, &state);
     let ui = app.global::<PcTools>();
     ui.set_available(true);
     ui.set_writable(app.get_allow_asset_edit());
@@ -125,6 +129,7 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
         match ui.get_page().as_str() {
             "system" => system::handle(&app, &action),
             "issues" if app.get_allow_asset_edit() => sync_issues::handle(&app, &state, &action),
+            "jobs" if app.get_allow_asset_edit() => jobs::handle(&app, &state, &action),
             "library" => switch::handle(&app, &state, &action),
             "backups" if app.get_allow_asset_edit() => backups::handle(&app, &state, &action),
             "metadata" if app.get_allow_asset_edit() && !app.get_safe_only() => {
@@ -133,4 +138,13 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
             _ => {}
         }
     });
+}
+
+pub(crate) fn jobs_running(app: &Trial) -> bool {
+    let ui = app.global::<PcTools>();
+    let running = ui.get_active_jobs() > 0;
+    if running {
+        ui.set_status("진행 중인 자동 작업을 마치거나 중지한 뒤 종료 가능".into());
+    }
+    running
 }
