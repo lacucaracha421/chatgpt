@@ -344,6 +344,16 @@ impl Library {
     }
 
     pub fn patch_asset_albums(&self, patch: AssetAlbumPatch) -> Result<(), LibraryError> {
+        self.patch_asset_albums_recording(patch, |_| {})
+    }
+
+    // Capture actual changes under the same transaction as the outbox intents.
+    // The caller may use the recorded IDs only after a successful commit.
+    pub(super) fn patch_asset_albums_recording(
+        &self,
+        patch: AssetAlbumPatch,
+        mut changed: impl FnMut(&str),
+    ) -> Result<(), LibraryError> {
         let mut connection = self.connection()?;
         let transaction = connection.transaction()?;
         let asset_ids = validated_asset_ids(&transaction, &patch.asset_ids)?;
@@ -363,6 +373,7 @@ impl Library {
                     params![asset_id, album_id],
                 )? > 0;
                 if removed {
+                    changed(asset_id);
                     Library::enqueue_album_membership_intent(
                         &transaction,
                         album_id,
@@ -377,6 +388,7 @@ impl Library {
                     params![asset_id, album_id],
                 )? > 0;
                 if inserted {
+                    changed(asset_id);
                     Library::enqueue_album_membership_intent(
                         &transaction,
                         album_id,

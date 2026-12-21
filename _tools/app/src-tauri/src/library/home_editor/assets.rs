@@ -300,6 +300,36 @@ impl MemoEditor {
             .collect())
     }
 
+    /// Return only the membership changes committed by this specific operation.
+    pub fn change_album_membership(
+        &self,
+        op: &str,
+        ids: &[String],
+        target: &str,
+    ) -> Result<Vec<String>, &'static str> {
+        if ids.is_empty() {
+            return Err("에셋 선택 필요");
+        }
+        let album = match op {
+            "like" | "unlike" => self.0.ensure_likes_album().map_err(edit_error)?.id,
+            "album-add" | "album-remove" => target.to_owned(),
+            _ => return Err(UNSUPPORTED),
+        };
+        let add = matches!(op, "album-add" | "like");
+        let mut changed = Vec::new();
+        self.0
+            .patch_asset_albums_recording(
+                AssetAlbumPatch {
+                    asset_ids: ids.to_vec(),
+                    add_album_ids: if add { vec![album.clone()] } else { vec![] },
+                    remove_album_ids: if add { vec![] } else { vec![album] },
+                },
+                |id| changed.push(id.to_owned()),
+            )
+            .map_err(edit_error)?;
+        Ok(changed)
+    }
+
     /// Called only on an explicit user action. Each command receives the whole
     /// selection so a rejected item aborts the batch in the desktop transaction.
     pub fn manage_assets(
@@ -313,17 +343,7 @@ impl MemoEditor {
         }
         match op {
             "album-add" | "album-remove" | "like" | "unlike" => {
-                let album = if matches!(op, "like" | "unlike") {
-                    self.0.ensure_likes_album().map_err(edit_error)?.id
-                } else {
-                    target.to_owned()
-                };
-                let add = matches!(op, "album-add" | "like");
-                self.0.patch_asset_albums(AssetAlbumPatch {
-                    asset_ids: ids.to_vec(),
-                    add_album_ids: if add { vec![album.clone()] } else { vec![] },
-                    remove_album_ids: if add { vec![] } else { vec![album] },
-                })
+                return self.change_album_membership(op, ids, target).map(drop);
             }
             "folder-move" => self.0.set_asset_classification(SetAssetClassification {
                 asset_ids: ids.to_vec(),
@@ -427,6 +447,17 @@ mod tests {
         .unwrap();
         let editor = MemoEditor::open(temp.path(), &reader).unwrap();
         (temp, editor, ids)
+    }
+
+    #[test]
+    fn undo_of_mixed_favorites_preserves_previously_liked_items() {
+        let (_temp, editor, ids) = selection();
+        editor.manage_assets("like", &ids[..1], "").unwrap();
+        let changed = editor.change_album_membership("like", &ids, "").unwrap();
+        assert_eq!(changed, ids[1..]);
+        editor.manage_assets("unlike", &changed, "").unwrap();
+        assert!(editor.0.get_asset(&ids[0]).unwrap().favorite);
+        assert!(!editor.0.get_asset(&ids[1]).unwrap().favorite);
     }
 
     #[test]
