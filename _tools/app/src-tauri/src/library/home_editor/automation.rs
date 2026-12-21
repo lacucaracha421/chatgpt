@@ -299,6 +299,7 @@ impl MemoEditor {
             return self.organizer("series", &Value::Null);
         }
         let counts = self.0.character_s36_readiness(series).map_err(|_| READ)?;
+        let undoable = self.0.unreviewed_s36_pairs(series).map_err(|_| READ)?;
         let db = self.0.connection().map_err(|_| READ)?;
         let mut query = db
             .prepare(
@@ -312,7 +313,6 @@ impl MemoEditor {
             .map_err(|_| READ)?
             .collect::<rusqlite::Result<HashMap<_, _>>>()
             .map_err(|_| READ)?;
-        let undoable = self.0.unreviewed_s36_pairs(series).map_err(|_| READ)?;
         let mut rows = counts
             .into_iter()
             .filter_map(|v| {
