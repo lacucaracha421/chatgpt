@@ -1,7 +1,7 @@
 import { BusyDelay } from "busy.slint";
 import { SeriesHub } from "series.slint";
 import { Graphite } from "graphite.slint";
-import { Action } from "controls.slint";
+import { ContextPanel, Action } from "controls.slint";
 
 export global AssetActions {
     in-out property <bool> busy;
@@ -109,7 +109,7 @@ export component AssetBar inherits Rectangle {
     }
 }
 
-export component AssetMenu inherits Rectangle {
+export component AssetMenu inherits ContextPanel {
     in property <int> count;
     in property <int> sources;
     in property <bool> editable;
@@ -132,8 +132,6 @@ export component AssetMenu inherits Rectangle {
     ];
     pure function entry(i:int) -> int {return i==last ? 5 : compare ? (i==0 ? 4 : i - 1) : i;}
     height: 50px + (last + 1)*32px; width: 170px;
-    background: Graphite.panel; border-color: Graphite.strong; border-width: 1px; border-radius: Graphite.dialog-radius;
-    drop-shadow-blur: 16px; drop-shadow-offset-y: 5px; drop-shadow-color: #00000040;
     init => {keys.focus();}
     TouchArea {scroll-event(_) => {return accept;}}
     Text {x:13px; y:4px; height:32px; text:root.count + "개 항목";

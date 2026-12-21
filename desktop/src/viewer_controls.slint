@@ -1,3 +1,4 @@
+import { ContextPanel, ContextCommand } from "controls.slint";
 import { Graphite } from "graphite.slint";
 import { Caption } from "caption.slint";
 import { ViewerActions, ViewerNotes } from "viewer_actions.slint";
@@ -502,24 +503,16 @@ export component ViewerControls inherits Rectangle {
     if root.poster-menu && root.video: TouchArea {
         clicked => {root.dismiss-menu();}
         scroll-event(e) => {root.dismiss-menu(); return accept;}
-        Rectangle {
-            width: 184px; height: 44px;
+        ContextPanel {
+            width: 196px; height: 42px;
             x: clamp(root.menu-x, 6px, root.width - self.width - 6px);
             y: clamp(root.menu-y, 6px, root.height - self.height - 6px);
-            border-radius: Graphite.dialog-radius; background: Graphite.panel;
-            border-width: 1px; border-color: Graphite.strong;
-            Rectangle {
-                x: 6px; y: 6px; width: parent.width - 12px; height: Graphite.row-height;
-                border-radius: Graphite.control-radius; background: save-frame.has-hover ? Graphite.hover : transparent;
-                Text {x: 10px; text: "이 프레임을 썸네일로"; color: Graphite.ink; vertical-alignment: center;}
-                save-frame := TouchArea {
-                    mouse-cursor: pointer; accessible-role: button; accessible-label: "이 프레임을 썸네일로";
-                    function submit() {
-                        root.dismiss-menu();
-                        ViewerActions.save-poster(ViewerActions.playback-ms(ViewerActions.software-ms));
-                    }
-                    clicked => {submit();}
-                    accessible-action-default => {submit();}
+            ContextCommand {
+                x:5px; y:5px; width:parent.width - 10px;
+                label:"이 프레임을 썸네일로"; glyph:"M2 2H14V14H2Z M2 11L6 7L9 10L11 8L14 11 M10 5H12";
+                trigger => {
+                    root.dismiss-menu();
+                    ViewerActions.save-poster(ViewerActions.playback-ms(ViewerActions.software-ms));
                 }
             }
         }

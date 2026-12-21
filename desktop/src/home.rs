@@ -108,6 +108,7 @@ struct State {
     dates: Dates,
     releases: Schedule,
     plan: plan::Plan,
+    pack_date: Option<NaiveDate>,
     preview_date: Option<NaiveDate>,
     keys: Vec<String>,
     version: Arc<AtomicUsize>,
@@ -275,7 +276,6 @@ fn payment_rows(notes: &Notes, date: &str) -> ModelRc<AttentionRow> {
 }
 
 fn present(app: &Trial, data: &mut State) {
-    let hidden = app.get_amounts_hidden();
     // Connected edits supersede the read-only projection, including deletion of the last ledger.
     let ledger = if data.scratch.is_some() || data.root.is_none() {
         &data.notes.ledger
@@ -283,17 +283,10 @@ fn present(app: &Trial, data: &mut State) {
         &data.plan.ledger
     };
     data.notes.payments = super::home_ledger::payments(ledger, data.today, data.shown);
-    if hidden {
-        for payment in data.notes.payments.values_mut().flatten() {
-            if payment.detail.starts_with('₩') {
-                payment.detail = "••••".into();
-            }
-        }
-    }
     if data.scratch.is_some() {
         account_tasks(app, data);
     }
-    let detail = super::home_ledger::detail(&data.notes.ledger, data.today, data.selected, hidden);
+    let detail = super::home_ledger::detail(&data.notes.ledger, data.today, data.selected, false);
     app.set_entries(ledger_rows(detail.entries));
     app.set_subscriptions(ledger_rows(detail.subscriptions));
     app.set_ledger_month(format!("{}월", data.selected.month()).into());
@@ -343,13 +336,27 @@ fn prepare_reviews(app: &Trial, state: &Rc<RefCell<State>>) {
     let weak = app.as_weak();
     let (tx, rx) = futures_channel::oneshot::channel();
     std::thread::spawn(move || {
-        if let Ok((rows, warning)) = editor.reviews.read(&editor, false) {
-            let count = rows.iter().filter(|r| r["rank"] != 3).count();
-            let _ = tx.send((count, !warning.is_empty()));
-        }
+        let reviews = editor.reviews.read(&editor, false);
+        let suggestions = editor
+            .inner
+            .organizer("suggest", &serde_json::json!({"series": ""}))
+            .ok()
+            .and_then(|v| v.as_array().map(Vec::len));
+        let (count, partial) = match reviews {
+            Ok((rows, warning)) => (
+                rows.iter().filter(|r| r["rank"] != 3).count(),
+                !warning.is_empty(),
+            ),
+            Err(_) => (0, true),
+        };
+        let _ = tx.send((
+            count,
+            suggestions.unwrap_or(0),
+            partial || suggestions.is_none(),
+        ));
     });
     slint::spawn_local(async move {
-        let Ok((count, partial)) = rx.await else {
+        let Ok((count, suggestions, partial)) = rx.await else {
             return;
         };
         let Some(app) = weak.upgrade() else { return };
@@ -357,7 +364,7 @@ fn prepare_reviews(app: &Trial, state: &Rc<RefCell<State>>) {
         if data.snapshot_epoch != epoch || data.reading {
             return;
         }
-        review_count(&app, count as i32, partial);
+        review_count(&app, count as i32, suggestions as i32, partial);
     })
     .unwrap();
 }
@@ -394,17 +401,23 @@ fn show_queues(app: &Trial, plan: &plan::Plan) {
     attention(app, Ok(local));
 }
 
-pub(crate) fn review_count(app: &Trial, count: i32, partial: bool) {
+pub(crate) fn review_count(app: &Trial, photos: i32, proposals: i32, partial: bool) {
     if !visible(app) || app.get_safe_only() || app.get_task_index() >= 0 {
         return;
     }
     let mut local = local_tasks(app, &["확인"]);
+    let count = photos + proposals;
+    app.set_review_proposals_only(photos == 0 && proposals > 0);
     if count > 0 || partial {
         local.insert(
             0,
             (
                 "확인".into(),
-                if partial {
+                if proposals > 0 && photos > 0 {
+                    format!("자동 분류 {photos}건 · 새 캐릭터 제안 {proposals}명")
+                } else if proposals > 0 {
+                    format!("새 캐릭터 제안 {proposals}명")
+                } else if partial {
                     "일부 항목 읽기 실패".into()
                 } else {
                     String::new()
@@ -460,13 +473,57 @@ fn render(app: &Trial, state: &Rc<RefCell<State>>, revalidate: bool) {
     let mut data = state.borrow_mut();
     let version = data.version.clone();
     let ticket = version.fetch_add(1, Ordering::Relaxed) + 1;
+    // The pack print follows the newest saved day, independent of calendar navigation.
+    let latest = data
+        .dates
+        .keys()
+        .next_back()
+        .copied()
+        .filter(|_| !app.get_safe_only());
     let load = data.dates.contains_key(&data.selected);
     let keep = load && data.preview_date == Some(data.selected);
     if !keep {
         data.preview_date = None;
         data.keys.clear();
-        app.set_home_pack_art(Default::default());
         app.set_home_previews(Default::default());
+    }
+    if data.pack_date != latest {
+        data.pack_date = latest;
+        if let Some(day) = latest {
+            let root = data.root.clone();
+            let fixture = data.fixture.clone();
+            let weak = app.as_weak();
+            let state = state.clone();
+            let (tx, rx) = futures_channel::oneshot::channel();
+            std::thread::spawn(move || {
+                use super::home_album::cover;
+                if let Ok(rows) = previews(root.as_deref(), fixture.as_deref(), day, || true) {
+                    let photos = rows
+                        .iter()
+                        .take(7)
+                        .map(|(_, _, image)| Some(cover::Art::Thumbnail(image)))
+                        .collect::<Vec<_>>();
+                    let _ = tx.send(cover::compose(&photos, 160));
+                }
+            });
+            slint::spawn_local(async move {
+                let result = rx.await;
+                let Some(app) = weak.upgrade() else { return };
+                if state.borrow().pack_date == Some(day)
+                    && !app.get_private_mode()
+                    && !app.get_safe_only()
+                {
+                    if let Ok(art) = result {
+                        app.set_home_pack_art(Image::from_rgba8(art));
+                    } else {
+                        state.borrow_mut().pack_date = None;
+                    }
+                }
+            })
+            .unwrap();
+        } else {
+            app.set_home_pack_art(Default::default());
+        }
     }
     present(app, &mut data);
     app.set_day_failed(false);
@@ -475,7 +532,6 @@ fn render(app: &Trial, state: &Rc<RefCell<State>>, revalidate: bool) {
         return;
     }
     let date = data.selected;
-    let masked = app.get_safe_only();
     let root = data.root.clone();
     let fixture = data.fixture.clone();
     let weak = app.as_weak();
@@ -489,18 +545,6 @@ fn render(app: &Trial, state: &Rc<RefCell<State>>, revalidate: bool) {
         std::thread::spawn(move || {
             let result = previews(root.as_deref(), fixture.as_deref(), date, || {
                 guard.load(Ordering::Relaxed) == ticket
-            })
-            .map(|rows| {
-                use super::home_album::cover;
-                let art = (!masked && guard.load(Ordering::Relaxed) == ticket).then(|| {
-                    let photos = rows
-                        .iter()
-                        .take(7)
-                        .map(|(_, _, image)| Some(cover::Art::Thumbnail(image)))
-                        .collect::<Vec<_>>();
-                    cover::compose(&photos, 160)
-                });
-                (rows, art)
             });
             let _ = tx.send(result);
         });
@@ -513,12 +557,7 @@ fn render(app: &Trial, state: &Rc<RefCell<State>>, revalidate: bool) {
                 return;
             }
             match result {
-                Ok(Ok((rows, art))) => {
-                    app.set_home_pack_art(
-                        art.filter(|_| !app.get_safe_only())
-                            .map(Image::from_rgba8)
-                            .unwrap_or_default(),
-                    );
+                Ok(Ok(rows)) => {
                     let mut data = state.borrow_mut();
                     data.preview_date = Some(date);
                     data.keys.clear();
@@ -538,7 +577,6 @@ fn render(app: &Trial, state: &Rc<RefCell<State>>, revalidate: bool) {
                     let mut data = state.borrow_mut();
                     data.preview_date = None;
                     data.keys.clear();
-                    app.set_home_pack_art(Default::default());
                     app.set_home_previews(Default::default());
                     app.set_day_failed(true);
                 }
@@ -589,6 +627,7 @@ fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
         data.preview_date = None;
         data.keys.clear();
         data.dates.clear();
+        data.pack_date = None;
         data.releases = Schedule::default();
         data.plan.clear();
         data.notes.payments.clear();
@@ -739,6 +778,7 @@ pub fn attach(
         dates: Dates::new(),
         releases: Schedule::default(),
         plan: plan::Plan::default(),
+        pack_date: None,
         preview_date: None,
         keys: Vec::new(),
         version: Default::default(),
@@ -769,13 +809,9 @@ pub fn attach(
         asset_writer,
     );
     let weak = app.as_weak();
-    let financial = state.clone();
     app.on_toggle_amounts(move || {
         let app = weak.unwrap();
-        if visible(&app) {
-            app.set_amounts_hidden(!app.get_amounts_hidden());
-            present(&app, &mut financial.borrow_mut());
-        }
+        app.set_amounts_hidden(!app.get_amounts_hidden());
     });
     let weak = app.as_weak();
     let browser_state = state.clone();

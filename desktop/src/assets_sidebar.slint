@@ -12,11 +12,9 @@ component QuietRow inherits Rectangle {
     in property <image> thumb;
     in property <bool> folder-icon;
     in property <bool> series-icon;
-    in property <bool> show-edit;
     in property <bool> drag-hover;
     private property <bool> hovered: hit.has-hover || drag-hover;
     callback clicked();
-    callback edit-clicked();
     height: 36px;
     border-radius: Graphite.control-radius;
     background: root.active ? Graphite.selected : hovered ? Graphite.hover : transparent;
@@ -46,25 +44,20 @@ component QuietRow inherits Rectangle {
     }
     Text {
         x: 38px;
-        width: max(0px, parent.width - self.x - (root.count-text != "" ? 50px : 10px) - (root.show-edit && root.hovered ? 26px : 0px));
+        width: max(0px, parent.width - self.x - (root.count-text != "" ? 50px : 10px));
         text: root.label;
         font-size: Graphite.label;
         font-weight: root.active ? 650 : 500;
         color: root.active ? Graphite.ink : Graphite.secondary;
         overflow: elide; vertical-alignment: center;
     }
-    if root.count-text != "" && !(root.show-edit && root.hovered): Text {
+    if root.count-text != "": Text {
         x: parent.width - 48px; width: 40px;
         text: root.count-text;
         font-size: Graphite.meta; color: Graphite.muted;
         horizontal-alignment: right; vertical-alignment: center;
     }
-    if root.show-edit && root.hovered: Action {
-        x: parent.width - 28px; y: 5px; width: 24px; height: 26px;
-        icon-only: true; label: root.label + " 편집";
-        icon: "M3 8H3.5 M7.75 8H8.25 M12.5 8H13";
-        trigger => { root.edit-clicked(); }
-    }
+
 }
 
 export component AssetsSidebar inherits Rectangle {
@@ -246,11 +239,9 @@ export component AssetsSidebar inherits Rectangle {
                         has-thumb: item.cover.width > 0;
                         thumb: item.cover;
                         folder-icon: item.kind == "group";
-                        show-edit: cards.movable;
                         drag-hover: drag.hovered == slot;
                         opacity: cards.moving && drag.source == slot ? 0.5 : 1;
                         clicked => { SeriesHub.select(item.kind, item.id); }
-                        edit-clicked => { SeriesHub.edit(item); }
                     }
                     if drag.target >= 0: Rectangle {
                         y: drag.target * 38px + (drag.after ? 36px : 0px);
@@ -263,8 +254,7 @@ export component AssetsSidebar inherits Rectangle {
                         branch(i) => { return false; }
                         siblings(a,b) => { return cards.item(a).kind == cards.item(b).kind && cards.item(a).group-id == cards.item(b).group-id; }
                         tap(i,toggle) => {
-                            if self.mouse-x >= self.width - 30px { SeriesHub.edit(cards.item(i)); }
-                            else { SeriesHub.select(cards.item(i).kind, cards.item(i).id); }
+                            SeriesHub.select(cards.item(i).kind, cards.item(i).id);
                         }
                         context(i,x,y) => { SeriesHub.edit(cards.item(i)); }
                         transfer-ready: cards.take-out || cards.join;

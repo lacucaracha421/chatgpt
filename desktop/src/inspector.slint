@@ -296,6 +296,7 @@ export component Inspector inherits Rectangle {
     in property <bool> embedded;
     in property <bool> library;
     in property <string> title;
+    in property <image> preview;
     in property <Detail> detail;
     in property <Facts> facts;
     in property <bool> classification;
@@ -362,7 +363,13 @@ export component Inspector inherits Rectangle {
     TouchArea { scroll-event(_) => { return accept; } }
     header := Rectangle {
         y: 0px; background: Graphite.panel;
-        height: root.viewing ? 56px : clamp(heading.preferred-height + 28px, 56px, 96px);
+        private property <length> preview-height: root.embedded && root.selected && !root.masked && !root.multiple ? 128px : 0px;
+        height: self.preview-height + (root.viewing ? 56px : clamp(heading.preferred-height + 28px, 56px, 96px));
+        if header.preview-height > 0px: Rectangle {
+            x:16px; y:12px; width:parent.width - 32px; height:parent.preview-height;
+            background:Graphite.bg; border-radius:Graphite.tile-radius; clip:true;
+            Image { width:100%; height:100%; source:root.preview; image-fit:contain; }
+        }
         if root.viewing: Rectangle { y: parent.height - 1px; height: 1px; background: Graphite.border; }
         if !root.embedded: Action {
             width: root.viewing ? 36px : Graphite.tool-height; height: self.width;
@@ -373,7 +380,7 @@ export component Inspector inherits Rectangle {
             trigger => { root.close-panel(); }
         }
         heading := Text {
-            x: 16px; y: root.viewing ? 0px : 20px; width: parent.width - (root.embedded ? 32px : 68px);
+            x: 16px; y: root.viewing ? 0px : parent.preview-height + 20px; width: parent.width - (root.embedded ? 32px : 68px);
             height: root.viewing ? parent.height : parent.height - self.y - 8px;
             font-size: root.viewing ? Graphite.meta : 20px;
             letter-spacing: root.viewing ? 0px : -0.7px;

@@ -462,17 +462,7 @@ fn publish_nav(ui: &Archive, session: &Session) {
                 .get(index + 1)
                 .is_some_and(|next| next.depth > item.depth);
         let place = &item.place;
-        let ancestor = place.root == selected.root
-            && selected
-                .folder
-                .strip_prefix(&place.folder)
-                .is_some_and(|s| s.starts_with('/'));
-        let expanded = branch
-            && session
-                .expanded
-                .get(place)
-                .copied()
-                .unwrap_or(item.depth == 0 || ancestor);
+        let expanded = branch && session.expanded.get(place).copied().unwrap_or(false);
         if branch && !expanded {
             hidden = Some(item.depth);
         }
@@ -606,7 +596,7 @@ fn arrange(app: &Trial, session: Rc<RefCell<Session>>) {
         let mut y_cursor = 0f32;
         if folder_count > 0 {
             y_cursor = 34.;
-            let fcols = (total_width / 188.).floor().clamp(2., 5.) as usize;
+            let fcols = (total_width / 158.).round().max(1.) as usize;
             let fwidth = total_width / fcols as f32;
             for idx in 0..folder_count {
                 if folders_collapsed || idx >= folder_cap {
@@ -624,14 +614,14 @@ fn arrange(app: &Trial, session: Rc<RefCell<Session>>) {
                         column: col as i32,
                         x: col as f32 * fwidth,
                         width: (fwidth - 7.).max(1.),
-                        top: y_cursor + row as f32 * 53.,
-                        height: 46.,
+                        top: y_cursor + row as f32 * fwidth,
+                        height: (fwidth - 7.).max(1.),
                     });
                 }
             }
             if !folders_collapsed && folder_cap > 0 {
                 let frows = (folder_cap + fcols - 1) / fcols;
-                y_cursor += frows as f32 * 53. + 12.;
+                y_cursor += frows as f32 * fwidth + 8.;
             } else {
                 y_cursor += 6.;
             }
@@ -691,21 +681,21 @@ fn arrange(app: &Trial, session: Rc<RefCell<Session>>) {
         let ui = app.global::<Archive>();
         let slots = ui.get_slots();
         let current = ui.get_cursor();
-        let Some(slot) = slots.row_data(current as usize) else {
-            return 0;
+        let Some(slot) = slots.row_data(current as usize).filter(|s| s.height > 0.) else {
+            return slots
+                .iter()
+                .position(|s| s.height > 0.)
+                .map_or(-1, |i| i as i32);
         };
         if ui.get_list_view() && down != 0 {
-            let len = slots.row_count() as i32;
-            let mut next = (current + down).clamp(0, (len - 1).max(0));
-            while next > 0
-                && next < len - 1
-                && slots
-                    .row_data(next as usize)
-                    .is_some_and(|s| s.height <= 0.)
-            {
+            let mut next = current + down;
+            while let Some(row) = slots.row_data(next as usize) {
+                if row.height > 0. {
+                    return next;
+                }
                 next += down;
             }
-            return next;
+            return current;
         }
         let center = |s: &ArchiveSlot| s.top + s.height / 2.;
         let here = center(&slot);
@@ -844,6 +834,9 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
             s.revision.fetch_add(1, Ordering::Relaxed);
             s.media.fetch_add(1, Ordering::Relaxed);
             s.page = Page::default();
+            s.expanded.clear();
+            ui.set_folders_collapsed(true);
+            ui.set_show_all_folders(false);
             ui.set_tag_mode(Default::default());
             ui.set_tags(Default::default());
             ui.set_tiles(Default::default());
@@ -1119,6 +1112,10 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
                     player.invoke_expand(false);
                 }
                 s = state.borrow_mut();
+            }
+            if s.loc.place != loc.place {
+                ui.set_folders_collapsed(true);
+                ui.set_show_all_folders(false);
             }
             s.loc = loc;
             s.page = page;

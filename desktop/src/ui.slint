@@ -437,6 +437,7 @@ export component Trial inherits Window {
     in property <bool> notes-loading;
     in property <string> notes-status;
     in property <int> local-task-count;
+    in property <bool> review-proposals-only;
     function close-album() {
         album-open = false;
         album-request(-1);
@@ -459,7 +460,7 @@ export component Trial inherits Window {
             }
         }
         else if library && i < local-task-count && attention[i].label=="유사 이미지 검토" {show-cleanup(1);}
-        else if can-organize && i < local-task-count && attention[i].label=="확인" {Organizer.open("overview","");}
+        else if can-organize && i < local-task-count && attention[i].label=="확인" {Organizer.open(review-proposals-only ? "suggest" : "overview","");}
         else {task-index = i;keys.focus();}
     }
     out property <int> pick-mode: -1;
@@ -916,6 +917,7 @@ export component Trial inherits Window {
     function pick-series(index:int, group:string, edit:bool) {
         if (loading && area != 0) || private-mode || index < 0 || index >= folders.length {return;}
         if loading && folder-id == folders[index].id && !folders[index].series {return;}
+        assets-sidebar-tab = 0;
         SeriesHub.requested=folders[index].series ? (group=="" ? "all" : "group:"+group) : "";
         SeriesHub.edit-group=edit ? group : "";
         toolbar.cancel-search();
@@ -2109,7 +2111,9 @@ export component Trial inherits Window {
         if root.total > 0 && !root.loading: TouchArea {
             clicked => {
                 root.clear-selection();
-                if !root.assets-dock-active {
+                if root.assets-dock-active {
+                    root.assets-sidebar-tab = 0;
+                } else {
                     root.info-open = false;
                     root.preferred-info = false;
                 }
@@ -2249,7 +2253,16 @@ export component Trial inherits Window {
                             }
                         }
                     }
-                    clicked => { if moved-away {return;} toolbar.cancel-search(); root.choose(parent.index,toggle,range); keys.focus(); }
+                    clicked => {
+                        if moved-away {return;}
+                        toolbar.cancel-search();
+                        root.choose(parent.index,toggle,range);
+                        if root.assets-dock-active {
+                            root.assets-sidebar-open = true;
+                            root.assets-sidebar-tab = root.info-index >= 0 || root.multi-info ? 1 : 0;
+                        }
+                        keys.focus();
+                    }
                     double-clicked => { if !moved-away {root.open-at(parent.index);} }
                 }
                 if !masked && preparation>0: Rectangle {
@@ -2395,6 +2408,7 @@ export component Trial inherits Window {
         if root.assets-sidebar-tab == 1 && (root.info-index >= 0 || root.multi-info): Inspector {
             x: 0px; y: 44px; width: parent.width; height: parent.height - 44px;
             embedded: true;
+            preview: root.reveal-info && !root.multi-info ? root.previews[root.info-index] : @image-url("");
             library: root.library;
             selected: root.info-index >= 0 || root.multi-info; viewing: false;
             masked: root.private-mode || (!root.multi-info && root.info-index >= 0 && root.info-index == root.masked-index);
@@ -2631,7 +2645,6 @@ export component Trial inherits Window {
         data: root.month-view; previews: root.home-previews;
         entries: root.entries; subscriptions: root.subscriptions;
         ledger-month: root.ledger-month; income: root.income; expense: root.expense;
-        amounts-hidden: root.amounts-hidden; toggle-amounts => {root.toggle-amounts();}
         notes-writable: root.notes-writable;
         attention: root.attention; payments: root.payments;
         notes-loading: root.notes-loading;

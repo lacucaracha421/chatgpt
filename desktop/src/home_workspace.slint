@@ -115,8 +115,6 @@ export component HomeWorkspace inherits Rectangle {
     in property <string> ledger-month;
     in property <string> income;
     in property <string> expense;
-    in property <bool> amounts-hidden;
-    callback toggle-amounts();
     in property <bool> notes-writable;
     in property <[AttentionRow]> payments;
     in-out property <string> day-memo;
@@ -161,7 +159,6 @@ export component HomeWorkspace inherits Rectangle {
         choose(date) => {root.select(HomeAction.cell,date,0);}
         open-day(date) => {root.select(HomeAction.open,date,-1);}
         step(delta) => {root.select(HomeAction.months,"",delta);}
-        memo => {day.focus-memo();}
         today => {root.select(HomeAction.today,"",0);}
         retry => {root.select(HomeAction.refresh,"",0);}
         minimize => {root.minimize();} maximize => {root.maximize();} quit => {root.quit();}
@@ -179,7 +176,6 @@ export component HomeWorkspace inherits Rectangle {
         notes-connected: root.notes-connected; notes-loading: root.notes-loading;
         entries: root.entries; subscriptions: root.subscriptions;
         ledger-month: root.ledger-month; income: root.income; expense: root.expense;
-        amounts-hidden: root.amounts-hidden; toggle-amounts => {root.toggle-amounts();}
         notes-writable: root.notes-writable;
         attention: root.attention; payments: root.payments; day-memo <=> root.day-memo;
         edit-day(text) => {root.edit-day(text);} finish-memo => {root.finish-memo();} done => {root.done();}

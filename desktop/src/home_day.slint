@@ -151,13 +151,10 @@ export component HomeDay inherits Rectangle {
     in property <string> ledger-month;
     in property <string> income;
     in property <string> expense;
-    in property <bool> amounts-hidden;
-    callback toggle-amounts();
     callback edit-day(string);
     callback finish-memo();
     callback done();
     out property <bool> editing: memo.editing;
-    public function focus-memo() {memo.focus();}
     private property <bool> show-images;
     callback task(int);
     callback pick(int);
@@ -356,12 +353,6 @@ export component HomeDay inherits Rectangle {
                             text: "결제 예정"; color: Graphite.ochre;
                             font-size: Graphite.meta; font-weight: 600; vertical-alignment: center;
                         }
-                        if !root.notes-connected && root.subscriptions.length == 0: Action {
-                            x: parent.width - self.width; width: 92px; height: 28px;
-                            label: root.amounts-hidden ? "금액 보기" : "금액 숨기기";
-                            trigger => { root.toggle-amounts(); }
-                            shortcut(e) => { root.shortcut(e) }
-                        }
                     }
                     for row in root.payments: AttentionCopy {
                         entry: row; tone: Graphite.ochre; height: row.detail == "" ? Graphite.row-step : 52px;
@@ -409,22 +400,11 @@ export component HomeDay inherits Rectangle {
                         height: 48px + body.height;
                         Rectangle { y: 8px; height: 1px; background: Graphite.strong; }
                         LedgerFold {
-                            x: -6px; y: 16px; width: ledger.width + 12px - (ledger.available ? 80px : 0px);
+                            x: -6px; y: 16px; width: ledger.width + 12px;
                             title: "가계부"; count: root.entries.length; expanded: ledger.expanded;
                             reveal(y, h) => { root.reveal(y, h); }
                             activate => { ledger.expanded = !ledger.expanded; }
                             shortcut(e) => { root.shortcut(e) }
-                        }
-                        if ledger.available: mask := DayAction {
-                            x: ledger.width - self.width + 6px; y: 16px; width: 76px; height: Graphite.row-height;
-                            label: root.amounts-hidden ? "금액 보기" : "금액 숨기기";
-                            reveal(y, h) => { root.reveal(y, h); }
-                            activate => { root.toggle-amounts(); }
-                            shortcut(e) => { root.shortcut(e) }
-                            Text {
-                                text: mask.label; font-size: Graphite.meta; color: Graphite.secondary;
-                                vertical-alignment: center; horizontal-alignment: center;
-                            }
                         }
                         body := Rectangle {
                             y: 48px; height: ledger-content.preferred-height * ledger.openness; clip: true;

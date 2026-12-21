@@ -1,6 +1,6 @@
 import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
-import { Action } from "controls.slint";
+import { ContextPanel, Action } from "controls.slint";
 import { FolderGlyph } from "series_icon.slint";
 
 export global Management {
@@ -273,12 +273,10 @@ export component ManagementLayer inherits Rectangle {
         clicked => {if !Management.saving {Management.cancel();}}
         scroll-event(_) => {return accept;}
     }
-    if root.op == "menu": Rectangle {
+    if root.op == "menu": ContextPanel {
         x: clamp(Management.menu-x,8px,root.width - self.width - 8px);
         y: clamp(Management.menu-y,8px,root.height - self.height - 8px);
         width: 190px; height: root.actions.length * Graphite.row-height + 48px;
-        background: Graphite.panel; border-width: 1px; border-color: Graphite.strong; border-radius: Graphite.dialog-radius;
-        drop-shadow-blur: 18px; drop-shadow-offset-y: 6px; drop-shadow-color: #0000004d;
         TouchArea { }
         Text { x: 13px; width: parent.width - 26px; y: 4px; height: 32px; font-size: Graphite.label; font-weight: 600; text: Management.name; color: Graphite.muted; overflow: elide; vertical-alignment: center; }
         for item[i] in root.actions: Rectangle {

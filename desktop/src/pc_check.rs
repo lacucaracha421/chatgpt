@@ -819,7 +819,7 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     delay(270).await;
     let editor = app.global::<super::Metadata>();
     capture(app, &folder.join("creator-panel.jpg"));
-    super::desktop_check::click(app, 1250., 218., slint::platform::PointerEventButton::Left);
+    super::desktop_check::click(app, 1250., 346., slint::platform::PointerEventButton::Left);
     delay(90).await;
     assert!(editor.get_editing());
     commit(app, "새 작가");
@@ -1804,6 +1804,12 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     assert_eq!(o.get_mode(), "overview");
     app.invoke_navigate_back();
     assert!(app.get_home_open() && o.get_mode().is_empty());
+    // Proposals alone must keep the Home entry and open the proposal list.
+    crate::home::review_count(app, 0, 1, false);
+    app.invoke_open_home_task(task().unwrap() as i32);
+    wait_for(app, "Home proposals", || !o.get_busy()).await;
+    assert_eq!(o.get_mode(), "suggest");
+    o.invoke_dismiss();
     app.invoke_navigate_back();
     assert!(!app.get_home_open());
     let opened = Instant::now();

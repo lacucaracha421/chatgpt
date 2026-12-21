@@ -1285,7 +1285,12 @@ impl Controller {
         ui.set_busy(false);
         if old.changed {
             if let Some(index) = old.overview.filter(|_| old.mode == "overview") {
-                crate::home::review_count(app, index.total, !old.warning.is_empty());
+                crate::home::review_count(
+                    app,
+                    index.total,
+                    old.suggest_count,
+                    !old.warning.is_empty(),
+                );
             }
             ui.invoke_updated();
         }

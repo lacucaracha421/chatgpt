@@ -1252,7 +1252,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         });
         assert_eq!(app.get_quick_memo(), "읽을 책");
         key(Key::Escape);
-        click(app, 1120., 26., Left);
+        click(app, 1120., 356., Left);
         wait("memo editor", || app.get_memo_open()).await;
         delay(55).await;
         window.dispatch_event(WindowEvent::KeyPressed {
@@ -1291,21 +1291,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         click(app, 1090., 693., Left);
         delay(200).await;
         capture(app, &folder.join("subscriptions.jpg"));
-        click(app, 1240., 446., Left);
-        delay(60).await;
-        assert!(app.get_amounts_hidden());
-        assert!(app
-            .get_subscriptions()
-            .iter()
-            .all(|row| !row.count.contains('₩')));
-        assert!(app.get_entries().iter().all(|row| !row.count.contains('₩')));
-        assert!(app
-            .get_month_view()
-            .days
-            .iter()
-            .all(|day| day.payments.iter().all(|row| !row.detail.contains('₩'))));
-        capture(app, &folder.join("ledger-hidden.jpg"));
-        app.invoke_toggle_amounts();
+        assert!(app.get_entries().iter().any(|row| row.count.contains('₩')));
         // Show only the confirmation surface. This fixture never opens a vault.
         app.set_library(true);
         let queue = app.get_attention().iter().position(|row|row.label=="처리 대기").unwrap();
@@ -1560,6 +1546,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
             adjacent.date
         );
         capture(app, &folder.join("home-adjacent.jpg"));
+        let pack_print = app.get_home_pack_art();
+        assert!(pack_print.size().width > 0);
         key(Key::PageUp);
         assert_eq!(app.get_month_view().month, 9);
         assert_eq!(app.get_month_view().date, "2026-09-30");
@@ -1569,6 +1557,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             app.get_month_view().date == "2026-10-30" && app.get_home_previews().row_count() == 9
         })
         .await;
+        assert_eq!(app.get_home_pack_art(), pack_print);
         click(app, 1074., 26., Left);
         delay(90).await;
         assert!(app.get_home_agenda());
@@ -2099,8 +2088,11 @@ pub fn run(app: &Trial, folder: PathBuf) {
             app.get_previews().row_data(0).unwrap().size().width > 0
         })
         .await;
+        click(app, 405., 146., Left);
+        assert_eq!(app.get_assets_sidebar_tab(), 1);
+        click(app, app.get_sidebar_width() + 4., 180., Left);
+        assert_eq!(app.get_assets_sidebar_tab(), 0);
         click(app, 275., 180., Left);
-        click(app, 1150., 26., Left);
         assert!(
             app.get_assets_sidebar_open()
                 && app.get_assets_sidebar_tab() == 1
@@ -2122,10 +2114,15 @@ pub fn run(app: &Trial, folder: PathBuf) {
         .await;
         assert!(app.get_siblings().row_data(1).unwrap().active);
         capture(app, &folder.join("info.jpg"));
-        click(app, 1080., 659., Left);
+        window.dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(1080., 430.),
+            delta_x: 0.,
+            delta_y: -80.,
+        });
+        click(app, 1080., 707., Left);
         delay(80).await;
         capture(app, &folder.join("tags.jpg"));
-        click(app, 1080., 731., Left);
+        click(app, 1080., 779., Left);
         assert_eq!(app.get_tag_filters().row_data(0).unwrap().key, "lake");
         assert_eq!(app.get_total(), 252);
         delay(250).await;
@@ -2160,7 +2157,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         delay(240).await;
-        click(app, 1055., 584., Left);
+        click(app, 1055., 712., Left);
         assert!(app.get_original().size().width > 0);
         wait("post viewer", || {
             app.get_post_mode() && app.get_loaded() == 0
@@ -2192,7 +2189,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         wait("inspector after post", || app.get_facts_owner() == 1).await;
         println!("Same-post viewer, tag search, privacy and filtered return passed");
         wait("post inspector layout", || app.get_grid_settled()).await;
-        click(app, 1252., 360., Left);
+        click(app, 1252., 488., Left);
         assert!(app.get_copied() && clipboard.borrow().as_str() == app.get_facts().source.as_str());
         key(Key::F8);
         assert!(!app.get_reveal_info());
@@ -2201,7 +2198,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         wait("inspector restored", || app.get_facts_owner() == 1).await;
         wait("restored inspector layout", || app.get_grid_settled()).await;
         let artist = app.get_facts().artist_id;
-        click(app, 1067., 268., Left);
+        click(app, 1067., 396., Left);
         assert!(!app.get_info_open());
         assert_eq!(app.get_group_id(), artist);
         assert_eq!(app.get_area(), 1);
@@ -2603,7 +2600,7 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
             && ui
                 .get_tiles()
                 .iter()
-                .filter(|r| !r.video)
+                .filter(|r| !r.video && !r.folder)
                 .all(|r| r.cover.size().width > 0)
     })
     .await;
@@ -2617,7 +2614,15 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     .await;
     capture(app, &folder.join("archive.jpg"));
     assert!(ui.get_tiles().row_data(0).unwrap().folder);
-    assert_eq!(ui.get_slots().row_data(0).unwrap().height, 46.);
+    assert!(ui.get_folders_collapsed());
+    ui.set_folders_collapsed(false);
+    wait("folder grid", || {
+        ui.get_slots().row_data(0).is_some_and(|s| s.height > 0.)
+            && ui.get_tiles().row_data(0).is_some_and(|r| r.cover.size().width > 0)
+    }).await;
+    let tile = ui.get_slots().row_data(0).unwrap();
+    assert_eq!(tile.width, tile.height);
+    capture(app, &folder.join("archive-folders.jpg"));
     assert!(ui.get_crumbs().row_count() >= 1);
     assert!(ui.get_masonry() && !ui.get_captions() && ui.get_columns() == 5);
     let right = app.get_view_width();
@@ -2656,8 +2661,10 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     press(app, Key::DownArrow);
     assert_eq!(ui.get_cursor(), 5);
     let heading = ui.get_heading();
-    assert_eq!(ui.get_nav().row_count(), 4);
+    assert_eq!(ui.get_nav().row_count(), 3);
     let toggle = |x, y| click(app, x, y, PointerEventButton::Left);
+    toggle(20., 313.);
+    assert_eq!(ui.get_nav().row_count(), 4);
     toggle(32., 347.);
     assert_eq!(ui.get_nav().row_count(), 5);
     assert_eq!(ui.get_nav().row_data(4).unwrap().name, "제주");

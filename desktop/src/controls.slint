@@ -39,6 +39,12 @@ export component ScrollRail inherits Rectangle {
 }
 
 // Common Graphite button for the gallery and viewer.
+export component ContextPanel inherits Rectangle {
+    background: Graphite.panel; border-width: 1px; border-color: Graphite.strong;
+    border-radius: Graphite.dialog-radius;
+    drop-shadow-blur: 16px; drop-shadow-offset-y: 5px; drop-shadow-color: #00000040;
+}
+
 export component Action inherits Rectangle {
     in property <string> label;
     in property <bool> active;
@@ -148,6 +154,21 @@ component FilterChip inherits Rectangle {
             stroke: Graphite.muted; stroke-width: 1.6px; fill: transparent;
             commands: "M3 3L13 13 M3 13L13 3";
         }
+    }
+}
+
+export component ContextCommand inherits Action {
+    in property <string> glyph;
+    height: 32px; icon-only: true;
+    Path {
+        x:8px; width:15px; height:15px; viewbox-width:16; viewbox-height:16;
+        stroke:root.destructive ? Graphite.danger : Graphite.secondary;
+        stroke-width:1.3px; fill:transparent; commands:root.glyph;
+    }
+    Text {
+        x:31px; width:parent.width - 39px; height:parent.height; overflow:elide;
+        vertical-alignment:center; color:root.destructive ? Graphite.danger : Graphite.ink;
+        font-size:Graphite.body; font-weight:500; text:root.label;
     }
 }
 
