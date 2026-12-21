@@ -396,6 +396,7 @@ mod tests {
     }
     #[test]
     fn receiver_resume_cancel_digest_durable_receipt_and_server_isolation() {
+        let _fixture = TEST_JOURNAL.lock().unwrap();
         let temp = tempfile::tempdir().unwrap();
         let parts = temp.path().join("exchange-lan-parts");
         let dir = temp.path().join("Downloads");

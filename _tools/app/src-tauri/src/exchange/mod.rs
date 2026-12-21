@@ -385,6 +385,11 @@ struct Runtime {
     app: OnceLock<Host>,
 }
 
+// The sender and LAN receiver fixtures both install a temporary journal
+// in the process-wide runtime. Hold this across setup, actions and cleanup.
+#[cfg(test)]
+static TEST_JOURNAL: Mutex<()> = Mutex::new(());
+
 fn runtime() -> &'static Runtime {
     static RUNTIME: OnceLock<Runtime> = OnceLock::new();
     RUNTIME.get_or_init(|| Runtime {
@@ -3477,6 +3482,7 @@ mod tests {
 
     #[test]
     fn native_exchange_drop_queues_one_target_and_cancels_without_touching_sources() {
+        let _fixture = TEST_JOURNAL.lock().unwrap();
         // No worker or credentials. Restore process state after exercising the real journal.
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join(STATE_FILE);
@@ -3490,6 +3496,7 @@ mod tests {
                 s.path.replace(path.clone()),
                 std::mem::take(&mut s.stored),
                 std::mem::take(&mut s.devices),
+                std::mem::take(&mut s.cancels),
             );
             s.devices = vec![
                 lan_device("one", false, false),
@@ -3513,8 +3520,7 @@ mod tests {
         assert!(Stored::load(&path).sends.is_empty());
         assert!(photo.is_file() && album.is_dir());
         let mut s = lock();
-        s.cancels.clear();
-        (s.path, s.stored, s.devices) = old;
+        (s.path, s.stored, s.devices, s.cancels) = old;
     }
 
     #[test]
