@@ -85,6 +85,9 @@ impl Ledger {
         let mut ended = Vec::new();
         let mut lines = Vec::new();
         let paid = confirmations(&records);
+        let originals: std::collections::HashSet<_> = items(&ledger["recurring"])
+            .filter_map(|r| r["forkOf"].as_str())
+            .collect();
         for sub in items(&ledger["recurring"]) {
             let id = text(&sub["id"]);
             let name = text(&sub["name"]);
@@ -121,7 +124,7 @@ impl Ledger {
             } else if until.is_some() {
                 pills.push("해지 예약".into());
             }
-            if sub["forkOf"].is_string() {
+            if sub["forkOf"].is_string() || originals.contains(id) {
                 pills.push("변경 충돌".into());
             }
             if !expired && next.is_some() {
@@ -329,6 +332,13 @@ impl Ledger {
         let trial_months = from
             .map(|d| ((day.year() - d.year()) * 12 + day.month() as i32 - d.month() as i32).max(1))
             .unwrap_or(1);
+        ui.set_forked(
+            mode == 2
+                && !id.is_empty()
+                && (item["forkOf"].is_string()
+                    || items(&ledger["recurring"]).any(|r| r["forkOf"] == id)),
+        );
+        ui.set_confirm_keep(false);
         ui.set_original(text(&item["name"]).into());
         ui.set_name(text(&item["name"]).into());
         ui.set_amount(
@@ -385,6 +395,17 @@ impl Ledger {
                 return;
             }
             let ui = app.global::<Finance>();
+            if ui.get_confirm_keep() {
+                ui.set_confirm_keep(false);
+                if remove && ui.get_forked() && !board.get_dirty() {
+                    let mut cmd = base.clone();
+                    cmd["op"] = json!("subscription");
+                    cmd["keepOnly"] = json!(true);
+                    cmd["recurring"] = json!({"id":id});
+                    crate::board::submit(&app, cmd);
+                }
+                return;
+            }
             match command(&app, base.clone(), month, &id, remove, original_from) {
                 Ok(cmd) => crate::board::submit(&app, cmd),
                 Err(msg) => ui.set_problem(msg.into()),
@@ -493,6 +514,8 @@ fn command(
 fn close_editor(app: &Trial) {
     let ui = app.global::<Finance>();
     ui.set_mode(0);
+    ui.set_forked(false);
+    ui.set_confirm_keep(false);
     ui.set_confirm_remove(false);
     ui.set_trial_changed(false);
     ui.set_original("".into());
@@ -603,7 +626,9 @@ pub fn attach(app: &Trial) {
         if app.global::<Board>().get_busy() {
             return true;
         }
-        if ui.get_confirm_remove() {
+        if ui.get_confirm_keep() {
+            ui.set_confirm_keep(false);
+        } else if ui.get_confirm_remove() {
             ui.set_confirm_remove(false);
         } else if !app.global::<Board>().get_dirty() {
             close_editor(&app);

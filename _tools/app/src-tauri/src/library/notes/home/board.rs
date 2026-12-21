@@ -443,6 +443,27 @@ fn subscription(ledger: &Content, cmd: &Value) -> Result<Draft> {
     let input = &cmd["recurring"];
     let id = input["id"].as_str().ok_or(Unavailable)?;
     let mut list = ledger.recurring.clone().unwrap_or_default();
+    if cmd["keepOnly"] == true {
+        // Keep the chosen row in its original position and preserve its identity
+        // and price history. Only this fork group belongs to the resolution.
+        let chosen = list.iter().find(|r| r.id == id).ok_or(Changed)?;
+        if chosen.fork_of.is_none() && !list.iter().any(|r| r.fork_of.as_deref() == Some(id)) {
+            return Err(Changed);
+        }
+        let group = chosen.fork_of.as_deref().unwrap_or(id).to_owned();
+        list.retain_mut(|row| {
+            if row.id == id {
+                row.fork_of = None;
+                true
+            } else {
+                row.id != group && row.fork_of.as_deref() != Some(group.as_str())
+            }
+        });
+        return Ok(Draft {
+            recurring: Some(list),
+            ..Draft::default()
+        });
+    }
     let initial = if id.is_empty() {
         None
     } else {
@@ -509,6 +530,37 @@ fn subscription(ledger: &Content, cmd: &Value) -> Result<Draft> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keep_only_resolves_one_subscription_group_in_one_revision() {
+        let root = tempfile::tempdir().unwrap();
+        let library = Library::open(root.path()).unwrap();
+        let key = [11; 32];
+        let id = fresh();
+        let original = fresh();
+        let copy = fresh();
+        let separate = fresh();
+        let mut rows = vec![];
+        for (i, item) in [&original, &copy, &separate].iter().enumerate() {
+            let mut row = json!({"id":item,"name":"구독","order":format!("V{i}"),"amount":2000+i,"unit":"month","every":1,"start":"2026-10-02"});
+            if i == 1 {
+                row["forkOf"] = json!(original);
+            }
+            rows.push(row);
+        }
+        library.notes_save_with_key(&key,serde_json::from_value(json!({"id":id,"type":"ledger","expectedRevision":0,"title":"구독","recurring":rows})).unwrap()).unwrap();
+        let cmd = json!({"op":"subscription","id":id,"revision":1,"keepOnly":true,"recurring":{"id":copy}});
+        board_apply_with_key(&library, &key, cmd).unwrap();
+        let snap = super::super::project(&library.connection().unwrap(), &key).unwrap();
+        let note = &snap.board[0];
+        assert_eq!(note["localRevision"], 2);
+        let kept = note["recurring"].as_array().unwrap();
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[0]["id"], copy);
+        assert_eq!(kept[0]["amount"], 2001);
+        assert!(kept[0].get("forkOf").is_none());
+        assert_eq!(kept[1]["id"], separate);
+    }
 
     #[test]
     fn board_preserves_price_history_and_moves_one_charge_between_months() {

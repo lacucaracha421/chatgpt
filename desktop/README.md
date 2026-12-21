@@ -429,6 +429,9 @@ when moved to another month. Price changes retain the earlier price up to
 the effective date. Open 충돌 검토 from a conflicted quick
 memo or open the affected note. Keep the local copy while loading the
 stored server version. Acknowledge an automatic conflict copy to edit it.
+For subscriptions marked 변경 충돌, open the version to keep, then choose
+이 구독만 남기기. The other versions are removed together. Existing payment
+records remain intact.
 
 With generated media and `home-account`, the sidebar opens a disposable
 encrypted notebook. The desktop check exercises these editors there
