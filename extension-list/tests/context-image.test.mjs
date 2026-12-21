@@ -1693,9 +1693,9 @@ test('refineBoxes expands a partial strip inside an enclosed bubble, aborts open
   assert.ok(expanded.box.x0 >= 600 && expanded.box.x0 <= 650, `expected x0 in [600,650], got ${expanded.box.x0}`);
   assert.ok(expanded.box.x1 >= 900 && expanded.box.x1 <= 938, `expected x1 in [900,938], got ${expanded.box.x1}`);
 
-  // Open/borderless white background touching image edge: flood-fill aborts, edge snap picks up 3px clipped stroke.
+  // Open/borderless white background touching image edge: flood-fill aborts, edge snap picks up connected clipped stroke.
   const open = makeCanvas(100, 100, [255, 255, 255, 255]);
-  open.fill(40, 30, 44, 50, [0, 0, 0, 255]); // clipped ink just right of x=40
+  open.fill(38, 34, 44, 46, [0, 0, 0, 255]); // clipped ink crossing x1=40 inside the middle 70% span
   const origBox = {x0: 200, y0: 280, x1: 400, y1: 520};
   const [snapped] = refineBoxes(open, [{
     original: 'はーい', korean: '네~', kind: 'dialogue',
@@ -1738,5 +1738,82 @@ test('fitCover wraps long unspaced scream inside tight vertical bubble and allow
   });
   assert.equal(shout.f, 42);
   assert.equal(shout.fallback, false);
+  f.close();
+});
+
+test('refineBoxes prevents corner-seed leaks, neighbor overlaps, and curved oval border walks', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(core.join('\n'), ctx);
+  const {refineBoxes} = ctx.LakomicsTranslationCore.image;
+
+  // 1. White bg outside an oval-like bubble whose corners of orig fall in the outside pale margin.
+  // Core 60% sits inside the enclosed bubble, so BFS stays inside and never leaks across the corners.
+  const oval = makeCanvas(160, 120, [250, 250, 250, 255]);
+  oval.fill(40, 20, 100, 90, [0, 0, 0, 255]);
+  oval.fill(42, 22, 98, 88, [242, 254, 255, 255]);
+  oval.fill(52, 34, 62, 74, [10, 10, 10, 255]);
+  // Model box touches outside corners (x=36..104, y=16..94) around the dark bubble outline.
+  const [ovalOut] = refineBoxes(oval, [{
+    original: 'テスト', korean: '테스트', kind: 'dialogue',
+    paper: '#f2feff', paperFlat: true,
+    box: {x0: Math.round(36 / 160 * 1000), y0: Math.round(16 / 120 * 1000), x1: Math.round(104 / 160 * 1000), y1: Math.round(94 / 120 * 1000)},
+  }]);
+  // Must NOT leak or expand into the outside white background (stays within the input box bounds).
+  const ovalIn = {x0: Math.round(36 / 160 * 1000), y0: Math.round(16 / 120 * 1000), x1: Math.round(104 / 160 * 1000), y1: Math.round(94 / 120 * 1000)};
+  assert.ok(ovalOut.box.x0 >= ovalIn.x0 && ovalOut.box.x1 <= ovalIn.x1, `expected no horizontal leak outside ${ovalIn.x0}..${ovalIn.x1}, got ${ovalOut.box.x0}..${ovalOut.box.x1}`);
+  assert.ok(ovalOut.box.y0 >= ovalIn.y0 && ovalOut.box.y1 <= ovalIn.y1, `expected no vertical leak outside ${ovalIn.y0}..${ovalIn.y1}, got ${ovalOut.box.y0}..${ovalOut.box.y1}`);
+
+  // 2. Pass B does not walk outward along border ink sitting only at the top/bottom corners (outside inner 70%).
+  const corner = makeCanvas(100, 100, [255, 255, 255, 255]);
+  corner.fill(40, 28, 44, 31, [0, 0, 0, 255]); // corner-only curve ink near top edge
+  corner.fill(40, 49, 44, 52, [0, 0, 0, 255]); // corner-only curve ink near bottom edge
+  const cornerBox = {x0: 200, y0: 280, x1: 400, y1: 520};
+  const [cornerOut] = refineBoxes(corner, [{
+    original: 'あ', korean: '아', kind: 'dialogue',
+    paper: '#ffffff', paperFlat: true, box: cornerBox,
+  }]);
+  assert.deepEqual(plain(cornerOut.box), cornerBox);
+
+  // 3. Pass A/B will not expand a box so that it creates a new overlap with a neighboring bubble box.
+  const pair = makeCanvas(160, 120, [30, 30, 30, 255]);
+  pair.fill(18, 18, 102, 102, [0, 0, 0, 255]);
+  pair.fill(20, 20, 100, 100, [255, 255, 255, 255]);
+  pair.fill(30, 32, 38, 86, [10, 10, 10, 255]); // left ink
+  pair.fill(78, 32, 86, 86, [10, 10, 10, 255]); // right ink inside neighbor box
+  const leftBox = {x0: Math.round(24 / 160 * 1000), y0: Math.round(24 / 120 * 1000), x1: Math.round(44 / 160 * 1000), y1: Math.round(92 / 120 * 1000)};
+  const rightBox = {x0: Math.round(70 / 160 * 1000), y0: Math.round(24 / 120 * 1000), x1: Math.round(94 / 160 * 1000), y1: Math.round(92 / 120 * 1000)};
+  const [leftOut] = refineBoxes(pair, [
+    {original: '左の台詞', korean: '왼쪽 대사', kind: 'dialogue', paper: '#ffffff', paperFlat: true, box: leftBox},
+    {original: '右の台詞', korean: '오른쪽 대사', kind: 'dialogue', paper: '#ffffff', paperFlat: true, box: rightBox},
+  ]);
+  assert.ok(leftOut.box.x1 <= rightBox.x0 + 5, `left box must not overlap neighbor: ${leftOut.box.x1} vs ${rightBox.x0}`);
+});
+
+test('fitNote shrinks absurdly oversized fallback cards and fitCover ignores zero-gap touching bubbles', () => {
+  const f = page(), {fitNote, fitCover} = f.w.LakomicsContextImage;
+  const W = 800, H = 1000;
+  // Huge empty box (~24% of image) for short text: fitNote should compact it.
+  const huge = fitNote({
+    box: {x: 150, y: 400, w: 400, h: 480}, W, H, chars: 9,
+    measure: textMeasure(['빛나', '보이는', '법이라구']),
+  });
+  assert.ok(huge.w < 400, `oversized card width should shrink, got ${huge.w}`);
+  assert.ok(huge.h < 480, `oversized card height should shrink, got ${huge.h}`);
+
+  // Normal small box (< 8% of image) stays untouched.
+  const normal = fitNote({
+    box: {x: 100, y: 100, w: 120, h: 120}, W, H, chars: 9,
+    measure: textMeasure(['빛나', '보이는', '법이라구']),
+  });
+  assert.equal(normal.w, 126);
+  assert.equal(normal.h, 126);
+
+  // Zero-gap touching neighbor (obstacle starts right at box.x + box.w) must NOT block fitCover.
+  const touching = fitCover({
+    box: {x: 100, y: 100, w: 100, h: 100}, W: 400, H: 400, chars: 4,
+    obstacles: [{x: 200, y: 100, w: 100, h: 100}],
+    measure: size => ({overflow: 0, height: size * 1.22}),
+  });
+  assert.equal(touching.fallback, false);
   f.close();
 });

@@ -203,12 +203,19 @@
           y1: Math.min(height, Math.ceil(line.box.y1 / 1000 * height)),
         };
       });
-      const PAPER_DIST = 54, INK_DIST = 90;
-      const padWinX = Math.max(8, Math.round(width * 0.28));
-      const padWinY = Math.max(8, Math.round(height * 0.28));
-      const maxPaper = width * height * 0.30;
-      const maxNudgeX = Math.max(4, Math.round(width * 0.05));
-      const maxNudgeY = Math.max(4, Math.round(height * 0.05));
+      const PAPER_DIST = 26, INK_DIST = 90;
+      const maxNudgeX = Math.max(4, Math.round(width * 0.03));
+      const maxNudgeY = Math.max(4, Math.round(height * 0.03));
+      const boxOverlapArea = (a, b) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) *
+        Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+      const createsNewOverlap = (cand, selfIndex, selfOrig) => {
+        for (let j = 0; j < pxBoxes.length; j += 1) {
+          if (j === selfIndex) continue;
+          const b = pxBoxes[j];
+          if (b && boxOverlapArea(cand, b) > boxOverlapArea(selfOrig, b) + 4) return true;
+        }
+        return false;
+      };
       const inBarrier = (x, y, selfIndex, selfOrig) => {
         if (x >= selfOrig.x0 && x < selfOrig.x1 && y >= selfOrig.y0 && y < selfOrig.y1) return false;
         for (let j = 0; j < pxBoxes.length; j += 1) {
@@ -224,9 +231,14 @@
         if (line.kind === "sfx" || line.paperFlat !== true) continue;
         const base = parseHexRgb(line.paper);
         const distAt = (x, y) => rgbDist(blendRgb(data, (y * width + x) * 4), base);
+        const origW = orig.x1 - orig.x0, origH = orig.y1 - orig.y0, origArea = origW * origH;
+        const tallStrip = origH > origW * 1.8;
+        const padWinX = Math.max(8, Math.round(tallStrip ? Math.min(width * 0.28, origW * 3.2) : Math.min(width * 0.14, origW * 0.8)));
+        const padWinY = Math.max(8, Math.round(Math.min(height * 0.12, origH * 0.5)));
+        const maxPaper = Math.min(width * height * 0.25, origArea * (tallStrip ? 5.0 : 2.8));
         let cur = { ...orig }, enclosed = false;
 
-        // Pass A: enclosed speech-bubble flood-fill.
+        // Pass A: enclosed speech-bubble flood-fill seeded from the inner 60% core.
         const wx0 = Math.max(0, orig.x0 - padWinX), wx1 = Math.min(width, orig.x1 + padWinX);
         const wy0 = Math.max(0, orig.y0 - padWinY), wy1 = Math.min(height, orig.y1 + padWinY);
         const ww = wx1 - wx0, wh = wy1 - wy0;
@@ -237,8 +249,11 @@
         const colMin = new Int32Array(ww).fill(height);
         const colMax = new Int32Array(ww).fill(-1);
         let paperCount = 0, leaked = false;
-        for (let y = orig.y0; y < orig.y1; y += 1) {
-          for (let x = orig.x0; x < orig.x1; x += 1) {
+        const insX = Math.floor(origW * 0.2), insY = Math.floor(origH * 0.2);
+        const sx0 = orig.x0 + insX, sx1 = Math.max(sx0 + 1, orig.x1 - insX);
+        const sy0 = orig.y0 + insY, sy1 = Math.max(sy0 + 1, orig.y1 - insY);
+        for (let y = sy0; y < sy1; y += 1) {
+          for (let x = sx0; x < sx1; x += 1) {
             const idx = (y - wy0) * ww + (x - wx0);
             if (visited[idx]) continue;
             if (distAt(x, y) <= PAPER_DIST) {
@@ -300,52 +315,70 @@
               }
             }
           }
-          if (inkCount >= 4) {
-            for (let y = orig.y0; y < orig.y1; y += 1) {
-              for (let x = orig.x0; x < orig.x1; x += 1) {
-                if (distAt(x, y) >= INK_DIST) {
-                  if (x < iMinX) iMinX = x;
-                  if (x > iMaxX) iMaxX = x;
-                  if (y < iMinY) iMinY = y;
-                  if (y > iMaxY) iMaxY = y;
-                }
-              }
-            }
-            const nx0 = Math.max(pMinX, iMinX - 2);
-            const ny0 = Math.max(pMinY, iMinY - 2);
-            const nx1 = Math.min(pMaxX + 1, iMaxX + 3);
-            const ny1 = Math.min(pMaxY + 1, iMaxY + 3);
-            const ovW = Math.max(0, Math.min(nx1, orig.x1) - Math.max(nx0, orig.x0));
-            const ovH = Math.max(0, Math.min(ny1, orig.y1) - Math.max(ny0, orig.y0));
-            const tolX = Math.round(width * 0.08), tolY = Math.round(height * 0.08);
-            if (ovW > 0 && ovH > 0 && nx1 > nx0 && ny1 > ny0 &&
-              nx0 <= orig.x0 + tolX && nx1 >= orig.x1 - tolX &&
-              ny0 <= orig.y0 + tolY && ny1 >= orig.y1 - tolY) {
-              cur = { x0: nx0, y0: ny0, x1: nx1, y1: ny1 };
+          const pArea = (pMaxX - pMinX + 1) * (pMaxY - pMinY + 1);
+          const compact = pArea > 0 && (paperCount + inkCount) / pArea >= 0.55;
+          if (compact && inkCount >= 4) {
+            const cand = {
+              x0: Math.max(pMinX, iMinX - 2),
+              y0: Math.max(pMinY, iMinY - 2),
+              x1: Math.min(pMaxX + 1, iMaxX + 3),
+              y1: Math.min(pMaxY + 1, iMaxY + 3),
+            };
+            const cw = cand.x1 - cand.x0, ch = cand.y1 - cand.y0;
+            const maxW = tallStrip ? Math.min(width * 0.40, origW * 3.5) : origW * 1.5;
+            const maxH = origH * 1.45;
+            const maxArea = origArea * (tallStrip ? 3.5 : 1.8);
+            const tolX = Math.round(width * 0.10), tolY = Math.round(height * 0.10);
+            if (boxOverlapArea(cand, orig) > 0 && cw > 0 && ch > 0 &&
+              cw <= maxW && ch <= maxH && cw * ch <= maxArea &&
+              cand.x0 <= orig.x0 + tolX && cand.x1 >= orig.x1 - tolX &&
+              cand.y0 <= orig.y0 + tolY && cand.y1 >= orig.y1 - tolY &&
+              !createsNewOverlap(cand, i, orig)) {
+              cur = cand;
               enclosed = true;
             }
           }
         }
 
-        // Pass B: edge ink-bleed snap for clipped characters on open/unrefined boxes.
+        // Pass B: connected edge ink-bleed snap on the inner 70% span.
         if (!enclosed) {
-          const colHasInk = (x, y0, y1) => {
+          const colBleeds = (outX, inX, y0, y1) => {
             const span = y1 - y0;
             if (span <= 0) return false;
-            let ink = 0;
-            for (let y = y0; y < y1; y += 1) {
-              if (!inBarrier(x, y, i, orig) && distAt(x, y) >= INK_DIST) ink += 1;
+            const m = Math.floor(span * 0.15), a = y0 + m, b = Math.max(a + 1, y1 - m);
+            let ink = 0, connected = false;
+            for (let y = a; y < b; y += 1) {
+              if (inBarrier(outX, y, i, orig)) continue;
+              if (distAt(outX, y) >= INK_DIST) {
+                ink += 1;
+                if (!connected) {
+                  for (let dy = -1; dy <= 1; dy += 1) {
+                    const yy = y + dy;
+                    if (yy >= y0 && yy < y1 && distAt(inX, yy) >= INK_DIST) { connected = true; break; }
+                  }
+                }
+              }
             }
-            return ink > 0 && !(span >= 16 && ink / span >= 0.85);
+            return connected && !(b - a >= 16 && ink / (b - a) >= 0.85);
           };
-          const rowHasInk = (y, x0, x1) => {
+          const rowBleeds = (outY, inY, x0, x1) => {
             const span = x1 - x0;
             if (span <= 0) return false;
-            let ink = 0;
-            for (let x = x0; x < x1; x += 1) {
-              if (!inBarrier(x, y, i, orig) && distAt(x, y) >= INK_DIST) ink += 1;
+            const m = Math.floor(span * 0.15), a = x0 + m, b = Math.max(a + 1, x1 - m);
+            let ink = 0, connected = false;
+            for (let x = a; x < b; x += 1) {
+              if (inBarrier(x, outY, i, orig)) continue;
+              if (distAt(x, outY) >= INK_DIST) {
+                ink += 1;
+                if (!connected) {
+                  for (let dx = -1; dx <= 1; dx += 1) {
+                    const xx = x + dx;
+                    if (xx >= x0 && xx < x1 && distAt(xx, inY) >= INK_DIST) { connected = true; break; }
+                  }
+                }
+              }
             }
-            return ink > 0 && !(span >= 16 && ink / span >= 0.85);
+            return connected && !(b - a >= 16 && ink / (b - a) >= 0.85);
           };
           const colIsPaper = (x, y0, y1) => {
             for (let y = y0; y < y1; y += 1) {
@@ -359,23 +392,25 @@
             }
             return true;
           };
+          const cand = { ...cur };
           let nudgedL = false, nudgedR = false, nudgedT = false, nudgedB = false;
-          while (cur.x0 > 0 && orig.x0 - cur.x0 < maxNudgeX && colHasInk(cur.x0 - 1, cur.y0, cur.y1)) {
-            cur.x0 -= 1; nudgedL = true;
+          while (cand.x0 > 0 && orig.x0 - cand.x0 < maxNudgeX && colBleeds(cand.x0 - 1, cand.x0, cand.y0, cand.y1)) {
+            cand.x0 -= 1; nudgedL = true;
           }
-          while (cur.x1 < width && cur.x1 - orig.x1 < maxNudgeX && colHasInk(cur.x1, cur.y0, cur.y1)) {
-            cur.x1 += 1; nudgedR = true;
+          while (cand.x1 < width && cand.x1 - orig.x1 < maxNudgeX && colBleeds(cand.x1, cand.x1 - 1, cand.y0, cand.y1)) {
+            cand.x1 += 1; nudgedR = true;
           }
-          while (cur.y0 > 0 && orig.y0 - cur.y0 < maxNudgeY && rowHasInk(cur.y0 - 1, cur.x0, cur.x1)) {
-            cur.y0 -= 1; nudgedT = true;
+          while (cand.y0 > 0 && orig.y0 - cand.y0 < maxNudgeY && rowBleeds(cand.y0 - 1, cand.y0, cand.x0, cand.x1)) {
+            cand.y0 -= 1; nudgedT = true;
           }
-          while (cur.y1 < height && cur.y1 - orig.y1 < maxNudgeY && rowHasInk(cur.y1, cur.x0, cur.x1)) {
-            cur.y1 += 1; nudgedB = true;
+          while (cand.y1 < height && cand.y1 - orig.y1 < maxNudgeY && rowBleeds(cand.y1, cand.y1 - 1, cand.x0, cand.x1)) {
+            cand.y1 += 1; nudgedB = true;
           }
-          if (nudgedL && cur.x0 > 0 && colIsPaper(cur.x0 - 1, cur.y0, cur.y1)) cur.x0 -= 1;
-          if (nudgedR && cur.x1 < width && colIsPaper(cur.x1, cur.y0, cur.y1)) cur.x1 += 1;
-          if (nudgedT && cur.y0 > 0 && rowIsPaper(cur.y0 - 1, cur.x0, cur.x1)) cur.y0 -= 1;
-          if (nudgedB && cur.y1 < height && rowIsPaper(cur.y1, cur.x0, cur.x1)) cur.y1 += 1;
+          if (nudgedL && cand.x0 > 0 && colIsPaper(cand.x0 - 1, cand.y0, cand.y1)) cand.x0 -= 1;
+          if (nudgedR && cand.x1 < width && colIsPaper(cand.x1, cand.y0, cand.y1)) cand.x1 += 1;
+          if (nudgedT && cand.y0 > 0 && rowIsPaper(cand.y0 - 1, cand.x0, cand.x1)) cand.y0 -= 1;
+          if (nudgedB && cand.y1 < height && rowIsPaper(cand.y1, cand.x0, cand.x1)) cand.y1 += 1;
+          if (!createsNewOverlap(cand, i, orig)) cur = cand;
         }
 
         if (cur.x0 !== orig.x0 || cur.y0 !== orig.y0 || cur.x1 !== orig.x1 || cur.y1 !== orig.y1) {
