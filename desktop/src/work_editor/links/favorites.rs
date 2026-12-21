@@ -253,7 +253,7 @@ pub(crate) async fn check_favorites(app: &Trial, folder: &std::path::Path) {
     let ui = app.global::<WorkEdit>();
     let mut state = State::default();
     let (op, _) = state.action(app, "favorite-index", "").unwrap().unwrap();
-    state.result(&ui, op, data).unwrap();
+    state.result(app, &ui, op, data).unwrap();
     assert_eq!(ui.get_items().row_count(), 4);
     let preview = media::Preview::default();
     preview.thumbs(app, Some(root.clone()));
@@ -307,7 +307,7 @@ pub(crate) async fn check_favorites(app: &Trial, folder: &std::path::Path) {
     );
     let mut updated = doc;
     updated["entries"].as_array_mut().unwrap().swap(0, 3);
-    state.result(&ui, op, updated).unwrap();
+    state.result(app, &ui, op, updated).unwrap();
     assert_eq!(ui.get_items().row_data(0).unwrap().label, "다온");
     state.action(app, "pick", "choose").unwrap();
     state.action(app, "pick", "target:d").unwrap();
@@ -335,6 +335,7 @@ pub(crate) fn check_favorite_folder(app: &Trial, series: &str, id: &str) {
     let (op, _) = state.action(app, "favorite-index", "").unwrap().unwrap();
     state
         .result(
+            app,
             &ui,
             op,
             json!({"doc":{"entries":[{"characterId":id}]},

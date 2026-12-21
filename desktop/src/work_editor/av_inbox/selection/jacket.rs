@@ -7,7 +7,7 @@ use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 const FACES: [(&str, &str); 3] = [("front", "앞표지"), ("spine", "책등"), ("back", "뒤표지")];
 
-pub(super) struct Draft {
+pub(in crate::work_editor::av_inbox) struct Draft {
     index: usize,
     key: Value,
     split: [i32; 2],
@@ -50,7 +50,7 @@ fn number(v: &Value) -> i32 {
 }
 
 impl Inbox {
-    pub(super) fn load_choice(&self, other: Option<usize>) -> Next {
+    pub(in crate::work_editor::av_inbox) fn load_choice(&self, other: Option<usize>) -> Next {
         let c = &self.candidate;
         let choices = list(&c["jackets"]);
         let index = other
@@ -269,7 +269,15 @@ impl Session {
                         j.set_spine(i32::from(!j.get_has_spine() && split["useSpine"] == true));
                     }
                 }
-                show(&ui, "av-jacket", "재킷 분할", "", vec![]);
+                let modal = app.global::<crate::AvInbox>();
+                if !modal.get_selected_id().is_empty()
+                    && modal.get_selected_id() == params["id"].as_str().unwrap_or_default()
+                {
+                    modal.set_jacket_ready(true);
+                    ui.set_page("av-inbox".into());
+                } else {
+                    show(&ui, "av-jacket", "재킷 분할", "", vec![]);
+                }
                 if j.get_joined() && j.get_borrowed().size().width == 0 {
                     ui.set_notice("별도 책등 미리보기 없음".into());
                 }

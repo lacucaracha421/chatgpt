@@ -5,8 +5,6 @@ mod manga;
 mod tools;
 #[cfg(feature = "home-account")]
 mod work_editor;
-#[cfg(feature = "home-account")]
-use work_editor::work_editor_check;
 use super::{
     bench::delay,
     scenario::{capture, press},
@@ -21,6 +19,8 @@ use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
+#[cfg(feature = "home-account")]
+use work_editor::work_editor_check;
 
 async fn wait_for(app: &Trial, name: &str, ready: impl Fn() -> bool) {
     let start = Instant::now();
@@ -177,17 +177,19 @@ pub fn run(app: &Trial, folder: PathBuf) {
         // activation here so the normal focus-loss pause doesn't stall the clip.
         app.window()
             .dispatch_event(WindowEvent::WindowActiveChanged(true));
+        wait_for(app, "asset grid layout", || app.get_grid_settled()).await;
         let sample_has_audio = app.get_has_sound();
         let point = |x, y| {
             app.window().dispatch_event(WindowEvent::PointerMoved {
                 position: slint::LogicalPosition::new(x, y),
             })
         };
-        point(984., 144.);
+        let (x, y, w, h) = super::desktop_check::first_day_tile(app, 4);
+        point(x + w / 2., y + h / 2.);
         wait_for(app, "muted hover preview", || app.get_frame_number() > 1).await;
         assert!(app.get_hover_video() == 4 && !app.get_sound_on() && app.get_current() == -1);
         capture(app, &folder.join("video-hover.jpg"));
-        point(640., 144.);
+        point(app.get_sidebar_width() + 40., 144.);
         wait_for(app, "release hover", || app.get_frame_number() == 0).await;
         app.invoke_open_at(4);
         wait_for(app, "video", || app.get_frame_number() >= 4).await;
@@ -810,13 +812,14 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     app.invoke_close_viewer();
     println!("Cached translation, refresh, dwell and late adjacent response passed");
 
-    app.set_info_open(true);
+    app.set_assets_sidebar_open(true);
+    app.set_assets_sidebar_tab(1);
     app.invoke_choose(0, false, false);
     wait_for(app, "creator", || app.get_facts_owner() == 0).await;
     delay(270).await;
     let editor = app.global::<super::Metadata>();
     capture(app, &folder.join("creator-panel.jpg"));
-    super::desktop_check::click(app, 1250., 174., slint::platform::PointerEventButton::Left);
+    super::desktop_check::click(app, 1250., 218., slint::platform::PointerEventButton::Left);
     delay(90).await;
     assert!(editor.get_editing());
     commit(app, "새 작가");
@@ -953,7 +956,7 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         !app.get_loading() && app.get_total() == 2
     })
     .await;
-    app.set_info_open(true);
+    app.set_assets_sidebar_tab(1);
     app.invoke_choose(1, false, false);
     wait_for(app, "similar artist", || {
         app.get_facts_owner() == 1 && app.get_facts().references.row_count() == 1
@@ -977,6 +980,7 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     })
     .await;
     assert!(app.get_facts().candidate_id.is_empty());
+    app.set_assets_sidebar_tab(0);
     app.set_info_open(false);
     delay(230).await;
     app.invoke_select_page();
@@ -1441,11 +1445,14 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
             .position(|v| v == 3)
             .expect("failed poster is visible");
         capture(app, &folder.join("poster-failed.jpg"));
-        app.set_info_open(true);
+        app.set_assets_sidebar_tab(1);
         app.invoke_choose(failed as i32, false, false);
-        wait_for(app, "failed video details", || app.get_facts_owner() == failed as i32).await;
+        wait_for(app, "failed video details", || {
+            app.get_facts_owner() == failed as i32
+        })
+        .await;
         assert!(!app.get_facts_failed() && !app.get_related_failed());
-        app.set_info_open(false);
+        app.set_assets_sidebar_tab(0);
         let transfer = app.global::<super::Transfer>();
         transfer.invoke_prepare_video(failed as i32);
         let started = Instant::now();
@@ -1734,11 +1741,14 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         // a scheduled task or changing the user's machine configuration.
         wait_for(app, "assets after final judgment", || {
             !app.get_loading() && !app.get_home_loading() && !app.get_catalog_error()
-        }).await;
+        })
+        .await;
         app.set_auto_assets(true);
         app.invoke_visit(5, "settings".into(), Default::default());
         assert!(app.get_settings_open());
-        let click = |x, y| super::desktop_check::click(app, x, y, slint::platform::PointerEventButton::Left);
+        let click = |x, y| {
+            super::desktop_check::click(app, x, y, slint::platform::PointerEventButton::Left)
+        };
         delay(80).await;
         click(92., 110.);
         let a = app.global::<super::Automation>();
@@ -1746,10 +1756,14 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         wait_for(app, "automatic settings", || !a.get_busy()).await;
         capture(app, &folder.join("automation-overview.jpg"));
         assert!(a.get_available(), "{} {}", a.get_status(), a.get_note());
-        let rail = app.get_sidebar_width().clamp(188.,256.);
-        let width = app.window().size().to_logical(app.window().scale_factor()).width;
+        let rail = app.get_sidebar_width().clamp(188., 256.);
+        let width = app
+            .window()
+            .size()
+            .to_logical(app.window().scale_factor())
+            .width;
         let x = rail + ((width - rail - 800.) / 2.).max(28.);
-        click(x + 150.,86.);
+        click(x + 150., 86.);
         delay(80).await;
         wait_for(app, "recognition settings", || !a.get_busy()).await;
         capture(app, &folder.join("automation.jpg"));
@@ -1761,13 +1775,21 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         delay(80).await;
         wait_for(app, "recognition series", || !a.get_busy()).await;
         capture(app, &folder.join("recognition-series.jpg"));
-        let index = a.get_rows().iter().position(|r| r.id == id).expect("registered series");
+        let index = a
+            .get_rows()
+            .iter()
+            .position(|r| r.id == id)
+            .expect("registered series");
         click(x + 64., 182. + index as f32 * 38.);
         delay(80).await;
         wait_for(app, "recognition counts", || !a.get_busy()).await;
         capture(app, &folder.join("readiness.jpg"));
-        assert!(a.get_rows().iter().any(|r| r.name == "하늘"), "{}", a.get_note());
-        click(x + 260.,86.);
+        assert!(
+            a.get_rows().iter().any(|r| r.name == "하늘"),
+            "{}",
+            a.get_note()
+        );
+        click(x + 260., 86.);
         delay(80).await;
         wait_for(app, "tag settings", || !a.get_busy()).await;
         capture(app, &folder.join("inbox.jpg"));
@@ -1855,6 +1877,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         "하늘의 첫 모습"
     );
     assert_eq!(hub.get_members().row_data(0).unwrap().name, "푸른 하늘");
+    capture(app, &folder.join("series-sidebar.jpg"));
     let click =
         |x, y| super::desktop_check::click(app, x, y, slint::platform::PointerEventButton::Left);
     // Series actions sit immediately before the fixed media switch.
@@ -1898,9 +1921,11 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     .await;
     capture(app, &folder.join("series-shelf.jpg"));
     let expanded = app.get_grid_height();
+    let scroll = (app.get_total_height() - app.get_unobscured_height()).clamp(0., 300.);
     app.invoke_scroll_to(300.);
     delay(160).await;
-    assert!(app.get_grid_height() > expanded);
+    assert_eq!(app.get_grid_height(), expanded);
+    assert_eq!(app.get_offset(), scroll);
     capture(app, &folder.join("series-scrolled.jpg"));
     app.invoke_scroll_to(0.);
     assert_eq!(app.get_grid_height(), expanded);
@@ -1922,7 +1947,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     assert_eq!(app.get_total(), hub.get_unclassified());
     assert!(group_ready(), "unclassified view lost unchanged group art");
     capture(app, &folder.join("series-unclassified.jpg"));
-    click(269., 263.);
+    click(236., 70.);
     wait_for(app, "series scope reset", || {
         !app.get_loading() && hub.get_filter() == "all"
     })
@@ -2127,25 +2152,36 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         "Group creation, member editing, Extras retention and exclusion of other groups passed"
     );
     hub.invoke_select("group".into(), group.id.clone());
-    wait_for(app, "open shelf before dragging", || {
-        group_ready_after_save() && hub.get_current().id == group.id
+    wait_for(app, "open group before dragging", || {
+        group_ready_after_save() && hub.get_current().id == group.id && app.get_grid_settled()
     })
     .await;
-    let card_x =
-        |id: &str| 224. + 162. * hub.get_cards().iter().position(|r| r.id == id).unwrap() as f32;
-    let x1 = card_x(first.id.as_str());
-    let x2 = card_x(next.id.as_str());
-    // Existing reorder by dropping after the next card still works.
-    super::desktop_check::drag_folder(app, (x1 + 40., 142.), (x2 + 112., 142.), true).await;
+    let card_y = |id: &str| {
+        let cards = hub.get_cards();
+        let row = hub
+            .invoke_sidebar_indices(cards.clone())
+            .iter()
+            .position(|i| cards.row_data(i as usize).unwrap().id == id)
+            .unwrap();
+        let filters =
+            1 + usize::from(hub.get_unclassified() > 0) + usize::from(hub.get_has_extras());
+        104. + 38. * (filters + row) as f32 + 8. + 18.
+    };
+    let x = app.get_sidebar_width() + app.get_grid_width() + 80.;
+    let y1 = card_y(first.id.as_str());
+    let y2 = card_y(next.id.as_str());
+    super::desktop_check::drag_folder(app, (x, y1), (x, y2 + 10.), false).await;
     wait_for(app, "reorder within group", group_ready_after_save).await;
     assert_eq!(grouped(), [next.id.clone(), first.id.clone()]);
     async fn carry(app: &Trial, start: f32, x: f32, y: f32, path: &std::path::Path) {
         let button = slint::platform::PointerEventButton::Left;
         let window = app.window();
-        let position = slint::LogicalPosition::new(start, 142.);
+        let position = slint::LogicalPosition::new(x, start);
         window.dispatch_event(WindowEvent::PointerMoved { position });
         window.dispatch_event(WindowEvent::PointerPressed { position, button });
-        delay(310).await;
+        window.dispatch_event(WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(x + 9., start),
+        });
         let position = slint::LogicalPosition::new(x, y);
         window.dispatch_event(WindowEvent::PointerMoved { position });
         delay(60).await;
@@ -2155,9 +2191,9 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     }
     carry(
         app,
-        card_x(next.id.as_str()) + 40.,
-        320.,
-        74.,
+        card_y(next.id.as_str()),
+        x,
+        122.,
         &folder.join("group-lift-out.jpg"),
     )
     .await;
@@ -2167,16 +2203,16 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     assert!(actions.get_can_undo());
     carry(
         app,
-        card_x(next.id.as_str()) + 40.,
-        card_x(group.id.as_str()) + 90.,
-        142.,
+        card_y(next.id.as_str()),
+        x,
+        card_y(group.id.as_str()),
         &folder.join("group-drop-in.jpg"),
     )
     .await;
     wait_for(app, "drop on group", group_ready_after_save).await;
     assert_eq!(grouped(), order);
     assert!(actions.get_can_undo());
-    println!("Shelf card reordering, group exit and group entry with a pointer passed");
+    println!("Sidebar reordering, group exit and group entry with a pointer passed");
     // One new photo, two possible identities. Switching the selected person
     // and holding the whole photo must leave both decisions pending.
     let photo: String = review_db
@@ -2185,18 +2221,32 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
          AND a.import_source IS NOT 'favorite_cover'
          AND NOT EXISTS(SELECT 1 FROM asset_classifications c WHERE c.asset_id=a.id)
          AND NOT EXISTS(SELECT 1 FROM character_decisions d WHERE d.source_asset_id=a.id)
-         ORDER BY id LIMIT 1", [], |r| r.get(0)).unwrap();
+         ORDER BY id LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
     for target in [&first.id, &next.id] {
-        review_db.execute("INSERT INTO character_tagger_candidates
+        review_db
+            .execute(
+                "INSERT INTO character_tagger_candidates
             SELECT ?1,id,content_hash,'recommendation',0.94,0.2,'now' FROM assets WHERE id=?2",
-            [target.as_str(), &photo]).unwrap();
+                [target.as_str(), &photo],
+            )
+            .unwrap();
     }
     o.invoke_open("confirm".into(), id.clone());
-    wait_for(app, "grouped review", || !o.get_busy() && o.get_people().row_count() == 2).await;
+    wait_for(app, "grouped review", || {
+        !o.get_busy() && o.get_people().row_count() == 2
+    })
+    .await;
     assert_eq!(o.get_count(), 1);
     let original = o.get_target();
     o.invoke_run("person".into(), 1);
-    wait_for(app, "change review candidate", || !o.get_busy() && o.get_target() != original).await;
+    wait_for(app, "change review candidate", || {
+        !o.get_busy() && o.get_target() != original
+    })
+    .await;
     assert!(o.get_moves_series() && o.get_main().size().width > 0);
     capture(app, &folder.join("photo-review.jpg"));
     // Hold the response in the fixture so the warning can be inspected
@@ -2214,11 +2264,22 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     delay(250).await;
     capture(app, &folder.join("review-ready.jpg"));
     press(app, Key::DownArrow);
-    wait_for(app, "hold review photo", || !o.get_busy() && o.get_count() == 0).await;
+    wait_for(app, "hold review photo", || {
+        !o.get_busy() && o.get_count() == 0
+    })
+    .await;
     assert_eq!(o.get_held(), 1);
     assert_eq!(o.get_history_count(), 0);
     o.invoke_dismiss();
-    assert_eq!(review_db.execute("DELETE FROM character_tagger_candidates WHERE asset_id=?1", [&photo]).unwrap(), 2);
+    assert_eq!(
+        review_db
+            .execute(
+                "DELETE FROM character_tagger_candidates WHERE asset_id=?1",
+                [&photo]
+            )
+            .unwrap(),
+        2
+    );
     // A named candidate on an already assigned image belongs in the deferred list.
     review_db
         .execute_batch(
@@ -2316,7 +2377,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     })
     .await;
     assert_eq!(app.get_total(), 1);
-    app.set_info_open(true);
+    app.set_assets_sidebar_tab(1);
     app.invoke_choose(0, false, false);
     wait_for(app, "character actions", || app.get_facts_owner() == 0).await;
     assert!(app
@@ -2334,7 +2395,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     })
     .await;
     assert!(actions.get_op().is_empty(), "{}", actions.get_problem());
-    app.set_info_open(false);
+    app.set_assets_sidebar_tab(0);
     assert_eq!(hub.get_extras(), 1);
     hub.invoke_select("extras".into(), "".into());
     wait_for(app, "extras bucket", || {
@@ -2527,11 +2588,11 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     assert_eq!(hub.get_current().id, first.id);
     assert!(app.get_total() > 0 && app.get_total() == hub.get_current().count);
     capture(app, &folder.join("find-character-gallery.jpg"));
-    if app.get_info_open() {
-        app.invoke_navigate_back();
-        assert!(!app.get_info_open());
-        assert_eq!(hub.get_current().id, first.id);
-    }
+    assert!(app.get_assets_sidebar_open());
+    app.set_assets_sidebar_tab(1);
+    app.invoke_navigate_back();
+    assert_eq!(app.get_assets_sidebar_tab(), 0);
+    assert_eq!(hub.get_current().id, first.id);
     app.invoke_navigate_back();
     wait_for(app, "parent group after search", arrived).await;
     assert_eq!(hub.get_current().id, group.id);

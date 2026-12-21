@@ -14,7 +14,7 @@ pub(super) struct Portrait {
 
 #[cfg(windows)]
 pub(in crate::work_editor) fn clipboard_png() -> Result<Vec<u8>, &'static str> {
-    use clipboard_win::{get_clipboard, formats, register_format};
+    use clipboard_win::{formats, get_clipboard, register_format};
     if let Some(png) = register_format("PNG") {
         if let Ok(bytes) = get_clipboard::<Vec<u8>, _>(formats::RawData(png.get())) {
             if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -205,7 +205,7 @@ pub(super) async fn check_portraits(
     assert!(crate::library::favorite_images(&root, &[text(&pasted)])
         .unwrap()
         .contains_key(text(&pasted)));
-    state.result(&ui, op, id.clone()).unwrap();
+    state.result(app, &ui, op, id.clone()).unwrap();
     let preview = media::Preview::default();
     for manual in [true, false] {
         if !manual {
@@ -214,7 +214,7 @@ pub(super) async fn check_portraits(
             assert_eq!(query, "favorite-files");
             assert_eq!(data["target"], "c");
             state
-                .result(&ui, query, json!({"images":[cover],"next":null}))
+                .result(app, &ui, query, json!({"images":[cover],"next":null}))
                 .unwrap();
             state
                 .action(app, "pick", &format!("image:{cover}"))

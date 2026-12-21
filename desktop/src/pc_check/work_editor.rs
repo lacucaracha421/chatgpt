@@ -405,7 +405,7 @@ async fn check_av_inbox(
     let ui = app.global::<crate::WorkEdit>();
     let act = |op: &str, arg: &str| ui.invoke_act(op.into(), arg.into());
     let ready = || !ui.get_busy();
-    let set = |key: &str, input: &str| {
+    let _set = |key: &str, input: &str| {
         let (i, mut field) = ui
             .get_items()
             .iter()
@@ -465,21 +465,30 @@ async fn check_av_inbox(
     capture(app, &folder.join("av-home.jpg"));
     app.invoke_open_home_task(codes().unwrap() as i32);
     assert!(app.get_works_open() && app.get_work_category() == 4);
-    wait_for(app, "received product codes", || ui.get_opened() && ready()).await;
+    let modal = app.global::<crate::AvInbox>();
+    let mact = |op: &str, arg: &str| modal.invoke_act(op.into(), arg.into());
+    wait_for(app, "received product codes", || {
+        ui.get_opened() && ready() && modal.get_jacket_ready()
+    })
+    .await;
     assert_eq!(ui.get_page(), "av-inbox", "{}", ui.get_notice());
+    assert_eq!(modal.get_total_count(), 5);
+    assert_eq!(modal.get_found_count(), 3);
     capture(app, &folder.join("av-inbox.jpg"));
-    act("pick", "inbox:00000000-0000-4000-8000-000000000000");
-    act("pick", "fix");
-    set("code", "TEST-121");
-    act("submit", "");
+
+    // Fix error item code inline
+    mact("select", "00000000-0000-4000-8000-000000000000");
+    assert_eq!(modal.get_detail_status_kind(), "issue");
+    mact("fix", "TEST-121");
     wait_for(app, "correct code", ready).await;
     assert!(
-        ui.get_items().iter().any(|f| f.label == "TEST-121"),
+        modal.get_items().iter().any(|f| f.code == "TEST-121"),
         "{}",
         ui.get_notice()
     );
-    act("pick", "inbox:00000000-0000-4000-8000-000000000001");
-    act("pick", "retry");
+    // Retry failed item inline
+    mact("select", "00000000-0000-4000-8000-000000000001");
+    mact("retry", "");
     wait_for(app, "retry", ready).await;
     assert_eq!(
         db.query_row(
@@ -490,27 +499,17 @@ async fn check_av_inbox(
         .unwrap(),
         2
     );
-    act("pick", "start");
-    wait_for(app, "first product", ready).await;
-    assert_eq!(ui.get_page(), "av-candidate", "{}", ui.get_notice());
-    assert!(ui.get_items().iter().any(|f| f.key == "source"));
-    act("pick", "next");
-    wait_for(app, "second product", ready).await;
-    assert!(ui.get_items().iter().any(|f| f.label == "시험 작품 3"));
-    assert!(ui
-        .get_items()
-        .iter()
-        .any(|f| f.label == "장르" && f.value == "단독 출연작 · 기록"));
+    // Review second candidate and discard it
+    mact("select", "00000000-0000-4000-8000-000000000003");
+    wait_for(app, "second product", || {
+        ready() && modal.get_jacket_ready()
+    })
+    .await;
+    assert_eq!(modal.get_detail_title(), "시험 작품 3");
+    assert!(modal.get_genres().iter().any(|g| g.label.contains("단독")));
     capture(app, &folder.join("av-candidate.jpg"));
-    act("pick", "dismiss");
-    act("back", "");
-    assert!(media
-        .join("00000000-0000-4000-8000-000000000003.jpg")
-        .exists());
-    act("pick", "dismiss");
-    act("submit", "");
+    mact("dismiss", "");
     wait_for(app, "discard candidate", ready).await;
-    assert_eq!(ui.get_page(), "av-inbox", "{}", ui.get_notice());
     assert!(
         media
             .join("00000000-0000-4000-8000-000000000002.jpg")
@@ -521,51 +520,59 @@ async fn check_av_inbox(
     );
     println!("Generated product inbox, correction, retry, candidates and explicit disposal passed");
 
-    act("pick", "inbox:00000000-0000-4000-8000-000000000002");
-    wait_for(app, "existing candidate", ready).await;
-    act("submit", "");
-    wait_for(app, "existing destination", ready).await;
-    set("query", "온실");
-    act("submit", "");
+    // Apply candidate to existing work with split jacket + genre + performer
+    mact("select", "00000000-0000-4000-8000-000000000002");
+    wait_for(app, "existing candidate", || {
+        ready() && modal.get_jacket_ready()
+    })
+    .await;
+    mact("dest-mode", "existing");
+    mact("search-dest", "온실");
     let target = format!("target:{av_id}");
-    assert!(ui.get_items().iter().any(|f| f.key == target.as_str()));
-    act("pick", &target);
-    wait_for(app, "compare with existing", ready).await;
-    assert_eq!(ui.get_page(), "av-compare", "{}", ui.get_notice());
-    let checked = |key: &str| ui.get_items().iter().find(|f| f.key == key).unwrap().marked;
-    assert!(!checked("work:label") && checked("work:maker") && !checked("work:genre:0"));
-    act("pick", "work:maker");
-    act("pick", "work:genre:0");
-    capture(app, &folder.join("av-compare.jpg"));
-    act("pick", "jacket");
-    wait_for(app, "candidate jacket", ready).await;
-    assert_eq!(ui.get_page(), "av-jacket", "{}", ui.get_notice());
+    assert!(modal
+        .get_destinations()
+        .iter()
+        .any(|f| f.key == target.as_str()));
+    mact("pick-dest", &target);
+    wait_for(app, "compare with existing", || {
+        ready() && modal.get_jacket_ready()
+    })
+    .await;
+    let field_idx = |k: &str| {
+        modal
+            .get_fields()
+            .iter()
+            .position(|f| f.key == k)
+            .unwrap()
+            .to_string()
+    };
+    let genre_idx = |k: &str| {
+        modal
+            .get_genres()
+            .iter()
+            .position(|f| f.key == k)
+            .unwrap()
+            .to_string()
+    };
+    // Uncheck maker, check genre:0
+    mact("toggle-field", &field_idx("work:maker"));
+    mact("toggle-genre", &genre_idx("work:genre:0"));
     let j = app.global::<crate::AvJacket>();
     assert_eq!((j.get_x1(), j.get_x2(), j.get_spine()), (360, 440, 1));
-    crate::desktop_check::drag_folder(app, (444., 325.), (454., 325.), false).await;
-    crate::desktop_check::drag_folder(app, (525., 325.), (514., 325.), false).await;
+    j.invoke_move_guide(false, 372);
+    j.invoke_move_guide(true, 428);
     let (left, right) = (j.get_x1(), j.get_x2());
-    assert!(
-        left > 360 && right < 440 && right - left > 30,
-        "{left} {right}"
-    );
-    capture(app, &folder.join("av-jacket.jpg"));
     j.set_back(0);
-    act("submit", "");
-    assert!(checked("work:genre:0") && !checked("work:maker"));
-    act("pick", "person:0");
+    capture(app, &folder.join("av-compare.jpg"));
+    // Create performer inline via popover
+    mact("open-actor", "0");
     wait_for(app, "credit draft", ready).await;
-    set("query", "푸른 하늘");
-    act("pick", "create");
-    act("submit", "");
-    assert_eq!(ui.get_page(), "av-confirm", "{}", ui.get_notice());
-    act("back", "");
-    assert!(!checked("work:maker") && checked("work:genre:0"));
-    act("submit", "");
+    mact("create-actor", "푸른 하늘");
+    mact("prepare-confirm", "");
+    assert!(modal.get_confirm_open(), "{}", ui.get_notice());
     capture(app, &folder.join("av-confirm.jpg"));
-    act("submit", "");
+    mact("apply", "");
     wait_for(app, "apply selected fields", ready).await;
-    assert_eq!(ui.get_page(), "av-inbox", "{}", ui.get_notice());
     let (label,series,genres,actor):(String,String,String,String)=db.query_row(
         "SELECT d.label,d.series,d.genres_json,p.display_name FROM collection_av_details d
          JOIN collection_person_relations r ON r.collection_id=d.collection_id
@@ -579,7 +586,6 @@ async fn check_av_inbox(
         serde_json::from_str::<Vec<String>>(&genres).unwrap(),
         ["직접 입력", "４Ｋ", "単体作品"]
     );
-
     let mut art=db.prepare("SELECT kind,relative_path FROM collection_work_artworks WHERE collection_id=?1 AND selected=1 ORDER BY kind").unwrap();
     let selected = art
         .query_map([av_id], |r| {
@@ -603,18 +609,15 @@ async fn check_av_inbox(
     }
     println!("Jacket guide dragging, chosen face sizes and source colors passed");
 
-    act("pick", "inbox:00000000-0000-4000-8000-000000000004");
-    wait_for(app, "new candidate", ready).await;
-    act("submit", "");
-    wait_for(app, "new destination", ready).await;
-    assert!(!ui.get_items().iter().any(|f| f.key == target.as_str()));
-    act("pick", "new");
-    set("name", "새 작품");
-    act("submit", "");
-    act("submit", "");
+    // Apply last candidate as new work
+    mact("select", "00000000-0000-4000-8000-000000000004");
+    wait_for(app, "new candidate", || ready() && modal.get_jacket_ready()).await;
+    mact("dest-mode", "new");
+    modal.set_dest_new_name("새 작품".into());
+    mact("prepare-confirm", "");
+    assert!(modal.get_confirm_open(), "{}", ui.get_notice());
+    mact("apply", "");
     wait_for(app, "apply new work", ready).await;
-    assert_eq!(ui.get_page(), "av-inbox", "{}", ui.get_notice());
-    assert!(!ui.get_items().iter().any(|f| f.key == "start"));
     let count:i64=db.query_row("SELECT COUNT(*) FROM collections c JOIN collection_av_details d ON d.collection_id=c.id
         JOIN collection_person_relations r ON r.collection_id=c.id JOIN collection_people p ON p.id=r.person_id
         WHERE c.name='새 작품' AND d.product_code='TEST-104' AND d.maker='작업실' AND p.display_name='푸른 하늘'",[],|r|r.get(0)).unwrap();

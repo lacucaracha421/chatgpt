@@ -206,9 +206,9 @@ component Details inherits Rectangle {
     if !Promotion.proposing:Field {y:parent.height - 182px;title:"캐릭터 이름";value<=>Promotion.name;privacy=>{root.privacy();}}
     Copy {x:0px;y:parent.height - 137px;height:24px;text:"시리즈";font-weight:600;}
     Tool {y:parent.height - 109px;height:36px;width:parent.width;label:Promotion.proposing?Organizer.series-name:Promotion.series-name;
-        icon:Promotion.proposing || Promotion.fixed?"":"M3 6L8 11L13 6";background:Graphite.control;
-        enabled:!Promotion.proposing && !Promotion.fixed && Promotion.ready && Promotion.series.length>1;
-        trigger=>{Promotion.layer="series";}}
+        icon:Promotion.fixed?"":"M3 6L8 11L13 6";background:Graphite.control;
+        enabled:Promotion.proposing ? !Organizer.busy : (!Promotion.fixed && Promotion.ready && Promotion.series.length>1);
+        trigger=>{if Promotion.proposing {Organizer.run("pick-series",-1);}else {Promotion.layer="series";}}}
     Copy {x:0px;y:parent.height - 64px;height:24px;text:"그룹";font-weight:600;}
     Tool {x:0px;y:parent.height - 36px;width:parent.width - (Promotion.proposing?0px:44px);height:36px;label:Promotion.proposing?Organizer.group:Promotion.group-name;
         icon:"M3 6L8 11L13 6";background:Graphite.control;enabled:Promotion.proposing?Organizer.has-groups:Promotion.ready;
@@ -412,7 +412,15 @@ export component PromotionDialog inherits Rectangle {
         border-width:1px;border-color:Graphite.strong;border-radius:Graphite.dialog-radius;background:Graphite.panel;
         private property <length> profile-width:min(220px,self.width*0.25);
         TouchArea {clicked=>{keys.focus();}scroll-event(_)=>{return accept;}}
-        Copy {x:24px;y:12px;height:40px;text:Promotion.editing?(Promotion.done?"캐릭터 저장 완료":"캐릭터 편집"):Promotion.done?"캐릭터 생성 완료":"새 캐릭터 만들기";font-size:Graphite.heading;color:Graphite.ink;font-weight:600;}
+        Copy {x:24px;y:12px;height:40px;text:Promotion.proposing?"새 캐릭터 검토 · 등록":Promotion.editing?(Promotion.done?"캐릭터 저장 완료":"캐릭터 편집"):Promotion.done?"캐릭터 생성 완료":"새 캐릭터 만들기";font-size:Graphite.heading;color:Graphite.ink;font-weight:600;}
+        if Promotion.proposing && Organizer.target!="": Rectangle {
+            x:210px;y:19px;width:min(240px,tag-txt.preferred-width + 18px);height:26px;
+            border-radius:Graphite.mark-radius;background:Graphite.surface;border-width:1px;border-color:Graphite.strong;
+            tag-txt := Text {
+                x:9px;width:parent.width - 18px;text:Organizer.target;
+                font-size:Graphite.meta;color:Graphite.secondary;vertical-alignment:center;overflow:elide;
+            }
+        }
         if Promotion.editing && !Promotion.done:Tool {
             x:parent.width - 270px;y:15px;width:104px;label:"설명 편집";enabled:Promotion.ready;
             trigger=>{Promotion.description-input=Promotion.description;Promotion.problem="";Promotion.layer="description";}

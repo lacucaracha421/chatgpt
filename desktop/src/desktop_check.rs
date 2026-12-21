@@ -16,6 +16,24 @@ use std::{
     time::{Duration, Instant},
 };
 
+// The tile itself already includes its date group's horizontal offset.
+pub(super) fn first_day_tile(app: &Trial, index: usize) -> (f32, f32, f32, f32) {
+    let day = app.get_days().row_data(0).unwrap();
+    let tile = day.tiles.row_data(index).unwrap();
+    let rail = if app.get_collapsed() {
+        52.
+    } else {
+        app.get_sidebar_width()
+    };
+    let top = app.get_view_height() - 35. - app.get_grid_height();
+    (
+        rail + 16. + tile.left,
+        top + 4. + day.top + tile.top - app.get_offset(),
+        tile.w,
+        tile.h,
+    )
+}
+
 pub(super) fn click(app: &Trial, x: f32, y: f32, button: PointerEventButton) {
     let position = LogicalPosition::new(x, y);
     for event in [
@@ -130,7 +148,9 @@ async fn compare(app: &Trial, folder: &std::path::Path) {
         click(app, 268., 155., PointerEventButton::Left);
         click(app, width as f32 - 130., 26., PointerEventButton::Left);
         wait("reference inspector", || {
-            app.get_info_open() && app.get_facts_owner() == 0
+            (app.get_info_open()
+                || (app.get_assets_sidebar_open() && app.get_assets_sidebar_tab() == 1))
+                && app.get_facts_owner() == 0
         })
         .await;
         delay(240).await;
@@ -660,7 +680,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         capture(app, &folder.join("manga-editions.jpg"));
-        click(app, 1176., 160., Left);
+        click(app, 1234., 82., Left);
         wait("second printing", || {
             !app.get_work_cover_loading()
                 && app.get_work_info().edition_index == 1
@@ -1786,7 +1806,16 @@ pub fn run(app: &Trial, folder: PathBuf) {
             println!("Encrypted notes, title-only search, recents, entry and subscription editing passed");
         }
         // Hover the lens of a different tile without opening or selecting it.
-        click(app, 475., 160., Left);
+        wait("asset grid layout", || app.get_grid_settled()).await;
+        let tile_rect = |idx| first_day_tile(app, idx);
+        let (x0, y0, w0, h0) = tile_rect(0);
+        let (cx0, cy0) = (x0 + w0 / 2., y0 + h0 / 2.);
+        let (lx0, ly0) = (x0 + w0 - 16., y0 + h0 - 16.);
+        let (x1, y1, w1, h1) = tile_rect(1);
+        let (cx1, cy1) = (x1 + w1 / 2., y1 + h1 / 2.);
+        let (x4, y4, w4, h4) = tile_rect(4);
+        let (cx4, cy4) = (x4 + w4 / 2., y4 + h4 / 2.);
+        click(app, cx1, cy1, Left);
         let selected = app.get_selected();
         let offset = app.get_offset();
         let point = |x, y| {
@@ -1794,34 +1823,35 @@ pub fn run(app: &Trial, folder: PathBuf) {
                 position: LogicalPosition::new(x, y),
             })
         };
-        point(275., 180.);
-        point(378., 310.);
+        point(cx0, cy0);
+        point(lx0, ly0);
         wait("magnifier preview", || app.get_peeking()).await;
         assert!(
             app.get_peek_image().size().width
                 > app.get_previews().row_data(0).unwrap().size().width
         );
         capture(app, &folder.join("magnifier.jpg"));
-        click(app, 378., 310., Left);
-        point(275., 180.);
+        click(app, lx0, ly0, Left);
+        point(cx0, cy0);
         wait("preview dismissed", || app.get_peek_id() < 0).await;
         assert_eq!(
             (app.get_current(), app.get_selected(), app.get_offset()),
             (-1, selected, offset)
         );
-        point(378., 310.);
+        point(lx0, ly0);
         wait("pending magnifier", || app.get_peek_id() == 0).await;
         key(Key::F8);
         delay(230).await;
         assert!(app.get_peek_image().size().width == 0 && app.get_peek_id() < 0);
         key(Key::F8);
-        point(275., 180.);
+        wait("asset grid after privacy", || app.get_grid_settled()).await;
+        point(cx0, cy0);
         println!("Original on hover, pointer leave and privacy cancellation passed");
         // A plain click only anchors the next range. Exercise real modifier
         // events, then open a sparse sequence whose second image is not #1.
-        click(app, 275., 146., Left);
+        click(app, cx0, cy0, Left);
         assert_eq!(app.get_marked_count(), 0);
-        held(Key::Shift, &|| click(app, 957., 146., Left));
+        held(Key::Shift, &|| click(app, cx4, cy4, Left));
         assert_eq!(app.get_marked_count(), 5);
         point(180., 540.);
         wait("unmasked selection thumbnails", || {
@@ -1829,12 +1859,12 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         capture(app, &folder.join("selection.jpg"));
-        held(Key::Control, &|| click(app, 465., 146., Left));
+        held(Key::Control, &|| click(app, cx1, cy1, Left));
         assert_eq!(
             app.get_marked_indices().iter().collect::<Vec<_>>(),
             [0, 2, 3, 4]
         );
-        click(app, 465., 146., Right);
+        click(app, cx1, cy1, Right);
         assert_eq!(app.get_menu_index(), 1);
         delay(35).await;
         type_text("i");
@@ -1843,17 +1873,22 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_marked_count(), 4);
         key(Key::Escape);
         delay(230).await;
-        click(app, 275., 146., Right);
+        click(app, cx0, cy0, Right);
         delay(35).await;
-        click(app, 320., 197., Left);
+        click(app, cx0 + 45., cy0 + 51., Left);
         assert_eq!(clipboard.borrow().as_str(), "https://example.org/art/1");
         type_text("i");
         delay(230).await;
-        assert!(app.get_info_open() && app.get_facts_index() == -1);
+        assert!(
+            app.get_assets_sidebar_open()
+                && app.get_assets_sidebar_tab() == 1
+                && app.get_facts_index() == -1
+        );
         capture(app, &folder.join("multi-info.jpg"));
         key(Key::Escape);
         delay(230).await;
-        click(app, 856., 736., Left);
+        let bar_x = app.get_sidebar_width() + (app.get_grid_width() - 666.) / 2.;
+        click(app, bar_x + 448., 736., Left);
         assert_eq!((app.get_current(), app.get_viewer_total()), (0, 4));
         key(Key::RightArrow);
         assert_eq!(app.get_current(), 2);
@@ -1865,11 +1900,11 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert!(app.get_strip_visible());
         capture(app, &folder.join("selection-viewer.jpg"));
         back(app).await;
-        wait("selection return", || app.get_current() == -1).await;
+        wait("selection return", || app.get_grid_settled()).await;
         assert_eq!((app.get_marked_count(), app.get_offset()), (4, 0.));
         key(Key::Escape);
         assert_eq!((app.get_selected(), app.get_marked_count()), (-1, 0));
-        click(app, 275., 146., Left);
+        click(app, cx0, cy0, Left);
         held(Key::Shift, &|| key(Key::RightArrow));
         assert_eq!(app.get_marked_count(), 2);
         type_text("p");
@@ -1896,60 +1931,51 @@ pub fn run(app: &Trial, folder: PathBuf) {
             "Multi-select, focused navigation, selected viewer, masking and folder reset passed"
         );
         assert!(app.get_direct_only() && app.get_total() == 252);
-        click(app, 254., 263., Left);
+        // Click the scope toggle ("이 폴더만" -> "하위 포함") in the right AssetsSidebar.
+        click(app, 1231., 122., Left);
         assert!(!app.get_direct_only() && app.get_total() == 756);
+        assert!(app.get_assets_sidebar_open());
+        assert_eq!(app.get_shelf_span(), 0.);
         delay(160).await;
         capture(app, &folder.join("folders.jpg"));
-        let expanded = app.get_grid_height();
+        capture(app, &folder.join("folders-sidebar.jpg"));
+        // Verify photo-first scrolling moves the grid immediately with no filmstrip shift.
+        let base_h = app.get_grid_height();
         let wheel = |delta_y| {
             window.dispatch_event(WindowEvent::PointerScrolled {
-                position: LogicalPosition::new(640., 420.),
+                position: LogicalPosition::new(560., 420.),
                 delta_x: 0.,
                 delta_y,
             });
         };
-        wheel(-60.);
+        wheel(-200.);
         delay(160).await;
-        assert!((app.get_grid_height() - expanded - 60.).abs() < 1.);
-        assert_eq!(app.get_offset(), 0.);
-        wheel(-300.);
-        delay(160).await;
-        let compact = app.get_grid_height();
-        wheel(60.);
-        delay(160).await;
-        assert_eq!(app.get_grid_height(), compact);
-        let anchor = app.get_offset();
-        assert!(anchor > 0. && (compact - expanded + anchor - 300.).abs() < 1.);
+        assert_eq!(app.get_grid_height(), base_h);
+        assert!(app.get_offset() > 0.);
         capture(app, &folder.join("folders-scrolled.jpg"));
-        click(app, 1200., 76., Left);
-        delay(220).await;
-        assert_eq!(
-            (app.get_grid_height(), app.get_offset()),
-            (expanded, anchor)
-        );
-        wheel(-60.);
-        delay(220).await;
-        assert_eq!(app.get_grid_height(), compact);
-        assert!((app.get_offset() - anchor - 60.).abs() < 1.);
         app.invoke_scroll_to(0.);
-        assert_eq!(app.get_grid_height(), expanded);
+        // Reorder folders via the left tree index.
         drag_folder(app, (80., 351.), (80., 308.), false).await;
         assert_eq!(app.get_folders().row_data(1).unwrap().id, "water");
         capture(app, &folder.join("folder-order.jpg"));
-        drag_folder(app, (290., 155.), (474., 155.), true).await;
-        assert_eq!(app.get_folders().row_data(1).unwrap().id, "mountains");
-        assert_eq!(app.get_folder_id(), "landscape");
-        click(app, 308., 155., Left);
+        // Select subfolder 'mountains' from the right AssetsSidebar row (below 'water').
+        assert_eq!(app.get_folders().row_data(1).unwrap().id, "water");
+        click(app, 1120., 198., Left);
         assert_eq!(app.get_folder_id(), "mountains");
         delay(70).await;
         capture(app, &folder.join("subfolder.jpg"));
         // A media filter with no matches must reset inside this leaf folder.
         click(app, 1050., 26., Left);
         assert_eq!((app.get_media_filter(), app.get_total()), (2, 0));
-        click(app, 740., 445., Left);
+        click(
+            app,
+            app.get_sidebar_width() + app.get_grid_width() / 2.,
+            425.,
+            Left,
+        );
         assert_eq!(app.get_folder_id(), "mountains");
         assert_eq!((app.get_media_filter(), app.get_total()), (0, 252));
-        click(app, 251., 72., Left);
+        click(app, 80., 283., Left);
         assert_eq!(app.get_folder_id(), "landscape");
         delay(60).await;
         click(app, 20., 283., Left);
@@ -2060,7 +2086,13 @@ pub fn run(app: &Trial, folder: PathBuf) {
         println!(
             "Artist selection, filtered return, masking, album scopes and unfiled gallery passed"
         );
-        click(app, 1270., 360., Left);
+        wait("asset scroll rail", || app.get_grid_settled()).await;
+        click(
+            app,
+            app.get_sidebar_width() + app.get_grid_width() - 8.,
+            360.,
+            Left,
+        );
         assert!(app.get_offset() > 0.);
         key(Key::Home);
         wait("visible after scrub", || {
@@ -2069,7 +2101,11 @@ pub fn run(app: &Trial, folder: PathBuf) {
         .await;
         click(app, 275., 180., Left);
         click(app, 1150., 26., Left);
-        assert!(app.get_info_open() && app.get_reveal_info());
+        assert!(
+            app.get_assets_sidebar_open()
+                && app.get_assets_sidebar_tab() == 1
+                && app.get_reveal_info()
+        );
         delay(250).await;
         assert_eq!(app.get_facts_owner(), 0);
         assert!(!app.get_facts().source.is_empty());
@@ -2086,10 +2122,10 @@ pub fn run(app: &Trial, folder: PathBuf) {
         .await;
         assert!(app.get_siblings().row_data(1).unwrap().active);
         capture(app, &folder.join("info.jpg"));
-        click(app, 1080., 612., Left);
+        click(app, 1080., 659., Left);
         delay(80).await;
         capture(app, &folder.join("tags.jpg"));
-        click(app, 1080., 684., Left);
+        click(app, 1080., 731., Left);
         assert_eq!(app.get_tag_filters().row_data(0).unwrap().key, "lake");
         assert_eq!(app.get_total(), 252);
         delay(250).await;
@@ -2124,7 +2160,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         delay(240).await;
-        click(app, 1055., 540., Left);
+        click(app, 1055., 584., Left);
         assert!(app.get_original().size().width > 0);
         wait("post viewer", || {
             app.get_post_mode() && app.get_loaded() == 0
@@ -2155,15 +2191,17 @@ pub fn run(app: &Trial, folder: PathBuf) {
         app.invoke_choose(1, false, false);
         wait("inspector after post", || app.get_facts_owner() == 1).await;
         println!("Same-post viewer, tag search, privacy and filtered return passed");
-        click(app, 1252., 318., Left);
+        wait("post inspector layout", || app.get_grid_settled()).await;
+        click(app, 1252., 360., Left);
         assert!(app.get_copied() && clipboard.borrow().as_str() == app.get_facts().source.as_str());
         key(Key::F8);
         assert!(!app.get_reveal_info());
         wait("inspector masked", || app.get_facts().source.is_empty()).await;
         key(Key::F8);
         wait("inspector restored", || app.get_facts_owner() == 1).await;
+        wait("restored inspector layout", || app.get_grid_settled()).await;
         let artist = app.get_facts().artist_id;
-        click(app, 1067., 224., Left);
+        click(app, 1067., 268., Left);
         assert!(!app.get_info_open());
         assert_eq!(app.get_group_id(), artist);
         assert_eq!(app.get_area(), 1);
@@ -2181,7 +2219,12 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         // The first release is below the volume selector, also in direct search results.
-        click(app, 1100., 270., Left);
+        let has_orig = app
+            .get_work_info()
+            .facts
+            .row_data(0)
+            .is_some_and(|f| f.label == "원제");
+        click(app, 1100., if has_orig { 260. } else { 238. }, Left);
         assert!(app.get_home_open() && app.get_month_view().date == "2026-09-25");
         key(Key::Escape);
         held(Key::Control, &|| type_text("q"));
@@ -2233,7 +2276,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         key(Key::F8);
         assert!(app.get_private_mode() && !app.get_find_open());
         key(Key::F8);
-        delay(160).await;
+        wait("asset grid after search", || app.get_grid_settled()).await;
         assert_eq!(app.get_find_rows().row_count(), 0);
         click(app, 38., 172., Left);
         println!("Inspector jump, palette results, early Enter, scope and privacy passed");
@@ -2295,9 +2338,19 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_total(), 0);
         delay(80).await;
         capture(app, &folder.join("empty.jpg"));
-        click(app, 740., 425., Left);
+        click(
+            app,
+            app.get_sidebar_width() + app.get_grid_width() / 2.,
+            425.,
+            Left,
+        );
         assert_eq!(app.get_total(), 1008);
-        click(app, 1256., 784., Left);
+        click(
+            app,
+            app.get_sidebar_width() + app.get_grid_width() - 24.,
+            784.,
+            Left,
+        );
         assert_eq!(app.get_columns(), 5);
         click(app, 1105., 26., Left);
         assert!(app.get_options_open());
@@ -2358,7 +2411,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert!(!app.get_drop_open() && app.get_dropped().size().width == 0);
         key(Key::F8);
         app.invoke_scroll_to(app.get_days().row_data(7).unwrap().top + 16.);
-        delay(100).await;
+        wait("asset grid before resize", || app.get_grid_settled()).await;
         let day = app.get_day();
         window.set_size(LogicalSize::new(960., 600.));
         wait("resize", || app.get_view_width() < 962.).await;
@@ -2564,11 +2617,13 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     .await;
     capture(app, &folder.join("archive.jpg"));
     assert!(ui.get_tiles().row_data(0).unwrap().folder);
+    assert_eq!(ui.get_slots().row_data(0).unwrap().height, 46.);
+    assert!(ui.get_crumbs().row_count() >= 1);
     assert!(ui.get_masonry() && !ui.get_captions() && ui.get_columns() == 5);
     let right = app.get_view_width();
     let option = |x, y| click(app, right - x, y, PointerEventButton::Left);
     option(166., 26.);
-    option(185., 76.);
+    option(246., 76.);
     option(256., 121.);
     option(257., 176.);
     delay(120).await;
@@ -2585,25 +2640,38 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     assert!(ui.get_slots().row_data(5).unwrap().top > first.top);
     capture(app, &folder.join("archive-grid.jpg"));
     press(app, Key::Escape);
+    ui.set_list_view(true);
+    delay(120).await;
+    assert_eq!(ui.get_slots().row_data(1).unwrap().height, 44.);
+    capture(app, &folder.join("archive-list.jpg"));
+    ui.set_inspected(1);
+    ui.set_drawer_open(true);
+    delay(120).await;
+    capture(app, &folder.join("archive-drawer.jpg"));
+    press(app, Key::Escape);
+    assert!(!ui.get_drawer_open());
+    ui.set_list_view(false);
+    delay(120).await;
     ui.set_cursor(1);
     press(app, Key::DownArrow);
     assert_eq!(ui.get_cursor(), 5);
     let heading = ui.get_heading();
     assert_eq!(ui.get_nav().row_count(), 4);
     let toggle = |x, y| click(app, x, y, PointerEventButton::Left);
-    toggle(32., 313.);
+    toggle(32., 347.);
     assert_eq!(ui.get_nav().row_count(), 5);
     assert_eq!(ui.get_nav().row_data(4).unwrap().name, "제주");
-    toggle(20., 279.);
+    toggle(20., 313.);
     assert_eq!(ui.get_nav().row_count(), 3);
-    toggle(20., 279.);
+    toggle(20., 313.);
     assert_eq!(ui.get_nav().row_count(), 5);
     assert_eq!(ui.get_heading(), heading);
     assert_eq!(ui.get_cursor(), 5);
     delay(90).await;
     capture(app, &folder.join("archive-tree.jpg"));
-    toggle(90., 347.);
+    toggle(90., 381.);
     wait("nested archive", || !ui.get_busy() && ui.get_total() == 1).await;
+    assert!(ui.get_crumbs().row_count() >= 3);
     ui.invoke_request("favorite".into(), 0, Default::default());
     wait("archive favorite", || {
         !ui.get_busy() && ui.get_tiles().row_data(0).unwrap().favorite

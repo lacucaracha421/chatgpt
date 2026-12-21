@@ -43,23 +43,23 @@ fn checked(key: &str, label: &str, value: &str, initial: bool) -> WorkEntry {
 
 #[derive(Default)]
 pub(super) struct Selection {
-    new: bool,
-    form: Vec<WorkEntry>,
-    actors: Vec<Actor>,
-    editing: usize,
-    hits: Value,
-    request: Value,
-    jacket: Option<jacket::Draft>,
+    pub(super) new: bool,
+    pub(super) form: Vec<WorkEntry>,
+    pub(super) actors: Vec<Actor>,
+    pub(super) editing: usize,
+    pub(super) hits: Value,
+    pub(super) request: Value,
+    pub(super) jacket: Option<jacket::Draft>,
 }
 
-struct Actor {
-    original: String,
-    name: String,
-    person: Option<String>,
+pub(super) struct Actor {
+    pub(super) original: String,
+    pub(super) name: String,
+    pub(super) person: Option<String>,
 }
 
 impl Actor {
-    fn summary(&self) -> String {
+    pub(super) fn summary(&self) -> String {
         let kind = if self.person.is_some() {
             "인물 연결"
         } else {
@@ -67,7 +67,7 @@ impl Actor {
         };
         format!("{kind}  ·  {}", self.name)
     }
-    fn request(&self) -> Value {
+    pub(super) fn request(&self) -> Value {
         if let Some(id) = &self.person {
             json!({"action":"link","name_ja":self.original,"personId":id})
         } else {
@@ -303,7 +303,13 @@ impl Inbox {
 }
 
 impl Selection {
-    fn show(&self, ui: &WorkEdit) {
+    pub(super) fn canonical_code(code: &str) -> String {
+        canonical(code)
+    }
+    pub(super) fn info_pairs() -> &'static [(&'static str, &'static str)] {
+        &INFO
+    }
+    pub(super) fn show(&self, ui: &WorkEdit) {
         show(
             ui,
             "av-compare",
@@ -313,6 +319,7 @@ impl Selection {
         );
     }
 
+    #[allow(dead_code)]
     pub(super) fn people(&mut self, ui: &WorkEdit, hits: Value) -> Next {
         let actor = self.actors.get(self.editing).ok_or("출연자 확인 필요")?;
         let input = if ui.get_page() == "av-performer" {

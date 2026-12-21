@@ -27,6 +27,8 @@ pub struct Work {
     pub subtitle: String,
     pub facts: Vec<(String, String)>,
     pub description: String,
+    pub status: String,
+    pub memo: String,
     pub owned_platform: String,
     pub has_spine: bool,
     pub prints: Prints,
@@ -36,10 +38,11 @@ pub struct Work {
 const WORKS: &str = "
     SELECT id, name, type, original_title, my_score, created_at, updated_at, showcase, showcase_order, CAST(year AS TEXT) AS year_text,
            collections.release_date, author, director, developer, publisher, platforms,
-           production_company, genres, overview, runtime_minutes,
+           production_company, genres, overview, description AS personal_memo, runtime_minutes,
            av.product_code AS av_code, av.maker AS av_maker, av.release_date AS av_date,
            av.label AS av_label, av.series AS av_series, av.title_ja AS av_title,
            av.genres_json AS av_genres,
+           (SELECT status FROM collection_pc_records WHERE collection_id=collections.id) AS pc_status,
            (SELECT owned_platform FROM collection_pc_records WHERE collection_id=collections.id) AS owned_platform,
            EXISTS(SELECT 1 FROM collection_work_artworks WHERE collection_id=collections.id AND kind='spine') AS has_spine
     FROM collections LEFT JOIN collection_av_details av ON av.collection_id=collections.id
@@ -169,6 +172,8 @@ fn work(row: &rusqlite::Row<'_>) -> rusqlite::Result<Work> {
             .join(" · "),
         facts,
         description: text("overview")?,
+        status: text("pc_status")?,
+        memo: text("personal_memo")?,
         owned_platform: text("owned_platform")?,
         has_spine: row.get("has_spine")?,
         prints: Prints::default(),

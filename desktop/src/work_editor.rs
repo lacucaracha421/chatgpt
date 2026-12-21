@@ -1,12 +1,12 @@
 //! Native work editor. Snapshot a stable work ID and run blocking operations off the UI thread.
-mod av_inbox;
-mod credits;
 mod av_art;
+mod av_inbox;
 mod books;
+mod credits;
 mod kakao;
 pub(crate) use kakao::check_kakao_selection;
 mod links;
-pub(crate) use links::{check_favorites, check_favorite_folder};
+pub(crate) use links::{check_favorite_folder, check_favorites};
 mod media;
 mod providers;
 pub(crate) use providers::setup::check_suggestions;
@@ -458,6 +458,7 @@ impl State {
             ui.set_draft_note("".into());
             ui.set_docked(false);
             ui.set_discard(false);
+            self.clear_inbox_modal(app);
             if op != "privacy" {
                 app.invoke_work_edit_finished(id.into(), assets);
             }
@@ -686,15 +687,19 @@ impl State {
                 self.books.range = target == "range";
                 return call("books", Value::Null);
             }
+            "book-import" => {
+                self.nav(ui, "books");
+                return call("book-import", Value::Null);
+            }
             "provider" | "keys" => return self.provider_open(ui),
             "favorites" | "assets" if !self.safe => return self.links_open(ui),
             _ => self.info(ui),
         }
         Ok(None)
     }
-    fn result(&mut self, ui: &WorkEdit, op: &str, v: Value) -> Next {
+    fn result(&mut self, app: &Trial, ui: &WorkEdit, op: &str, v: Value) -> Next {
         if self.inbox.is_some() {
-            return self.inbox_result(ui, op, v);
+            return self.inbox_result(app, ui, op, v);
         }
         if self.review.is_some() && matches!(op, "review-list" | "review-change" | "apply") {
             if op == "apply" {
@@ -835,7 +840,9 @@ impl Session {
         let id = self.state.borrow().id().to_owned();
         let session = self.clone();
         let root = self.library.root.clone();
-        self.library.write(
+        // A catalog refresh can still hold the editor lease after the previous
+        // action. Wait for that lease without replaying the edit.
+        self.library.catalog_write(
             app,
             move |db| {
                 if op == "register" {
@@ -877,7 +884,7 @@ impl Session {
                     app.invoke_work_trashed();
                     return;
                 }
-                let next = res.and_then(|v| session.state.borrow_mut().result(&ui, op, v));
+                let next = res.and_then(|v| session.state.borrow_mut().result(&app, &ui, op, v));
                 if matches!(
                     op,
                     "links"
@@ -905,10 +912,129 @@ pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
         delay: Default::default(),
     });
     let scans = scans::Scans::attach(app, session.library.clone());
+    {
+        let weak = app.as_weak();
+        let inbox_session = session.clone();
+        app.global::<crate::AvInbox>().on_act(move |op, arg| {
+            let Some(app) = weak.upgrade() else { return };
+            let ui = app.global::<WorkEdit>();
+            if ui.get_busy()
+                || app.get_private_mode()
+                || app.get_safe_only()
+                || !app.get_allow_asset_edit()
+            {
+                return;
+            }
+            let next = inbox_session
+                .state
+                .borrow_mut()
+                .inbox_modal_act(&app, &ui, &op, &arg);
+            inbox_session.run(&app, next);
+        });
+    }
     let weak = app.as_weak();
     ui.on_act(move |op, arg| {
         let app = weak.unwrap();
         let ui = app.global::<WorkEdit>();
+        if op == "quick-record" {
+            let info = app.get_work_info();
+            let id = info.id.to_string();
+            if id.is_empty() {
+                return;
+            }
+            let Some((field, raw)) = arg.split_once(':') else {
+                return;
+            };
+            let field = field.to_owned();
+            let raw = raw.to_owned();
+            let session_ref = session.clone();
+            session.library.write(
+                &app,
+                move |db| {
+                    if matches!(field.as_str(), "status" | "ownedPlatform") {
+                        let val = (!raw.is_empty()).then_some(raw.clone());
+                        db.inner
+                            .pc_work("set-record", &id, json!({"field": field, "value": val}))
+                    } else if matches!(field.as_str(), "myScore" | "memo") {
+                        let base = db.inner.pc_work("open", &id, Value::Null)?;
+                        let mut changes = serde_json::Map::new();
+                        if field == "myScore" {
+                            let parsed = if raw.is_empty() {
+                                Value::Null
+                            } else {
+                                let n: f64 = raw.parse().map_err(|_| "별점 형식 확인 필요")?;
+                                json!(n)
+                            };
+                            changes.insert("myScore".into(), parsed);
+                        } else {
+                            let desc = if raw.is_empty() {
+                                Value::Null
+                            } else {
+                                json!(raw)
+                            };
+                            changes.insert("description".into(), desc);
+                        }
+                        db.inner.pc_work(
+                            "save",
+                            &id,
+                            json!({"base": base, "changes": Value::Object(changes)}),
+                        )
+                    } else {
+                        Err("기록 항목 확인 필요")
+                    }
+                },
+                move |app, res| {
+                    let _ = &session_ref;
+                    if app.get_private_mode() {
+                        return;
+                    }
+                    if let Ok(v) = res {
+                        let mut info = app.get_work_info();
+                        if v.get("status").is_some() || v.get("ownedPlatform").is_some() {
+                            info.status = text(&v["status"]).into();
+                            info.owned_platform = text(&v["ownedPlatform"]).into();
+                        } else {
+                            info.score = v["myScore"].as_f64().map(|n| n as f32).unwrap_or(-1.0);
+                            info.memo = text(&v["description"]).into();
+                        }
+                        app.set_work_info(info);
+                        app.invoke_record_saved();
+                    }
+                },
+            );
+            return;
+        }
+        if op == "quick-showcase" {
+            let info = app.get_work_info();
+            let id = info.id.to_string();
+            if id.is_empty() {
+                return;
+            }
+            let next_val = !info.showcase;
+            session.library.write(
+                &app,
+                move |db| db.inner.pc_work("showcase", &id, json!(next_val)),
+                move |app, res| {
+                    if app.get_private_mode() {
+                        return;
+                    }
+                    if let Ok(v) = res {
+                        let mut info = app.get_work_info();
+                        info.showcase = v["showcase"] == true;
+                        app.set_work_info(info);
+                        app.invoke_record_saved();
+                    }
+                },
+            );
+            return;
+        }
+        if op == "quick-scan" {
+            let id = app.get_work_info().id.to_string();
+            if !id.is_empty() {
+                scans.manual(&app, id);
+            }
+            return;
+        }
         if op != "privacy"
             && (ui.get_busy()
                 || app.get_private_mode()
@@ -952,6 +1078,13 @@ pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
             let state = session.state.borrow();
             if state.kind() == "manga" && !state.id().is_empty() {
                 scans.manual(&app, state.id().to_owned());
+            }
+            return;
+        }
+        if op == "inspect" && arg == "scan" {
+            let id = app.get_work_info().id.to_string();
+            if !id.is_empty() {
+                scans.manual(&app, id);
             }
             return;
         }

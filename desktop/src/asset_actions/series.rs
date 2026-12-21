@@ -885,6 +885,11 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
         }
         parts.join(" · ").into()
     });
+    ui.on_sidebar_indices(|cards| {
+        rows(cards.iter().enumerate().filter_map(|(i, card)| {
+            matches!(card.kind.as_str(), "group" | "character").then_some(i as i32)
+        }))
+    });
     ui.on_folder_indices(|folders, ids| {
         let ids = ids.iter().collect::<std::collections::HashSet<_>>();
         rows(

@@ -1,6 +1,6 @@
 //! On-demand organizer. Keep suggestions and decision identities off the widget
 //! model; the visible row is always backed by the original editor snapshot.
-use crate::{home_notes::Editor, OrganizeOption, Organizer, ReviewSection, Trial};
+use crate::{home_notes::Editor, OrganizeOption, Organizer, ProposalCard, ReviewSection, Trial};
 mod overview;
 #[cfg(feature = "home-account")]
 pub(crate) use overview::ReviewCache;
@@ -50,6 +50,14 @@ struct State {
     message: String,
     changed: bool,
     progress: Value,
+    suggest_raw: Vec<Value>,
+    suggest_count: i32,
+    ignored_count: i32,
+    undo_hidden_tag: String,
+    suggest_sort: String,
+    suggest_view: String,
+    suggest_series_filter: String,
+    return_to_preview: bool,
 }
 #[derive(Default)]
 struct Images {
@@ -253,10 +261,30 @@ impl State {
         match op {
             "overview" | "refresh-overview" => {
                 let (rows, warning) = editor.reviews.read(editor, op == "refresh-overview")?;
+                let suggest_count = call("suggest", &json!({"series": self.scope}))
+                    .ok()
+                    .and_then(|v| v.as_array().map(Vec::len))
+                    .unwrap_or(0) as i32;
+                let ignored_count = call("ignored", &json!({"series": self.scope}))
+                    .ok()
+                    .and_then(|v| v.as_array().map(Vec::len))
+                    .unwrap_or(0) as i32;
                 let mut next = State {
                     mode: "overview".into(),
                     warning,
                     changed: self.changed,
+                    suggest_count,
+                    ignored_count,
+                    suggest_sort: if self.suggest_sort.is_empty() {
+                        "count".into()
+                    } else {
+                        self.suggest_sort.clone()
+                    },
+                    suggest_view: if self.suggest_view.is_empty() {
+                        "cards".into()
+                    } else {
+                        self.suggest_view.clone()
+                    },
                     ..Default::default()
                 };
                 next.overview = Some(overview::Index::new(rows.iter()));
@@ -375,21 +403,138 @@ impl State {
                 self.history.push(row);
                 self.changed = true;
             }
-            "suggest" | "ignored" | "series" | "pick" | "ignore" | "restore" => {
-                let mut next = op;
-                if op == "ignore" || op == "restore" {
-                    let row = current(&self.options)?;
-                    call(op, &json!({"tag":row["id"]}))?;
-                    self.options.remove(index as usize);
+            "suggest" | "ignored" | "series" | "pick" | "ignore" | "restore" | "undo-ignore"
+            | "review-proposal" | "pick-series" | "sort-suggest" | "view-suggest"
+            | "filter-series" => {
+                if op == "sort-suggest" {
+                    self.suggest_sort = if self.suggest_sort == "inside" {
+                        "count".into()
+                    } else {
+                        "inside".into()
+                    };
+                    return Ok(());
+                }
+                if op == "view-suggest" {
+                    self.suggest_view = if index == 1 {
+                        "list".into()
+                    } else {
+                        "cards".into()
+                    };
+                    return Ok(());
+                }
+                if op == "filter-series" {
+                    if index < 0 {
+                        self.suggest_series_filter.clear();
+                    } else {
+                        let groups = self.suggest_series_list();
+                        if let Some((sid, _, _)) = groups.get(index as usize) {
+                            self.suggest_series_filter = sid.clone();
+                        }
+                    }
+                    return Ok(());
+                }
+                if op == "undo-ignore" {
+                    if !self.undo_hidden_tag.is_empty() {
+                        let tag = std::mem::take(&mut self.undo_hidden_tag);
+                        call("restore", &json!({"tag": tag}))?;
+                        self.changed = true;
+                        let srows = call("suggest", &json!({"series": self.scope}))?;
+                        self.suggest_raw = serde_json::from_value(srows).map_err(|_| STALE)?;
+                        self.suggest_count = self.suggest_raw.len() as i32;
+                        self.ignored_count = call("ignored", &json!({"series": self.scope}))
+                            .ok()
+                            .and_then(|v| v.as_array().map(Vec::len))
+                            .unwrap_or(0) as i32;
+                        if self.mode == "suggest" {
+                            self.options = self.filtered_proposals();
+                        }
+                    }
+                    return Ok(());
+                }
+                if op == "ignore" {
+                    let row = current(&self.filtered_proposals())?;
+                    let tag = text(&row, "id").to_owned();
+                    call("ignore", &json!({"tag": tag}))?;
+                    self.undo_hidden_tag = tag.clone();
+                    self.suggest_raw.retain(|r| text(r, "id") != tag);
+                    self.suggest_count = self.suggest_raw.len() as i32;
+                    self.ignored_count += 1;
+                    self.options = self.filtered_proposals();
                     self.changed = true;
                     return Ok(());
                 }
+                if op == "restore" {
+                    let row = current(&self.options)?;
+                    let tag = text(&row, "id").to_owned();
+                    call("restore", &json!({"tag": tag}))?;
+                    self.options.remove(index as usize);
+                    self.ignored_count = self.options.len() as i32;
+                    self.suggest_count += 1;
+                    if self.undo_hidden_tag == tag {
+                        self.undo_hidden_tag.clear();
+                    }
+                    self.changed = true;
+                    return Ok(());
+                }
+                if op == "pick-series" {
+                    self.return_to_preview = true;
+                    let rows = call("series", &json!({"series": self.scope}))?;
+                    self.options = serde_json::from_value(rows).map_err(|_| STALE)?;
+                    self.mode = "pick".into();
+                    return Ok(());
+                }
+                if op == "review-proposal" {
+                    let row = current(&self.filtered_proposals())?;
+                    self.tag = text(&row, "id").to_owned();
+                    let sid = text(&row, "series").to_owned();
+                    let sname = text(&row, "seriesName").to_owned();
+                    if !sid.is_empty() {
+                        let series_rows = call("series", &json!({"series": self.scope}))?;
+                        let list: Vec<Value> =
+                            serde_json::from_value(series_rows).map_err(|_| STALE)?;
+                        if let Some(pos) = list.iter().position(|s| text(s, "id") == sid) {
+                            self.options = list;
+                            self.return_to_preview = false;
+                            return self.step(root, editor, "preview", pos as i32, name);
+                        }
+                        if !sname.is_empty() {
+                            self.options = vec![json!({"id": sid, "name": sname})];
+                            self.return_to_preview = false;
+                            return self.step(root, editor, "preview", 0, name);
+                        }
+                    }
+                    let rows = call("series", &json!({"series": self.scope}))?;
+                    self.options = serde_json::from_value(rows).map_err(|_| STALE)?;
+                    self.mode = "pick".into();
+                    return Ok(());
+                }
+                let mut next = op;
                 if op == "pick" {
                     self.tag = text(&current(&self.options)?, "id").to_owned();
                     next = "series";
                 }
-                let rows = call(next, &json!({"series":self.scope}))?;
-                self.options = serde_json::from_value(rows).map_err(|_| STALE)?;
+                let rows = call(next, &json!({"series": self.scope}))?;
+                let parsed: Vec<Value> = serde_json::from_value(rows).map_err(|_| STALE)?;
+                if op == "suggest" {
+                    self.suggest_raw = parsed;
+                    self.suggest_count = self.suggest_raw.len() as i32;
+                    self.ignored_count = call("ignored", &json!({"series": self.scope}))
+                        .ok()
+                        .and_then(|v| v.as_array().map(Vec::len))
+                        .unwrap_or(0) as i32;
+                    if self.suggest_sort.is_empty() {
+                        self.suggest_sort = "count".into();
+                    }
+                    if self.suggest_view.is_empty() {
+                        self.suggest_view = "cards".into();
+                    }
+                    self.options = self.filtered_proposals();
+                } else {
+                    if op == "ignored" {
+                        self.ignored_count = parsed.len() as i32;
+                    }
+                    self.options = parsed;
+                }
                 self.mode = op.into();
             }
             "proposal-merge" => {
@@ -599,8 +744,91 @@ impl State {
         Ok(())
     }
 
+    fn suggest_series_list(&self) -> Vec<(String, String, i32)> {
+        let mut map = std::collections::BTreeMap::<(String, String), i32>::new();
+        for r in &self.suggest_raw {
+            let sid = text(r, "series").to_owned();
+            let sname = {
+                let s = text(r, "seriesName");
+                if s.is_empty() {
+                    "미지정".to_owned()
+                } else {
+                    s.to_owned()
+                }
+            };
+            *map.entry((sid, sname)).or_insert(0) += 1;
+        }
+        let mut out: Vec<_> = map.into_iter().map(|((id, n), c)| (id, n, c)).collect();
+        out.sort_by(|a, b| b.2.cmp(&a.2).then(a.1.cmp(&b.1)));
+        out
+    }
+    fn filtered_proposals(&self) -> Vec<Value> {
+        let mut out: Vec<Value> = self
+            .suggest_raw
+            .iter()
+            .filter(|r| {
+                self.suggest_series_filter.is_empty()
+                    || text(r, "series") == self.suggest_series_filter
+            })
+            .cloned()
+            .collect();
+        if self.suggest_sort == "inside" {
+            out.sort_by(|a, b| {
+                b["insideCount"]
+                    .as_i64()
+                    .unwrap_or(0)
+                    .cmp(&a["insideCount"].as_i64().unwrap_or(0))
+                    .then(
+                        b["count"]
+                            .as_i64()
+                            .unwrap_or(0)
+                            .cmp(&a["count"].as_i64().unwrap_or(0)),
+                    )
+            });
+        } else {
+            out.sort_by(|a, b| {
+                b["count"]
+                    .as_i64()
+                    .unwrap_or(0)
+                    .cmp(&a["count"].as_i64().unwrap_or(0))
+                    .then(text(a, "id").cmp(text(b, "id")))
+            });
+        }
+        out
+    }
     fn present(&self, app: &Trial, images: Images) {
         let ui = app.global::<Organizer>();
+        ui.set_suggest_count(self.suggest_count);
+        ui.set_ignored_count(self.ignored_count);
+        ui.set_undo_hidden_tag(self.undo_hidden_tag.as_str().into());
+        ui.set_suggest_sort(if self.suggest_sort.is_empty() {
+            "count".into()
+        } else {
+            self.suggest_sort.as_str().into()
+        });
+        ui.set_suggest_view(if self.suggest_view.is_empty() {
+            "cards".into()
+        } else {
+            self.suggest_view.as_str().into()
+        });
+        let sgroups = self.suggest_series_list();
+        ui.set_suggest_series_index(if self.suggest_series_filter.is_empty() {
+            -1
+        } else {
+            sgroups
+                .iter()
+                .position(|(id, _, _)| id == &self.suggest_series_filter)
+                .map_or(-1, |i| i as i32)
+        });
+        ui.set_suggest_series(ModelRc::new(VecModel::from(
+            sgroups
+                .into_iter()
+                .map(|(_, name, count)| OrganizeOption {
+                    name: name.into(),
+                    detail: count.to_string().into(),
+                })
+                .collect::<Vec<_>>(),
+        )));
         let row = self.review_row().unwrap_or(&Value::Null);
         ui.set_warning(self.warning.as_str().into());
         ui.set_from_home(self.overview.is_some());
@@ -608,10 +836,13 @@ impl State {
         ui.set_history_count(self.history.len() as i32);
         ui.set_transition(self.transition && self.mode == "confirm");
         ui.set_character_count(self.character_count() as i32);
-        ui.set_people(ModelRc::new(VecModel::from(self.queue.iter()
-            .take_while(|v| v["id"] == row["id"])
-            .map(|v| format!("{}  ›  {}", text(v, "seriesName"), text(v, "name")).into())
-            .collect::<Vec<slint::SharedString>>())));
+        ui.set_people(ModelRc::new(VecModel::from(
+            self.queue
+                .iter()
+                .take_while(|v| v["id"] == row["id"])
+                .map(|v| format!("{}  ›  {}", text(v, "seriesName"), text(v, "name")).into())
+                .collect::<Vec<slint::SharedString>>(),
+        )));
         ui.set_held(self.held.len() as i32);
         ui.set_same_image(
             self.history
@@ -688,7 +919,11 @@ impl State {
         ui.set_count(if preview {
             self.photos().len()
         } else {
-            self.queue.iter().map(|v| text(v, "id")).collect::<HashSet<_>>().len()
+            self.queue
+                .iter()
+                .map(|v| text(v, "id"))
+                .collect::<HashSet<_>>()
+                .len()
         } as i32);
         ui.set_undo(self.undo_index().is_some());
         ui.set_position(if self.photos().is_empty() {
@@ -947,6 +1182,86 @@ impl Controller {
         .unwrap();
     }
 
+    fn present_proposals(self: &Rc<Self>, app: &Trial, state: &State, version: usize) {
+        let ui = app.global::<Organizer>();
+        let items = state.filtered_proposals();
+        let cards: Vec<ProposalCard> = items
+            .iter()
+            .map(|r| {
+                let tag = text(r, "id");
+                let (name, _) = crate::promotion::tag_name(tag);
+                let sname = text(r, "seriesName");
+                ProposalCard {
+                    tag: tag.into(),
+                    name: if name.is_empty() {
+                        tag.into()
+                    } else {
+                        name.into()
+                    },
+                    series_id: text(r, "series").into(),
+                    series_name: sname.into(),
+                    count: r["count"].as_i64().unwrap_or(0) as i32,
+                    inside_count: r["insideCount"].as_i64().unwrap_or(0) as i32,
+                    detail: text(r, "detail").into(),
+                    ..Default::default()
+                }
+            })
+            .collect();
+        let model = Rc::new(VecModel::from(cards));
+        ui.set_proposals(model.clone().into());
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        let mut jobs = Vec::new();
+        for (i, r) in items.iter().enumerate() {
+            let samples: Vec<String> = r["samples"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .take(3)
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect();
+            if !samples.is_empty() {
+                jobs.push((i, samples));
+            }
+        }
+        if jobs.is_empty() {
+            return;
+        }
+        let (tx, rx) = futures_channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let mut results = Vec::new();
+            for (i, ids) in jobs {
+                let imgs: Vec<Option<Pixels>> =
+                    ids.into_iter().map(|id| load(&root, &id, false)).collect();
+                results.push((i, imgs));
+            }
+            let _ = tx.send(results);
+        });
+        let owner = Rc::downgrade(self);
+        slint::spawn_local(async move {
+            let Ok(results) = rx.await else { return };
+            if !owner.upgrade().is_some_and(|c| c.version.get() == version) {
+                return;
+            }
+            for (i, imgs) in results {
+                if let Some(mut card) = model.row_data(i) {
+                    if let Some(Some(p)) = imgs.first() {
+                        card.thumb0 = Image::from_rgb8(p.clone());
+                    }
+                    if let Some(Some(p)) = imgs.get(1) {
+                        card.thumb1 = Image::from_rgb8(p.clone());
+                    }
+                    if let Some(Some(p)) = imgs.get(2) {
+                        card.thumb2 = Image::from_rgb8(p.clone());
+                    }
+                    model.set_row_data(i, card);
+                }
+            }
+        })
+        .unwrap();
+    }
+
     fn clear(&self, app: &Trial) {
         self.version.set(self.version.get() + 1);
         let ui = app.global::<Organizer>();
@@ -956,6 +1271,9 @@ impl Controller {
         self.candidates.borrow_mut().clear();
         self.requested.borrow_mut().clear();
         ui.set_candidates(Default::default());
+        ui.set_proposals(Default::default());
+        ui.set_suggest_series(Default::default());
+        ui.set_undo_hidden_tag(Default::default());
         ui.set_enlarged(false);
         self.state.borrow().present(app, Images::default());
         ui.set_problem(Default::default());
@@ -1054,7 +1372,8 @@ impl Controller {
             let (result, lease) = {
                 // Home can briefly own a separate editor while reading the
                 // calendar. Retry acquisition on this worker, never the action.
-                let mut acquired = crate::asset_actions::editing::editor(Some(root.clone()), editor);
+                let mut acquired =
+                    crate::asset_actions::editing::editor(Some(root.clone()), editor);
                 for delay in [25, 50, 100, 200, 400] {
                     if acquired.is_ok() {
                         break;
@@ -1077,10 +1396,7 @@ impl Controller {
             #[cfg(not(feature = "home-account"))]
             let (result, lease) = {
                 let _ = (editor, op, name, index);
-                (
-                    Err::<(), _>("읽기 전용"),
-                    None::<(Arc<Editor>, bool)>,
-                )
+                (Err::<(), _>("읽기 전용"), None::<(Arc<Editor>, bool)>)
             };
             // Hand the first usable photo to Slint before decoding the large
             // original or opening any reference files.
@@ -1097,7 +1413,8 @@ impl Controller {
                             if visible_photo.as_deref() == Some(id.as_str()) {
                                 images.reuse_main = true;
                                 original = Some(source);
-                            } else if let Ok(thumb) = crate::loader::decode(None, &source, 0, false) {
+                            } else if let Ok(thumb) = crate::loader::decode(None, &source, 0, false)
+                            {
                                 images.main = Some(thumb);
                                 original = Some(source);
                             } else {
@@ -1172,6 +1489,9 @@ impl Controller {
                     index.present(&app, &owner, version);
                 }
             }
+            if state.mode == "suggest" {
+                owner.present_proposals(&app, &state, version);
+            }
             owner.state.replace(state);
             if let Err(message) = result {
                 ui.set_problem(message.into());
@@ -1186,9 +1506,7 @@ impl Controller {
                         ui.set_main(Image::from_rgb8(main));
                     }
                     ui.set_refs(ModelRc::new(VecModel::from(
-                        refs.into_iter()
-                            .map(Image::from_rgb8)
-                            .collect::<Vec<_>>(),
+                        refs.into_iter().map(Image::from_rgb8).collect::<Vec<_>>(),
                     )));
                 }
             }

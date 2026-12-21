@@ -1,10 +1,10 @@
 //! Collection metadata, a bounded set of shelf covers and one large detail cover.
 mod bookcase;
-mod related;
 mod case_sound;
 mod game_case;
 mod grouping;
 pub(crate) mod previews;
+mod related;
 const CASE_RESOLUTION: u32 = 1056;
 use game_case::Shell;
 
@@ -85,9 +85,11 @@ fn read_catalog(root: Option<&Path>, include_av: bool) -> Result<Vec<Work>, Stri
             release_key: works::date_key(&entry.date.to_string()),
             created:format!("{:04}",1000-sample_index),
             updated:format!("{:04}",1000-sample_index),
-            prints:Default::default(),
-            owned_platform:String::new(),
-            has_spine:false,
+            prints: Default::default(),
+            status: if entry.kind == "게임" { "playing".into() } else if entry.kind == "만화" { "collecting".into() } else { String::new() },
+            memo: String::new(),
+            owned_platform: String::new(),
+            has_spine: false,
             id:entry.work_id,
             title:entry.title,
             kind:entry.kind,
@@ -120,6 +122,8 @@ fn read_catalog(root: Option<&Path>, include_av: bool) -> Result<Vec<Work>, Stri
                 subtitle: String::new(),
                 volumes: Vec::new(),
                 prints: Default::default(),
+                status: String::new(),
+                memo: String::new(),
                 owned_platform: String::new(),
                 has_spine: false,
                 description: String::new(),
@@ -837,6 +841,14 @@ fn present(
             value: value.as_str().into(),
         })
         .collect::<Vec<_>>();
+    let added_at = if w.created.len() >= 10
+        && w.created.as_bytes()[4] == b'-'
+        && w.created.as_bytes()[7] == b'-'
+    {
+        w.created[..10].replace('-', ".")
+    } else {
+        w.created.clone()
+    };
     let mut info = WorkInfo {
         id: w.id.as_str().into(),
         title: w.title.as_str().into(),
@@ -845,6 +857,12 @@ fn present(
         description: visible_summary(&w.description).into(),
         facts: ModelRc::from(Rc::new(VecModel::from(facts))),
         dates: dates.work(&w.id),
+        status: w.status.as_str().into(),
+        score: w.score.map(|s| s as f32).unwrap_or(-1.0),
+        owned_platform: w.owned_platform.as_str().into(),
+        memo: w.memo.as_str().into(),
+        showcase: w.showcase.is_some(),
+        added_at: added_at.into(),
         ..Default::default()
     };
     let volume = if w.kind == "만화" {
@@ -1145,7 +1163,10 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, cache: Option<previews::Cache>
                 data.filter(&app);
                 if app.get_work_dialog() {
                     let id = app.get_work_info().id;
-                    let index = data.filtered.iter().position(|&i| data.works[i].id == id.as_str());
+                    let index = data
+                        .filtered
+                        .iter()
+                        .position(|&i| data.works[i].id == id.as_str());
                     drop(data);
                     if !id.is_empty() {
                         app.set_chosen_volume(app.get_work_info().volume_index);

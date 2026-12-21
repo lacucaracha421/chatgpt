@@ -36,8 +36,8 @@ export { PcTools, ToolRow }
 import { BookRun, VolumeTile } from "book_shelf.slint";
 import { Av, AvRow, AvField, PerformerView } from "performers.slint";
 export { Av, AvRow, AvField }
-import { WorkEdit, WorkEditor, WorkEntry } from "work_editor.slint";
-export { WorkEdit, WorkEntry }
+import { WorkEdit, WorkEditor, WorkEntry, AvInbox, AvInboxItem, AvInboxRow } from "work_editor.slint";
+export { WorkEdit, WorkEntry, AvInbox, AvInboxItem, AvInboxRow }
 import { AvJacket } from "av_jacket.slint";
 export { AvJacket }
 import { WorkShelf, WorkTile, WorkSection, WorkPosition } from "work_shelf.slint";
@@ -55,8 +55,8 @@ export { Recovery,RecoveryRow,TrashHub,TrashItem,Similarity }
 import { Sidebar } from "sidebar.slint";
 import { Options, GalleryStatus } from "options.slint";
 import { TagFilters, TagFilter } from "tag_filters.slint";
-import { Organizer, ReviewSection, OrganizeOption, OrganizerDialog, OrganizerBar } from "organizer.slint";
-export { Organizer, ReviewSection, OrganizeOption }
+import { Organizer, ReviewSection, OrganizeOption, ProposalCard, OrganizerDialog, OrganizerBar } from "organizer.slint";
+export { Organizer, ReviewSection, OrganizeOption, ProposalCard }
 import { Discovery, DiscoveryTile, DiscoveryDialog } from "discovery.slint";
 export { Discovery, DiscoveryTile }
 import { HomeDiscovery, HomeDiscoveryItem, LinkChoice, HomeDiscoveryDialog } from "home_discovery.slint";
@@ -75,6 +75,7 @@ import { Management, ManagementLayer } from "management.slint";
 export { AssetActions, Management, Transfer, Metadata, InspectorData }
 export { WorkLink, CharacterLink }
 import { Metadata, InspectorData, WorkLink, CharacterLink, Inspector, Detail, Facts, PostImage, TagChip } from "inspector.slint";
+import { AssetsSidebar } from "assets_sidebar.slint";
 import { Palette, MatchRow } from "palette.slint";
 export { Detail, Facts, MatchRow, PostImage, TagChip, TagFilter }
 import { FolderIndex, Folder, TreeRow, IndexTree } from "folder_index.slint";
@@ -90,8 +91,8 @@ export struct Day {
 }
 
 import { Action, Toolbar, ScrollRail } from "controls.slint";
-import { Archive, ArchiveNav, ArchiveTile, ArchiveSlot, ArchiveTag, ArchiveTags, ArchivePage, ArchiveIndex, ArchiveViewer } from "archive.slint";
-export { Archive, ArchiveNav, ArchiveTile, ArchiveSlot, ArchiveTag }
+import { Archive, ArchiveNav, ArchiveCrumb, ArchiveTile, ArchiveSlot, ArchiveTag, ArchiveTags, ArchivePage, ArchiveIndex, ArchiveViewer } from "archive.slint";
+export { Archive, ArchiveNav, ArchiveCrumb, ArchiveTile, ArchiveSlot, ArchiveTag }
 import { ViewerControls, VideoControls } from "viewer_controls.slint";
 export { VideoControls }
 
@@ -703,6 +704,9 @@ export component Trial inherits Window {
     in-out property <bool> groups: true;
     out property <bool> show-dates: groups && sort-mode < 2;
     in-out property <bool> info-open;
+    in-out property <bool> assets-sidebar-open: true;
+    in-out property <int> assets-sidebar-tab: 0;
+    private property <bool> assets-dock-active: !Archive.opened && !comics-open && !works-open && !home-open && !overview-open && area == 0 && current < 0 && !private-mode;
     in-out property <int> preferred-sort;
     in-out property <int> preferred-duration;
     in-out property <bool> preferred-info;
@@ -739,6 +743,7 @@ export component Trial inherits Window {
         tags-full = false;
         if (comics-open || works-open || home-open || overview-open) {navigate(0);return;}
         info-open = false;
+        if assets-dock-active && assets-sidebar-tab == 1 { assets-sidebar-tab = 0; }
         toolbar.cancel-search();
         browse(query,favorite,oldest,0);
         keys.focus();
@@ -754,7 +759,7 @@ export component Trial inherits Window {
     in property <int> facts-owner: -1;
     in property <bool> facts-failed;
     in property <bool> copied;
-    out property <int> facts-index: !Archive.opened && !comics-open && !works-open && !home-open && info-open && reveal-info && !loading ? info-index : -1;
+    out property <int> facts-index: !Archive.opened && !comics-open && !works-open && !home-open && (assets-dock-active ? (assets-sidebar-open && assets-sidebar-tab == 1) : info-open) && reveal-info && !loading ? info-index : -1;
     callback read-facts(int);
     callback copy-source();
     changed facts-index => {
@@ -831,7 +836,9 @@ export component Trial inherits Window {
     out property <length> grid-height: grid.height;
     in-out property <bool> collapsed <=> sidebar.collapsed;
     in-out property <length> sidebar-width <=> sidebar.expanded-width;
-    private property <length> dock-width: info-open ? (current >= 0 ? 340px : clamp(root.width * 0.21, 260px, 340px)) : 0px;
+    private property <length> dock-target: assets-dock-active ? (assets-sidebar-open ? clamp(root.width * 0.22, 276px, 320px) : 0px) : (info-open ? (current >= 0 ? 340px : clamp(root.width * 0.21, 260px, 340px)) : 0px);
+    private property <length> dock-width: dock-target;
+    out property <bool> grid-settled: grid-visible && !loading && current < 0 && dock-width == dock-target;
     animate dock-width { duration: root.reduced-motion ? 0ms : 200ms; easing: ease-out; }
     function reset() {
         if (!private-mode && !loading && current < 0) {
@@ -946,7 +953,11 @@ export component Trial inherits Window {
         keys.focus();
         if private-mode || loading || rows.length == 0 {return;}
         if op == "view" {if batch {view-marked();} else {open-at(i);}}
-        else if op == "info" {info-target = batch ? -1 : i; info-open = true; preferred-info = true;}
+        else if op == "info" {
+            info-target = batch ? -1 : i;
+            if assets-dock-active { assets-sidebar-open = true; assets-sidebar-tab = 1; }
+            else { info-open = true; preferred-info = true; }
+        }
         else if op == "clear" {clear-selection();}
         else if op == "all" {select-page();}
         else if op == "refresh" {folders-ready = false; request-counts(); reload-assets();}
@@ -957,8 +968,14 @@ export component Trial inherits Window {
     }
     function toggle-info() {
         info-target = -1;
-        info-open = !info-open;
-        preferred-info = info-open;
+        if assets-dock-active {
+            if !assets-sidebar-open { assets-sidebar-open = true; assets-sidebar-tab = 1; }
+            else if assets-sidebar-tab == 0 && (info-index >= 0 || multi-info) { assets-sidebar-tab = 1; }
+            else { assets-sidebar-open = false; }
+        } else {
+            info-open = !info-open;
+            preferred-info = info-open;
+        }
         options-open = false;
         keys.focus();
     }
@@ -988,29 +1005,20 @@ export component Trial inherits Window {
     in property <bool> library;
     in property <bool> catalog-error;
     in property <string> listing-error;
-    // Preload for the largest viewport. Sliding the cards must not trigger a
-    // layout pass or interrupt the current wheel gesture.
-    out property <length> shelf-span: series-shelf.visible ? series-shelf.travel : folder-shelf.travel;
-    private property <length> compact-top: folder-shelf.y +
-        (series-shelf.visible ? series-shelf.compact-height : folder-shelf.compact-height);
+    // Photo-first layout: top filmstrips replaced by always-open right AssetsSidebar.
+    out property <length> shelf-span: 0px;
+    private property <bool> show-series-subbar: root.grid-visible && root.in-series && !root.private-mode;
+    private property <length> compact-top: folder-shelf.y + (show-series-subbar ? 36px : 0px);
     out property <length> layout-height: self.height - compact-top - 35px;
     private property <bool> shelf-revealed;
     private property <float> reveal: shelf-revealed ? 1 : 0;
     animate reveal {duration: reduced-motion ? 0ms : 140ms; easing: ease-out;}
-    private property <length> shelf-slide: min(shelf-span, scroll-position) * (1 - reveal);
+    private property <length> shelf-slide: 0px;
     function toggle-shelf(open: bool) {
-        if shelf-span <= 0px {return;}
-        if scroll-position <= shelf-span {
-            glide(open ? 0px : shelf-span);
-        } else {
-            scroll-to(scroll-position);
-            shelf-revealed = open;
-        }
+        shelf-revealed = open;
         keys.focus();
     }
-    // A folder can change its shelf before its page arrives. Keep the
-    // previous thumbnails anchored until their replacements are published.
-    private property <length> next-grid-top:folder-shelf.y + (series-shelf.visible ? series-shelf.height : folder-shelf.height);
+    private property <length> next-grid-top: compact-top;
     private property <length> displayed-grid-top:52px;
     changed next-grid-top => {if !loading {displayed-grid-top=next-grid-top;}}
     changed loading => {if !loading {displayed-grid-top=next-grid-top;}}
@@ -1475,7 +1483,8 @@ export component Trial inherits Window {
         else if (current >= 0) { close-viewer(); }
         else if (group-index.editing) { keys.focus(); }
         else if (toolbar.editing) { toolbar.cancel-search(); }
-        else if (info-open) { toggle-info(); }
+        else if (assets-dock-active && assets-sidebar-open && assets-sidebar-tab == 1) { assets-sidebar-tab = 0; }
+        else if (!assets-dock-active && info-open) { toggle-info(); }
         else if (marked-count > 0) { clear-selection(); }
         else if (!private-mode && !loading && indexed && group-id != "") {
             clear-filters();
@@ -1899,16 +1908,16 @@ export component Trial inherits Window {
         x: sidebar.width; y: 0px; width: root.width - self.x; height: Graphite.title-height;
         total: root.total; library: root.library; editable: root.allow-asset-edit; query: root.query; favorite: root.favorite;
         oldest: root.oldest; private-mode: root.private-mode; loading: root.loading;
-        info-open: root.info-open; menu-open: root.options-open; expanded: root.maximized;
+        info-open: root.assets-dock-active ? root.assets-sidebar-open : root.info-open; menu-open: root.options-open; expanded: root.maximized;
         area: root.area; overview: root.overview-open;
         count: root.places-loading || root.places-error ? -1 : root.places.length;
         back => { if root.area == 4 {root.show-home(root.group-id);} else {root.navigate-back();} }
         global-search => {root.open-find();}
         folder: root.private-mode ? "" : root.overview-open && root.area == 1 ? ArtistHub.title : root.indexed || root.area == 4 ? root.group-name : root.folder-name;
         direct-only: root.direct-only;
-        hide-media: series-shelf.visible && SeriesHub.filter == "excluded";
-        media-busy: root.folder-saving || (series-shelf.visible && (root.series-loading || SeriesHub.saving));
-        custom-title:series-shelf.visible;
+        hide-media: root.show-series-subbar && SeriesHub.filter == "excluded";
+        media-busy: root.folder-saving || (root.show-series-subbar && (root.series-loading || SeriesHub.saving));
+        custom-title: root.show-series-subbar;
         scope(direct) => { root.direct-only = direct; root.browse(root.query,root.favorite,root.oldest,0); }
         media: root.media-filter;
         sorting: root.sort-mode == 1 ? "오래된순" : root.sort-mode == 2 ? "좋아요순" : root.sort-mode == 3 ? "랜덤" : "";
@@ -2024,11 +2033,12 @@ export component Trial inherits Window {
         scroll-event(e) => { root.wheel(-e.delta-y); return accept; }
     }
     folder-shelf := FolderShelf {
-        slide: self.has-children ? root.shelf-slide : 0px;
+        visible: false;
+        slide: 0px;
         toggle(open) => {root.toggle-shelf(open);}
         x: grid.x; y: tag-bar.y + (root.show-tag ? tag-bar.height : 0px); width: grid.width;
         folders: root.folders;
-        selected: root.grid-visible && root.area == 0 && !root.in-series && !root.private-mode ? root.folder-id : "";
+        selected: "";
         safe-only: root.safe-only; available: !root.loading && !root.folder-saving;
         editable: root.allow-asset-edit;
         direct-only: root.direct-only;
@@ -2037,24 +2047,55 @@ export component Trial inherits Window {
         pick(i) => {root.pick-folder(i);}
         shortcut(e) => {root.nav-key(e)}
     }
-    if series-shelf.visible && toolbar.title-space>0px: SeriesToolbar {
+    if root.show-series-subbar && toolbar.title-space>0px: SeriesToolbar {
         x:toolbar.x; width:toolbar.title-space; y:0px; height:toolbar.height;
         matching:root.matching-count; selection:root.marked-indices;
         folders:root.folders; pick(i)=>{root.pick-folder(i);}
         available:!root.loading && !root.folder-saving && !root.series-loading && !SeriesHub.saving;
     }
     series-shelf := SeriesShelf {
-        slide: self.visible ? root.shelf-slide : 0px;
+        visible: false;
+        slide: 0px;
         toggle(open) => {root.toggle-shelf(open);}
         folders:root.folders; matching:root.matching-count;
         pick(i)=>{root.pick-folder(i);}
         selection: root.marked-indices;
         x: grid.x; y: folder-shelf.y; width: grid.width;
-        visible: root.grid-visible && root.in-series && !root.private-mode;
         available: !root.loading && !root.folder-saving && !SeriesHub.saving;
         loading-series: root.series-loading;
         safe-only: root.safe-only;
         shortcut(e) => {root.nav-key(e)}
+    }
+    // Compact 36px series scope subbar replacing the 187px filmstrip
+    if root.show-series-subbar: Rectangle {
+        x: grid.x; y: folder-shelf.y; width: grid.width; height: 36px;
+        background: Graphite.bg;
+        Rectangle { y: parent.height - 1px; height: 1px; background: Graphite.border; }
+        HorizontalLayout {
+            x: 12px; y: 4px; height: 28px; spacing: 4px; alignment: start;
+            for sc in [
+                {k: "all", l: "전체", c: SeriesHub.total},
+                {k: "unclassified", l: "미정리", c: SeriesHub.unclassified},
+                {k: "extras", l: "미등록", c: SeriesHub.extras},
+                {k: "excluded", l: "제외", c: SeriesHub.excluded}
+            ]: Rectangle {
+                visible: sc.k == "all" || (sc.k == "excluded" ? (SeriesHub.excluded > 0 || SeriesHub.filter == "excluded") : (SeriesHub.editable && (sc.c > 0 || SeriesHub.filter == sc.k)));
+                width: self.visible ? (sc-txt.preferred-width + 18px) : 0px;
+                height: 28px; border-radius: Graphite.mark-radius;
+                background: (SeriesHub.at-root && SeriesHub.filter == sc.k) ? Graphite.selected : sh.has-hover ? Graphite.hover : transparent;
+                sc-txt := Text {
+                    text: sc.l + (sc.c > 0 ? " " + SeriesHub.number(sc.c) : "");
+                    font-size: Graphite.meta;
+                    font-weight: (SeriesHub.at-root && SeriesHub.filter == sc.k) ? 650 : 500;
+                    color: (SeriesHub.at-root && SeriesHub.filter == sc.k) ? Graphite.ink : Graphite.muted;
+                    horizontal-alignment: center; vertical-alignment: center;
+                }
+                sh := TouchArea {
+                    mouse-cursor: pointer; accessible-role: button; accessible-label: sc.l;
+                    clicked => { SeriesHub.select(sc.k, ""); }
+                }
+            }
+        }
     }
     grid := TouchArea {
         visible: root.grid-visible;
@@ -2068,8 +2109,10 @@ export component Trial inherits Window {
         if root.total > 0 && !root.loading: TouchArea {
             clicked => {
                 root.clear-selection();
-                root.info-open = false;
-                root.preferred-info = false;
+                if !root.assets-dock-active {
+                    root.info-open = false;
+                    root.preferred-info = false;
+                }
                 toolbar.cancel-search();
                 keys.focus();
             }
@@ -2330,7 +2373,79 @@ export component Trial inherits Window {
     if Metadata.editing: TouchArea {
         scroll-event(_) => {return accept;}
     }
-    if !Archive.opened && !root.comics-open && !root.works-open && !root.home-open && !root.overview-open && !VideoControls.expanded && root.dock-width > 0px: Inspector {
+    if root.assets-dock-active && root.assets-sidebar-open && root.dock-width > 0px: AssetsSidebar {
+        x: root.width - root.dock-width; y: 52px;
+        width: root.dock-width; height: root.height - 52px;
+        in-series: root.in-series;
+        editable: root.allow-asset-edit;
+        safe-only: root.safe-only;
+        available: !root.loading && !root.folder-saving && !SeriesHub.saving;
+        folders: root.folders;
+        folder-id: root.folder-id;
+        folder-name: root.folder-name;
+        total-assets: root.total;
+        direct-only: root.direct-only;
+        asset-selected: root.info-index >= 0;
+        asset-multiple: root.multi-info;
+        active-tab <=> root.assets-sidebar-tab;
+        pick-folder(i) => { root.pick-folder(i); }
+        new-series => { Management.new-series(root.folder-id); }
+        toggle-scope(direct) => { toolbar.cancel-search(); toolbar.scope(direct); }
+        close-panel => { root.assets-sidebar-open = false; }
+        if root.assets-sidebar-tab == 1 && (root.info-index >= 0 || root.multi-info): Inspector {
+            x: 0px; y: 44px; width: parent.width; height: parent.height - 44px;
+            embedded: true;
+            library: root.library;
+            selected: root.info-index >= 0 || root.multi-info; viewing: false;
+            masked: root.private-mode || (!root.multi-info && root.info-index >= 0 && root.info-index == root.masked-index);
+            title: root.reveal-info ? root.titles[root.info-index] : "";
+            liked: root.reveal-info && root.likes[root.info-index];
+            detail: root.reveal-info ? root.details[root.info-index] : {artist:"",handle:"",published:"",file:"",collected:"",filename:"",kind:""};
+            close-panel => { root.assets-sidebar-open = false; }
+            open => { root.open-at(root.info-index); }
+            marked-indices: root.info-target < 0 ? root.marked-indices : [];
+            previews: root.previews; titles: root.titles; masked-index: root.masked-index;
+            folder-page(id,name) => {root.visit(2,id,name);}
+            open-marked(i) => {root.subset-position = i; root.open-at(root.marked-indices[i]);}
+            clear-marks => {root.clear-selection(); keys.focus();}
+            toggle-like => {root.asset-command(root.likes[root.info-index] ? "unlike" : "like",root.info-index);}
+            classification: root.in-series && SeriesHub.editable && SeriesHub.filter != "excluded" && !root.post-mode && !root.series-loading;
+            classify(op,id) => {
+                if root.reveal-info && root.facts-owner == root.info-index {
+                    if op=="character-edit" {SeriesHub.revise(id);}
+                    else {AssetActions.character-source(op,[root.info-index],id);}
+                }
+            }
+            facts: root.facts;
+            siblings: root.siblings;
+            tags: root.tags;
+            related-failed: root.related-failed;
+            open-sibling(index) => {
+                root.subset-position = -1;
+                root.post-image(index);
+                if root.post-mode { root.info-open = true; }
+            }
+            browse-tag(index) => {root.browse-tag(index);}
+            privacy => { root.toggle-privacy(); }
+            dismiss => { root.navigate-back(); }
+            pending: root.facts-index != root.facts-owner;
+            failed: root.facts-failed;
+            copied: root.copied;
+            copy-source => { root.copy-source(); }
+            open-source => { InspectorData.open-source(root.info-index); }
+            can-link-work: WorkEdit.available && root.allow-asset-edit && !root.safe-only && root.reveal-info && !root.multi-info;
+            link-work => {
+                if root.reveal-info && !root.multi-info && !root.safe-only && root.info-index>=0 { WorkEdit.act("asset",AssetActions.asset-id(root.info-index)); }
+            }
+            open-work(id) => { root.show-work(-1,id); }
+            artist-page => {
+                if (root.facts-index >= 0 && root.facts-index == root.facts-owner && root.facts.artist-id != "") {
+                    root.visit(3,root.facts.artist-id,root.facts.artist-name);
+                }
+            }
+        }
+    }
+    if !root.assets-dock-active && !Archive.opened && !root.comics-open && !root.works-open && !root.home-open && !root.overview-open && !VideoControls.expanded && root.dock-width > 0px: Inspector {
         x: root.width - root.dock-width; y: root.current >= 0 ? 0px : 52px;
         width: root.dock-width; height: root.height - self.y;
         library: root.library;
@@ -2765,6 +2880,8 @@ export component Trial inherits Window {
         edit-dock: WorkEdit.opened && WorkEdit.docked;
         links-enabled: !root.safe-only;
         edit(tab) => {WorkEdit.act("inspect",tab);}
+        save-record(field, val) => {WorkEdit.act("quick-record", field + ":" + val);}
+        toggle-showcase => {WorkEdit.act("quick-showcase", "");}
         width: parent.width; height: parent.height;
         visible: root.work-dialog && !root.private-mode && !root.work-failed;
         works: root.work-rows; index: root.work-index; category: root.work-category;
@@ -2788,6 +2905,10 @@ export component Trial inherits Window {
                 root.show-work(target,"");
             }
         }
+    }
+    public function record-saved() {
+        work-view.flash-saved();
+        if works-open && !private-mode {read-works();}
     }
     public function work-trashed() {
         close-work();

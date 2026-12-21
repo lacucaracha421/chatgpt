@@ -1,13 +1,14 @@
 import { BusyDelay } from "busy.slint";
-import {Graphite} from "graphite.slint";
-import {Action, MediaSwitch, ScrollRail} from "controls.slint";
-import {IndexScroll} from "folder_index.slint";
-import {VideoControls, PlayerRange} from "viewer_controls.slint";
+import { Graphite, SegmentTrack } from "graphite.slint";
+import { Action, MediaSwitch, ScrollRail } from "controls.slint";
+import { IndexScroll } from "folder_index.slint";
+import { VideoControls, PlayerRange } from "viewer_controls.slint";
 
-export struct ArchiveNav {index:int,branch:bool,expanded:bool,name:string,kind:string,depth:int,count:int,active:bool,offline:bool}
-export struct ArchiveTile {name:string,meta:string,tags:string,folder:bool,video:bool,favorite:bool,marked:bool,cover:image,duration:int,resume:int}
-export struct ArchiveSlot { column:int, top:length, height:length }
-export struct ArchiveTag { name:string,initial:bool,chosen:bool }
+export struct ArchiveNav { index:int, branch:bool, expanded:bool, name:string, kind:string, depth:int, count:int, active:bool, offline:bool }
+export struct ArchiveCrumb { name:string, path:string }
+export struct ArchiveTile { name:string, meta:string, tags:string, size-text:string, dim-text:string, date-text:string, path-text:string, folder:bool, video:bool, favorite:bool, marked:bool, cover:image, duration:int, resume:int }
+export struct ArchiveSlot { column:int, x:length, width:length, top:length, height:length }
+export struct ArchiveTag { name:string, initial:bool, chosen:bool }
 export global Archive {
     in-out property <string> tag-mode;
     in-out property <[ArchiveTag]> tags;
@@ -18,6 +19,20 @@ export global Archive {
     in-out property <int> columns:5;
     in-out property <bool> masonry:true;
     in-out property <bool> captions;
+    in-out property <bool> list-view;
+    in-out property <bool> folders-collapsed;
+    in-out property <bool> show-all-folders;
+    in property <int> folder-count;
+    in property <length> files-y: -1px;
+    in-out property <bool> drawer-open;
+    in-out property <int> inspected: -1;
+    in-out property <string> nav-filter;
+    in-out property <bool> tags-folded;
+    in property <int> tag-start: -1;
+    in property <bool> has-tags;
+    in property <[ArchiveCrumb]> crumbs;
+    callback filter-nav(string);
+    callback toggle-tags();
     in property <[ArchiveSlot]> slots;
     in property <length> extent;
     in property <int> measured;
@@ -76,406 +91,808 @@ component Copy inherits Text {
 export component ArchiveIndex inherits Rectangle {
     callback focus-page();
     private property <length> offset;
-    private property <length> limit:max(0px, Archive.nav.length * 34px + 38px - self.height);
-    private property <int> first:max(0,floor((min(offset,limit) - 38px) / 34px));
+    private property <length> tag-extra: Archive.has-tags && Archive.tag-start >= 0 ? 34px : 0px;
+    private property <length> content-h: Archive.nav.length * 34px + 72px + tag-extra;
+    private property <length> limit: max(0px, content-h - self.height);
+    private property <int> first: max(0, floor((min(offset, limit) - 72px) / 34px));
+    private property <string> filter-text: Archive.nav-filter;
+    changed filter-text => { if nav-search.text != filter-text { nav-search.text = filter-text; } }
     clip:true;
-    TouchArea {scroll-event(e)=>{root.offset=clamp(root.offset - e.delta-y,0px,root.limit);return accept;}}
-    Copy {x:15px;y:74px - min(root.offset,root.limit);height:30px;width:parent.width - 60px;text:"연결 폴더";color:Graphite.muted;font-size:Graphite.meta;font-weight:600;}
-    Action {x:parent.width - 43px;y:73px - min(root.offset,root.limit);width:32px;height:30px;label:"폴더 연결";icon-only:true;icon:"M8 2V14M2 8H14";
-        busy:Archive.busy;trigger=>{Archive.request("connect",-1,"");root.focus-page();}}
-    for j in max(0,min(Archive.nav.length - root.first,ceil(root.height/34px)+3)): Rectangle {
-        private property <int> idx:root.first+j;
-        private property <ArchiveNav> entry:Archive.nav[idx];
-        x:8px;y:idx*34px + (idx>=2 ? 38px : 0px) - min(root.offset,root.limit);
-        height:32px;width:parent.width - 16px;border-radius:Graphite.control-radius;
+    TouchArea { scroll-event(e) => { root.offset = clamp(root.offset - e.delta-y, 0px, root.limit); return accept; } }
+    Copy { x:15px; y:74px - min(root.offset, root.limit); height:30px; width:parent.width - 60px; text:"연결 폴더"; color:Graphite.muted; font-size:Graphite.meta; font-weight:600; }
+    Action { x:parent.width - 43px; y:73px - min(root.offset, root.limit); width:32px; height:30px; label:"폴더 연결"; icon-only:true; icon:"M8 2V14M2 8H14";
+        busy:Archive.busy; trigger=>{ Archive.request("connect", -1, ""); root.focus-page(); } }
+    Rectangle {
+        x:8px; y:106px - min(root.offset, root.limit); width:parent.width - 16px; height:28px;
+        border-radius:Graphite.control-radius; background:Graphite.surface;
+        border-width:1px; border-color:nav-search.has-focus ? Graphite.focus : Graphite.border;
+        Path { x:8px; width:13px; height:13px; viewbox-width:16; viewbox-height:16; stroke:Graphite.muted; stroke-width:1.4px; fill:transparent;
+            commands:"M11 6.5 A4.5 4.5 0 1 0 2 6.5 A4.5 4.5 0 1 0 11 6.5 M10 10L14.5 14.5"; }
+        if nav-search.text == "": Copy { x:26px; text:"폴더 찾기"; font-size:Graphite.meta; color:Graphite.muted; }
+        nav-search := TextInput {
+            x:26px; width:parent.width - 48px; single-line:true; accessible-label:"폴더 찾기";
+            color:Graphite.ink; vertical-alignment:center; font-size:Graphite.meta;
+            edited => { Archive.filter-nav(self.text); root.offset = 0px; }
+        }
+        if nav-search.text != "": Action {
+            x:parent.width - 24px; width:22px; height:24px; icon-only:true; label:"검색 지우기"; icon:"M4 4L12 12 M4 12L12 4";
+            trigger => { nav-search.text = ""; Archive.filter-nav(""); root.offset = 0px; root.focus-page(); }
+        }
+    }
+    if Archive.has-tags && Archive.tag-start >= 0: Rectangle {
+        x:8px; y:Archive.tag-start * 34px + 72px - min(root.offset, root.limit);
+        height:30px; width:parent.width - 16px; border-radius:Graphite.control-radius;
+        background:tag-head-hit.has-hover ? Graphite.hover : transparent;
+        Copy { x:8px; width:parent.width - 36px; text:"태그"; color:Graphite.muted; font-size:Graphite.meta; font-weight:600; }
+        Path { x:parent.width - 22px; width:14px; height:14px; viewbox-width:16; viewbox-height:16; stroke:Graphite.muted; stroke-width:1.4px; fill:transparent;
+            commands:Archive.tags-folded ? "M6 4L10 8L6 12" : "M4 6L8 10L12 6"; }
+        tag-head-hit := TouchArea {
+            mouse-cursor:pointer; accessible-role:button; accessible-label:Archive.tags-folded ? "태그 펼치기" : "태그 접기";
+            clicked => { Archive.toggle-tags(); root.focus-page(); }
+        }
+    }
+    for j in max(0, min(Archive.nav.length - root.first, ceil(root.height / 34px) + 4)): Rectangle {
+        private property <int> idx: root.first + j;
+        private property <ArchiveNav> entry: Archive.nav[idx];
+        private property <bool> is-tag-row: Archive.has-tags && Archive.tag-start >= 0 && idx >= Archive.tag-start;
+        private property <length> header-shift: Archive.nav-filter != "" ? 140px : idx < 2 ? 0px : is-tag-row ? 106px : 72px;
+        x:8px; y:idx * 34px + header-shift - min(root.offset, root.limit);
+        height:32px; width:parent.width - 16px; border-radius:Graphite.control-radius;
         background:entry.active ? Graphite.selected : hit.has-hover ? Graphite.hover : transparent;
-        icon := Path {x:(parent.entry.kind=="folder" ? 27px : 8px)+min(5,parent.entry.depth)*11px;width:15px;height:15px;viewbox-width:16;viewbox-height:16;stroke:parent.entry.offline ? Graphite.ochre : Graphite.secondary;stroke-width:1.25px;fill:transparent;
-            commands:parent.idx==0 ? "M8 14L2 8C-2 2 5 0 8 4C11 0 18 2 14 8Z" : parent.idx==1 ? "M14.5 8A6.5 6.5 0 1 1 1.5 8A6.5 6.5 0 1 1 14.5 8M8 4V8L11 10" :
-                parent.entry.kind=="tag" ? "M6 2L4 14M12 2L10 14M2 6H14M2 10H14" : "M1 3H6L8 5H15V14H1ZM1 7H15";}
-        Copy {x:icon.x+23px;width:max(0px,parent.width - self.x - count.width - 12px);text:parent.entry.name;color:parent.entry.active ? Graphite.ink : Graphite.secondary;}
-        count := Copy {x:parent.width - self.width - 7px;width:self.preferred-width;text:parent.entry.offline ? "오프라인" : parent.entry.count<0 ? "" : ""+parent.entry.count;font-size:Graphite.meta;color:Graphite.muted;}
-        hit := TouchArea {enabled:!Archive.busy;mouse-cursor:pointer;accessible-role:button;accessible-label:parent.entry.name;
-            clicked=>{Archive.request("nav",parent.idx,"");root.focus-page();}}
+        icon := Path {
+            x:(parent.entry.kind == "folder" ? 27px : 8px) + min(5, parent.entry.depth) * 11px;
+            width:15px; height:15px; viewbox-width:16; viewbox-height:16;
+            stroke:parent.entry.offline ? Graphite.ochre : Graphite.secondary; stroke-width:1.25px; fill:transparent;
+            commands:parent.entry.kind == "favorites" ? "M8 14L2 8C-2 2 5 0 8 4C11 0 18 2 14 8Z"
+                : parent.entry.kind == "recent" ? "M14.5 8A6.5 6.5 0 1 1 1.5 8A6.5 6.5 0 1 1 14.5 8M8 4V8L11 10"
+                : parent.entry.kind == "tag" ? "M6 2L4 14M12 2L10 14M2 6H14M2 10H14"
+                : "M1 3H6L8 5H15V14H1ZM1 7H15";
+        }
+        Copy {
+            x:icon.x + 23px;
+            width:max(0px, parent.width - self.x - (entry.offline ? 58px : count.width + 12px));
+            text:parent.entry.name;
+            color:parent.entry.active ? Graphite.ink : Graphite.secondary;
+        }
+        if entry.offline: Rectangle {
+            x:parent.width - 52px; width:46px; height:18px;
+            border-radius:9px; background:Graphite.ochre.with-alpha(0.18);
+            Text { text:"오프라인"; font-size:10px; font-weight:600; color:Graphite.ochre; horizontal-alignment:center; vertical-alignment:center; }
+        }
+        count := Copy {
+            visible:!entry.offline;
+            x:parent.width - self.width - 7px; width:self.preferred-width;
+            text:parent.entry.count < 0 ? "" : "" + parent.entry.count;
+            font-size:Graphite.meta; color:Graphite.muted;
+        }
+        hit := TouchArea {
+            enabled:!Archive.busy; mouse-cursor:pointer; accessible-role:button; accessible-label:parent.entry.name;
+            clicked => { Archive.request("nav", parent.idx, ""); root.focus-page(); }
+        }
         if entry.branch: Action {
-            x:icon.x - 26px;width:25px;height:28px;icon-only:true;
+            x:icon.x - 26px; width:25px; height:28px; icon-only:true;
             label:parent.entry.name + (parent.entry.expanded ? " 접기" : " 펼치기");
             icon:parent.entry.expanded ? "M4 6L8 10L12 6" : "M6 4L10 8L6 12";
             enabled:!Archive.busy;
-            trigger=>{Archive.request("toggle",parent.idx,"");root.focus-page();}
+            trigger => { Archive.request("toggle", parent.idx, ""); root.focus-page(); }
         }
     }
-    if root.limit>0px:IndexScroll {x:parent.width - self.width;limit:root.limit;offset:min(root.offset,root.limit);move-to(y)=>{root.offset=y;}}
+    if root.limit > 0px: IndexScroll { x:parent.width - self.width; limit:root.limit; offset:min(root.offset, root.limit); move-to(y) => { root.offset = y; } }
 }
 
 export component ArchivePage inherits Rectangle {
     progress := BusyDelay { active: Archive.busy; }
     in property <bool> expanded;
     in property <bool> reduced-motion;
-    callback minimize();callback maximize();callback quit();
-    callback dismiss(); callback privacy();callback global-find(); callback focus-page(); callback pause();callback mute();
+    callback minimize(); callback maximize(); callback quit();
+    callback dismiss(); callback privacy(); callback global-find(); callback focus-page(); callback pause(); callback mute();
     private property <string> menu;
     private property <int> target:-1;
-    private property <ArchiveTile> item:Archive.tiles[target];
+    private property <ArchiveTile> item: Archive.tiles[target];
+    private property <ArchiveTile> insp: Archive.tiles[max(0, Archive.inspected)];
     private property <length> mx;
     private property <length> my;
     private property <string> dialog;
-    private property <bool> typing:dialog=="rename";
-    private property <bool> danger:dialog=="trash"||dialog=="disconnect";
-    private property <int> revision:Archive.revision;
-    private property <int> current:Archive.current;
-    private property <length> cell:(self.width - 32px)/Archive.columns;
-    private property <length> limit:max(0px,Archive.extent - grid.height);
-    private property <length> offset:clamp(Archive.scroll,0px,limit);
-    private property <int> first:Archive.begin;
-    private property <int> end:min(Archive.end,Archive.tiles.length,Archive.slots.length);
-    private property <{cell:length, masonry:bool, captions:bool, revision:int}> geometry:{
-        cell:cell,masonry:Archive.masonry,captions:Archive.captions,revision:revision
+    private property <bool> typing: dialog == "rename";
+    private property <bool> danger: dialog == "trash" || dialog == "disconnect";
+    private property <int> revision: Archive.revision;
+    private property <int> current: Archive.current;
+    private property <length> limit: max(0px, Archive.extent - grid.height);
+    private property <length> offset: clamp(Archive.scroll, 0px, limit);
+    private property <int> first: Archive.begin;
+    private property <int> end: min(Archive.end, Archive.tiles.length, Archive.slots.length);
+    private property <{w:length, masonry:bool, list:bool, captions:bool, cols:int, fcol:bool, fall:bool, revision:int}> geometry: {
+        w:grid.width, masonry:Archive.masonry, list:Archive.list-view, captions:Archive.captions,
+        cols:Archive.columns, fcol:Archive.folders-collapsed, fall:Archive.show-all-folders, revision:revision
     };
-    private property <int> measured:Archive.measured;
-    changed measured=>{if Archive.opened && Archive.masonry && !reflow.running {reflow.running=true;}}
-    reflow:=Timer {
-        interval:32ms;running:false;
-        triggered=>{
-            self.running=false;
-            if Archive.opened && Archive.masonry {
-                Archive.arrange(root.cell);
-                Archive.range(root.offset,grid.height);
+    private property <int> measured: Archive.measured;
+    changed measured => { if Archive.opened && Archive.masonry && !Archive.list-view && !reflow.running { reflow.running = true; } }
+    reflow := Timer {
+        interval:32ms; running:false;
+        triggered => {
+            self.running = false;
+            if Archive.opened && Archive.masonry && !Archive.list-view {
+                Archive.arrange(grid.width);
+                Archive.range(root.offset, grid.height);
             }
         }
     }
-    changed geometry=>{
+    changed geometry => {
         if Archive.opened {
-            Archive.arrange(cell);
-            Archive.range(offset,grid.height);
+            Archive.arrange(grid.width);
+            Archive.range(offset, grid.height);
         }
     }
-    private property <{top:length,height:length}> range:{top:offset,height:grid.height};
-    changed range=>{if Archive.opened {Archive.range(offset,grid.height);}}
-    changed revision=>{search.text=Archive.search;menu="";dialog="";}
-    changed current=>{if current>=0 {reveal(current);}}
-    function reveal(i:int){
-        if i<0 || i>=Archive.slots.length {return;}
-        let entry=Archive.slots[i];
-        Archive.scroll=clamp(entry.top<offset || entry.height>grid.height ? entry.top : max(offset,entry.top+entry.height - grid.height),0px,limit);
+    private property <{top:length, height:length}> range: { top:offset, height:grid.height };
+    changed range => { if Archive.opened { Archive.range(offset, grid.height); } }
+    changed revision => { search.text = Archive.search; menu = ""; dialog = ""; }
+    changed current => { if current >= 0 { reveal(current); } }
+    function reveal(i:int) {
+        if i < 0 || i >= Archive.slots.length { return; }
+        let entry = Archive.slots[i];
+        Archive.scroll = clamp(entry.top < offset || entry.height > grid.height ? entry.top : max(offset, entry.top + entry.height - grid.height), 0px, limit);
     }
     function activate(i:int) {
-        if i<0 || i>=Archive.tiles.length || Archive.busy {return;}
-        focus-page();Archive.cursor=i;
-        if Archive.tiles[i].folder {Archive.request("folder",i,"");}
-        else if Archive.marked>0 {Archive.request("select",i,"");}
-        else {Archive.view(i);}
+        if i < 0 || i >= Archive.tiles.length || Archive.busy { return; }
+        focus-page(); Archive.cursor = i;
+        if Archive.tiles[i].folder { Archive.request("folder", i, ""); }
+        else if Archive.marked > 0 { Archive.request("select", i, ""); }
+        else { Archive.view(i); }
     }
-    function popup(kind:string,i:int,x:length,y:length){
-        if Archive.busy {return;}
-        focus-page();target=i;mx=x;my=y;menu=kind;
+    function inspect-item(i:int) {
+        if i < 0 || i >= Archive.tiles.length || Archive.tiles[i].folder { return; }
+        Archive.inspected = i;
+        Archive.drawer-open = true;
     }
-    function ask(op:string,i:int){
-        if op=="tags" || op=="untag" {menu="";Archive.edit-tags(op,i);return;}
-        menu="";target=i;dialog=op;draft.text=op=="rename" ? Archive.root-name : "";
-        if typing {draft.focus();}else{focus-page();}
+    function popup(kind:string, i:int, x:length, y:length) {
+        if Archive.busy { return; }
+        focus-page(); target = i; mx = x; my = y; menu = kind;
     }
-    function submit(){
-        if dialog=="" || (typing && draft.text==""){return;}
-        Archive.request(dialog,target,draft.text);dialog="";draft.text="";focus-page();
+    function ask(op:string, i:int) {
+        if op == "tags" || op == "untag" { menu = ""; Archive.edit-tags(op, i); return; }
+        menu = ""; target = i; dialog = op; draft.text = op == "rename" ? Archive.root-name : "";
+        if typing { draft.focus(); } else { focus-page(); }
     }
-    public function reset(){
-        if VideoControls.expanded {VideoControls.expand(false);}
-        if Archive.current>=0 {Archive.view(-1);}
-        menu="";dialog="";search.text="";draft.text="";
+    function submit() {
+        if dialog == "" || (typing && draft.text == "") { return; }
+        Archive.request(dialog, target, draft.text); dialog = ""; draft.text = ""; focus-page();
     }
-    public function back()->bool {
-        if Archive.viewer-menu!="" {Archive.viewer-menu="";return true;}
-        if Archive.tag-mode!="" {Archive.tag-mode="";Archive.tags=[];focus-page();return true;}
-        if dialog!="" {dialog="";focus-page();return true;}
-        if menu!="" {menu="";return true;}
-        if VideoControls.expanded {VideoControls.expand(false);return true;}
-        if Archive.current>=0 {Archive.view(-1);return true;}
-        if Archive.busy {return true;}
-        if Archive.marked>0 {Archive.request("clear",-1,"");return true;}
-        if search.has-focus || search.text!="" {search.text="";Archive.request("search",-1,"");focus-page();return true;}
-        if Archive.history {Archive.request("back",-1,"");return true;}
+    public function reset() {
+        if VideoControls.expanded { VideoControls.expand(false); }
+        if Archive.current >= 0 { Archive.view(-1); }
+        Archive.drawer-open = false; Archive.inspected = -1;
+        menu = ""; dialog = ""; search.text = ""; draft.text = "";
+    }
+    public function back() -> bool {
+        if Archive.viewer-menu != "" { Archive.viewer-menu = ""; return true; }
+        if Archive.tag-mode != "" { Archive.tag-mode = ""; Archive.tags = []; focus-page(); return true; }
+        if dialog != "" { dialog = ""; focus-page(); return true; }
+        if menu != "" { menu = ""; return true; }
+        if VideoControls.expanded { VideoControls.expand(false); return true; }
+        if Archive.current >= 0 { Archive.view(-1); return true; }
+        if Archive.drawer-open { Archive.drawer-open = false; return true; }
+        if Archive.busy { return true; }
+        if Archive.marked > 0 { Archive.request("clear", -1, ""); return true; }
+        if search.has-focus || search.text != "" { search.text = ""; Archive.request("search", -1, ""); focus-page(); return true; }
+        if Archive.history { Archive.request("back", -1, ""); return true; }
         return false;
     }
-    public function key(e:KeyEvent)->EventResult {
-        if e.text==Key.F8 {privacy();return accept;}
-        if e.text==Key.Escape {dismiss();return accept;}
-        if Archive.tag-mode!="" || Archive.viewer-menu!="" {return accept;}
-        if dialog!="" {if e.text==Key.Return && !danger {submit();} return accept;}
-        if menu!="" || Archive.busy {return accept;}
-        if Archive.current>=0 {
-            if e.text==Key.LeftArrow {Archive.step(-1);}
-            if e.text==Key.RightArrow {Archive.step(1);}
+    public function key(e:KeyEvent) -> EventResult {
+        if e.text == Key.F8 { privacy(); return accept; }
+        if e.text == Key.Escape { dismiss(); return accept; }
+        if Archive.tag-mode != "" || Archive.viewer-menu != "" { return accept; }
+        if dialog != "" { if e.text == Key.Return && !danger { submit(); } return accept; }
+        if menu != "" || Archive.busy { return accept; }
+        if Archive.current >= 0 {
+            if e.text == Key.LeftArrow { Archive.step(-1); }
+            if e.text == Key.RightArrow { Archive.step(1); }
             if Archive.tiles[Archive.current].video {
-                if e.text==Key.Space {pause();}
-                if e.text=="m" || e.text=="M" {mute();}
-                if e.text==Key.UpArrow || e.text==Key.DownArrow {VideoControls.seek(clamp(VideoControls.position-ms+(e.text==Key.UpArrow ? 5000 : -5000),0,max(0,VideoControls.duration-ms - 1)));}
+                if e.text == Key.Space { pause(); }
+                if e.text == "m" || e.text == "M" { mute(); }
+                if e.text == Key.UpArrow || e.text == Key.DownArrow { VideoControls.seek(clamp(VideoControls.position-ms + (e.text == Key.UpArrow ? 5000 : -5000), 0, max(0, VideoControls.duration-ms - 1))); }
             }
-            if e.text=="f" || e.text=="F" {VideoControls.expand(!VideoControls.expanded);}
+            if e.text == "f" || e.text == "F" { VideoControls.expand(!VideoControls.expanded); }
             return accept;
         }
-        if e.modifiers.control && (e.text=="q"||e.text=="Q"){global-find();return accept;}
-        if e.modifiers.control && (e.text=="f"||e.text=="F"){search.focus();return accept;}
-        if e.modifiers.control && (e.text=="a"||e.text=="A"){Archive.request("all",-1,"");return accept;}
-        if e.text==Key.F5 {Archive.request(Archive.folder ? "scan" : "load",-1,"");return accept;}
-        if e.text==Key.Backspace {dismiss();return accept;}
-        if Archive.tiles.length==0 {return accept;}
-        if e.text==Key.Return {activate(max(0,Archive.cursor));return accept;}
-        if e.text==Key.Space {Archive.request("select",Archive.cursor,"");return accept;}
-        let dx=e.text==Key.RightArrow ? 1 : e.text==Key.LeftArrow ? -1 : 0;
-        let dy=e.text==Key.DownArrow ? 1 : e.text==Key.UpArrow ? -1 : 0;
-        if dx!=0 || dy!=0 {Archive.cursor=Archive.move-cursor(dx,dy);reveal(Archive.cursor);}
+        if e.modifiers.control && (e.text == "q" || e.text == "Q") { global-find(); return accept; }
+        if e.modifiers.control && (e.text == "f" || e.text == "F") { search.focus(); return accept; }
+        if e.modifiers.control && (e.text == "a" || e.text == "A") { Archive.request("all", -1, ""); return accept; }
+        if e.text == Key.F5 { Archive.request(Archive.folder ? "scan" : "load", -1, ""); return accept; }
+        if e.text == Key.Backspace { dismiss(); return accept; }
+        if Archive.tiles.length == 0 { return accept; }
+        if e.text == Key.Return { activate(max(0, Archive.cursor)); return accept; }
+        if e.text == Key.Space { Archive.request("select", Archive.cursor, ""); return accept; }
+        let dx = e.text == Key.RightArrow ? 1 : e.text == Key.LeftArrow ? -1 : 0;
+        let dy = e.text == Key.DownArrow ? 1 : e.text == Key.UpArrow ? -1 : 0;
+        if dx != 0 || dy != 0 { Archive.cursor = Archive.move-cursor(dx, dy); reveal(Archive.cursor); }
         return accept;
     }
-    clip:true;background:Graphite.bg;
-    TouchArea {clicked=>{root.focus-page();}}
-    WindowMoveArea {x:0px;y:0px;width:parent.width - 110px;height:52px;}
-    Action {x:12px;y:10px;width:32px;height:32px;label:"이전 위치";enabled:Archive.history||Archive.deep;icon-only:true;icon:"M13 8H3M8 3L3 8L8 13";
-        trigger=>{Archive.request(Archive.history ? "back" : "up",-1,"");}}
-    Copy {x:51px;y:0px;height:52px;width:box.x - 64px;text:Archive.heading=="" ? "서고" : Archive.heading;font-size:Graphite.heading;font-weight:600;color:Graphite.ink;}
-    box:=Rectangle {
-        x:parent.width - self.width - 224px;y:10px;width:clamp(root.width*0.26,186px,336px);height:32px;
-        background:Graphite.surface;border-radius:Graphite.control-radius;border-width:1px;border-color:search.has-focus ? Graphite.focus : Graphite.border;
-        Path {x:10px;width:16px;height:16px;viewbox-width:16;viewbox-height:16;stroke:Graphite.muted;stroke-width:1.4px;fill:transparent;
-            commands:"M11 6.5 A4.5 4.5 0 1 0 2 6.5 A4.5 4.5 0 1 0 11 6.5 M10 10L14.5 14.5";}
-        if search.text=="":Copy {x:34px;text:"파일명 · 태그 검색";color:Graphite.muted;}
-        search:=TextInput {x:34px;width:parent.width - 62px;single-line:true;accessible-label:"서고 검색";color:Graphite.ink;vertical-alignment:center;font-size:Graphite.label;
-            accepted=>{Archive.request("search",-1,self.text);root.focus-page();}
-            key-pressed(e)=>{if e.text==Key.Escape || e.text==Key.F8 {return root.key(e);}return reject;}
-        }
-        if search.text!="":Action {x:parent.width - 28px;width:26px;height:28px;icon-only:true;label:"검색 지우기";icon:"M4 4L12 12 M4 12L12 4";
-            trigger=>{search.text="";Archive.request("search",-1,"");root.focus-page();}}
+    clip:true; background:Graphite.bg;
+    TouchArea { clicked => { root.focus-page(); } }
+    WindowMoveArea { x:0px; y:0px; width:parent.width - 110px; height:52px; }
+
+    // ---- Row 1: 52px Topbar (Back + Clickable Breadcrumb + Search + Drawer + View Settings + Window Controls) ----
+    Action { x:12px; y:10px; width:32px; height:32px; label:"이전 위치"; enabled:Archive.history || Archive.deep; icon-only:true; icon:"M13 8H3M8 3L3 8L8 13";
+        trigger => { Archive.request(Archive.history ? "back" : "up", -1, ""); } }
+    if Archive.crumbs.length == 0: Copy {
+        x:50px; y:0px; height:52px; width:box.x - 62px;
+        text:Archive.heading == "" ? "서고" : Archive.heading;
+        font-size:Graphite.heading; font-weight:600; color:Graphite.ink;
     }
-    Action {x:parent.width - 212px;y:10px;width:90px;height:32px;label:"보기 설정";active:root.menu=="view";
-        icon:"M2 2H7V7H2ZM9 2H14V7H9ZM2 9H7V14H2ZM9 9H14V14H9Z";trigger=>{root.popup("view",-1,0px,0px);}}
-    for value[i] in ["최소화","최대화","닫기"]:Action {
-        x:parent.width - 108px + i*36px;y:12px;width:36px;height:Graphite.tool-height;
-        label:value;icon-only:true;
-        icon:i==0 ? "M3 8H13" : i==2 ? "M3.5 3.5L12.5 12.5 M12.5 3.5L3.5 12.5" :
+    if Archive.crumbs.length > 0: HorizontalLayout {
+        x:48px; y:10px; height:32px; width:max(0px, box.x - 60px); spacing:2px; alignment:start;
+        for c[ci] in Archive.crumbs: HorizontalLayout {
+            spacing:2px;
+            alignment:start;
+            if ci > 0: Copy { text:"›"; color:Graphite.faint; width:12px; height:30px; horizontal-alignment:center; }
+            crumb-item := Rectangle {
+                height:30px;
+                width:min(crumb-label.preferred-width + 14px, 190px);
+                border-radius:Graphite.control-radius;
+                background:ci + 1 < Archive.crumbs.length && crumb-hit.has-hover ? Graphite.hover : transparent;
+                crumb-label := Text {
+                    x:7px; width:parent.width - 14px; height:parent.height;
+                    text:c.name; font-size:ci + 1 == Archive.crumbs.length ? Graphite.heading : Graphite.body;
+                    font-weight:ci + 1 == Archive.crumbs.length ? 600 : 400;
+                    color:ci + 1 == Archive.crumbs.length ? Graphite.ink : Graphite.secondary;
+                    vertical-alignment:center; overflow:elide;
+                }
+                crumb-hit := TouchArea {
+                    enabled:ci + 1 < Archive.crumbs.length && !Archive.busy;
+                    mouse-cursor:self.enabled ? pointer : default;
+                    clicked => { Archive.request("crumb", -1, c.path); }
+                }
+            }
+        }
+    }
+    box := Rectangle {
+        x:parent.width - self.width - 262px; y:10px; width:clamp(root.width * 0.24, 168px, 296px); height:32px;
+        background:Graphite.surface; border-radius:Graphite.control-radius; border-width:1px; border-color:search.has-focus ? Graphite.focus : Graphite.border;
+        Path { x:10px; width:15px; height:15px; viewbox-width:16; viewbox-height:16; stroke:Graphite.muted; stroke-width:1.4px; fill:transparent;
+            commands:"M11 6.5 A4.5 4.5 0 1 0 2 6.5 A4.5 4.5 0 1 0 11 6.5 M10 10L14.5 14.5"; }
+        if search.text == "": Copy { x:32px; text:"파일명 · 태그 검색"; color:Graphite.muted; font-size:Graphite.meta; }
+        search := TextInput {
+            x:32px; width:parent.width - 60px; single-line:true; accessible-label:"서고 검색"; color:Graphite.ink; vertical-alignment:center; font-size:Graphite.label;
+            accepted => { Archive.request("search", -1, self.text); root.focus-page(); }
+            key-pressed(e) => { if e.text == Key.Escape || e.text == Key.F8 { return root.key(e); } return reject; }
+        }
+        if search.text != "": Action {
+            x:parent.width - 26px; width:24px; height:26px; icon-only:true; label:"검색 지우기"; icon:"M4 4L12 12 M4 12L12 4";
+            trigger => { search.text = ""; Archive.request("search", -1, ""); root.focus-page(); }
+        }
+    }
+    Action {
+        x:parent.width - 252px; y:10px; width:34px; height:32px; icon-only:true; checkable:true;
+        active:Archive.drawer-open; label:"파일 정보";
+        icon:"M2 2H14V14H2ZM10 2V14";
+        trigger => {
+            if !Archive.drawer-open && Archive.inspected < 0 && Archive.folder-count < Archive.tiles.length {
+                Archive.inspected = Archive.folder-count;
+            }
+            Archive.drawer-open = !Archive.drawer-open;
+        }
+    }
+    Action {
+        x:parent.width - 212px; y:10px; width:90px; height:32px; label:"보기 설정"; active:root.menu == "view";
+        icon:"M2 2H7V7H2ZM9 2H14V7H9ZM2 9H7V14H2ZM9 9H14V14H9Z";
+        trigger => { root.popup("view", -1, 0px, 0px); }
+    }
+    for value[i] in ["최소화", "최대화", "닫기"]: Action {
+        x:parent.width - 108px + i * 36px; y:12px; width:36px; height:Graphite.tool-height;
+        label:value; icon-only:true;
+        icon:i == 0 ? "M3 8H13" : i == 2 ? "M3.5 3.5L12.5 12.5 M12.5 3.5L3.5 12.5" :
             root.expanded ? "M2 5H11V14H2Z M5 5V2H14V11H11" : "M3 3H13V13H3Z";
-        trigger=>{if i==0 {root.minimize();}else if i==1 {root.maximize();}else {root.quit();}}
+        trigger => { if i == 0 { root.minimize(); } else if i == 1 { root.maximize(); } else { root.quit(); } }
     }
-    Rectangle {y:51px;height:1px;background:Graphite.border;}
-    if Archive.marked==0:Rectangle {
-        y:52px;height:54px;
-        MediaSwitch {x:14px;media:Archive.media;loading:Archive.busy;select-media(i)=>{Archive.request("media",i,"");root.focus-page();}}
-        if Archive.folder:Action {x:156px;width:112px;height:30px;checkable:true;active:Archive.recursive;label:"하위 폴더 포함";trigger=>{Archive.request("recursive",-1,"");}}
-        if Archive.deep:Action {x:274px;width:36px;height:30px;label:"상위 폴더";icon:"M8 14V2M2 8L8 2L14 8";icon-only:true;trigger=>{Archive.request("up",-1,"");}}
-        Copy {x:parent.width - 365px;width:81px;text:progress.shown ? "확인 중…" : Archive.total+"개";horizontal-alignment:right;color:Graphite.muted;font-size:Graphite.meta;}
-        Action {x:parent.width - 275px;width:87px;height:30px;enabled:!Archive.recent;
-            label:Archive.recent ? "최근 본 순" : ["이름순","수정일순","크기순","길이순"][Archive.sort];icon:"M4 6L8 10L12 6";trigger=>{root.popup("sort",-1,self.x,95px);}}
-        Action {x:parent.width - 187px;width:30px;height:30px;enabled:!Archive.recent;label:Archive.desc ? "내림차순" : "오름차순";icon-only:true;
-            icon:Archive.desc ? "M5 2V14M1 10L5 14L9 10M9 3H15M9 6H13" : "M5 2V14M1 6L5 2L9 6M9 13H15M9 10H13";trigger=>{Archive.request("reverse",-1,"");}}
-        Action {x:parent.width - 151px;width:94px;height:30px;label:"폴더 연결";icon:"M8 2V14M2 8H14";busy:Archive.busy;trigger=>{Archive.request("connect",-1,"");}}
-        Action {x:parent.width - 52px;width:34px;height:30px;enabled:Archive.folder;label:"연결 폴더 관리";icon-only:true;
-            icon:"M2 8H3 M7 8H8 M12 8H13";trigger=>{root.popup("root",-1,parent.width - 202px,93px);}}
-    }
-    if Archive.marked>0:Rectangle {
-        y:52px;height:54px;background:Graphite.panel;
-        Copy {x:20px;width:102px;text:Archive.marked+"개 선택";font-weight:600;}
-        for name[i] in ["즐겨찾기 전환","태그 추가","태그 빼기","에셋으로 가져오기","휴지통으로","선택 해제"]:Action {
-            x:122px+i*96px+(i>3 ? 34px : 0px);width:i==3 ? 130px : 96px;height:32px;label:name;destructive:i==4;
-            trigger=>{if i==0 || i==5 {Archive.request(i==0 ? "favorite" : "clear",-1,"");}
-                else {root.ask(["","tags","untag","import","trash"][i],-1);}}
+    Rectangle { y:51px; height:1px; background:Graphite.border; }
+
+    // ---- Row 2: Slim 42px Utility Strip (Always visible — bulk actions float at bottom!) ----
+    Rectangle {
+        x:0px; y:52px; height:42px; width:parent.width - (Archive.drawer-open ? 316px : 0px);
+        background:Graphite.bg; clip:true;
+        MediaSwitch { x:14px; media:Archive.media; loading:Archive.busy; select-media(i) => { Archive.request("media", i, ""); root.focus-page(); } }
+        if Archive.folder: Action {
+            x:156px; width:104px; height:28px; checkable:true; active:Archive.recursive; label:"하위 포함";
+            trigger => { Archive.request("recursive", -1, ""); }
         }
+        Copy {
+            x:parent.width - 420px; width:76px;
+            text:progress.shown ? "확인 중…" : Archive.total + "개";
+            horizontal-alignment:right; color:Graphite.muted; font-size:Graphite.meta;
+        }
+        Action {
+            x:parent.width - 336px; width:86px; height:28px; enabled:!Archive.recent;
+            label:Archive.recent ? "최근 본 순" : ["이름순", "수정일순", "크기순", "길이순"][Archive.sort];
+            icon:"M4 6L8 10L12 6";
+            trigger => { root.popup("sort", -1, self.x, 88px); }
+        }
+        Action {
+            x:parent.width - 248px; width:28px; height:28px; enabled:!Archive.recent;
+            label:Archive.desc ? "내림차순" : "오름차순"; icon-only:true;
+            icon:Archive.desc ? "M5 2V14M1 10L5 14L9 10M9 3H15M9 6H13" : "M5 2V14M1 6L5 2L9 6M9 13H15M9 10H13";
+            trigger => { Archive.request("reverse", -1, ""); }
+        }
+        SegmentTrack {
+            x:parent.width - 210px; framed:true; width:112px; height:28px;
+            Action { x:2px; y:2px; width:34px; height:24px; icon-only:true; label:"비율 맞춤"; checkable:true;
+                active:Archive.masonry && !Archive.list-view; icon:"M2 2H7V9H2ZM9 2H14V6H9ZM9 8H14V14H9ZM2 11H7V14H2Z";
+                trigger => { Archive.list-view = false; Archive.masonry = true; Archive.scroll = 0px; } }
+            Action { x:39px; y:2px; width:34px; height:24px; icon-only:true; label:"격자"; checkable:true;
+                active:!Archive.masonry && !Archive.list-view; icon:"M2 2H7V7H2ZM9 2H14V7H9ZM2 9H7V14H2ZM9 9H14V14H9Z";
+                trigger => { Archive.list-view = false; Archive.masonry = false; Archive.scroll = 0px; } }
+            Action { x:76px; y:2px; width:34px; height:24px; icon-only:true; label:"목록"; checkable:true;
+                active:Archive.list-view; icon:"M2 4H14M2 8H14M2 12H14";
+                trigger => { Archive.list-view = true; Archive.scroll = 0px; } }
+        }
+        Action {
+            x:parent.width - 90px; width:46px; height:28px; label:"연결"; icon:"M8 2V14M2 8H14"; icon-only:true;
+            busy:Archive.busy; trigger => { Archive.request("connect", -1, ""); }
+        }
+        Action {
+            x:parent.width - 42px; width:32px; height:28px; enabled:Archive.folder; label:"연결 폴더 관리"; icon-only:true;
+            icon:"M2 8H3 M7 8H8 M12 8H13"; trigger => { root.popup("root", -1, parent.width - 202px, 88px); }
+        }
+        Rectangle { y:41px; height:1px; background:Graphite.border; }
     }
-    notice:=Copy {
-        x:20px;y:106px;width:parent.width - 40px;height:self.text=="" ? 0px : 32px;
-        text:Archive.message!="" ? Archive.message : Archive.offline ? "오프라인 · 드라이브 연결 후 다시 스캔" : "";
-        color:Archive.offline ? Graphite.ochre : Graphite.secondary;
-    }
-    grid:=Rectangle {
-        x:16px;y:notice.y+notice.height;width:parent.width - 32px;height:parent.height - self.y - (Archive.pages>1 ? 46px : 0px);
+
+    // ---- Notice / Offline Banner ----
+    notice := Rectangle {
+        x:0px; y:94px; width:parent.width - (Archive.drawer-open ? 316px : 0px);
+        height:(Archive.message != "" || Archive.offline) ? 34px : 0px;
         clip:true;
-        TouchArea {scroll-event(e)=>{Archive.scroll=clamp(root.offset - e.delta-y,0px,root.limit);return accept;}}
-        for j in max(0,root.end - root.first):Rectangle {
-            private property <int> idx:root.first+j;
-            private property <ArchiveTile> entry:Archive.tiles[idx];
-            private property <ArchiveSlot> slot:Archive.slots[idx];
-            private property <bool> caption:entry.folder || Archive.captions;
-            x:slot.column*root.cell;y:slot.top - root.offset;
-            width:root.cell;height:slot.height;border-radius:Graphite.frame-radius;
-            background:entry.marked ? Graphite.selected : hit.has-hover || Archive.cursor==idx ? Graphite.surface : transparent;
-            border-width:Archive.cursor==idx ? 1px : 0px;border-color:Graphite.border-hover;
-            art:=Rectangle {
-                x:5px;y:5px;width:parent.width - 10px;height:parent.height - (parent.caption ? 55px : 10px);
-                background:Graphite.panel;clip:true;border-radius:Graphite.tile-radius;
-                if parent.entry.cover.width>0:Image {source:Archive.tiles[root.first+j].cover;width:100%;height:100%;image-fit:cover;}
-                if parent.entry.cover.width==0:Path {width:27px;height:27px;viewbox-width:16;viewbox-height:16;fill:transparent;stroke:Graphite.border-hover;stroke-width:1px;
-                    commands:Archive.tiles[root.first+j].folder ? "M1 3H6L8 5H15V14H1ZM1 7H15" : Archive.tiles[root.first+j].video ? "M4 2L14 8L4 14Z" : "M2 2H14V14H2ZM2 12L6 7L10 11L12 9L14 11";}
-                if parent.entry.video || parent.entry.folder:Rectangle {
-                    x:6px;y:parent.height - 26px;height:20px;width:badge.preferred-width + 12px;background:Graphite.overlay(#101014dd);border-radius:Graphite.mark-radius;
-                    badge:=Copy {font-size:Graphite.caption;color:Graphite.ink;horizontal-alignment:center;text:Archive.tiles[root.first+j].folder ? "폴더" :
-                        Archive.tiles[root.first+j].duration>0 ? "▶  "+VideoControls.time(Archive.tiles[root.first+j].duration) : "영상";}
-                }
-                if parent.entry.resume>0 && parent.entry.duration>0:Rectangle {
-                    x:0px;y:parent.height - 3px;height:3px;width:parent.width*min(1,Archive.tiles[root.first+j].resume/Archive.tiles[root.first+j].duration);background:Graphite.orange;}
-            }
-            if caption:Copy {x:7px;y:art.height+8px;height:21px;width:parent.width - 40px;text:parent.entry.name;color:Graphite.ink;font-weight:parent.entry.folder ? 600 : 500;}
-            if caption:Copy {x:7px;y:art.height+29px;height:18px;width:parent.width - 14px;text:parent.entry.meta+(parent.entry.tags=="" ? "" : "  ·  "+parent.entry.tags);
-                color:Graphite.muted;font-size:Graphite.meta;}
-            hit:=TouchArea {
-                mouse-cursor:pointer;accessible-role:button;accessible-label:parent.entry.name;
-                clicked=>{root.activate(parent.idx);}
-                pointer-event(e)=>{if e.button==PointerEventButton.right && e.kind==PointerEventKind.down {
-                    root.popup("tile",parent.idx,grid.x+parent.x+self.mouse-x,grid.y+parent.y+self.mouse-y);}}
-                scroll-event(e)=>{Archive.scroll=clamp(root.offset - e.delta-y,0px,root.limit);return accept;}
-            }
-            if !entry.folder:Rectangle {
-                opacity:hit.has-hover || pick.highlighted || parent.entry.marked || Archive.marked>0 ? 1 : 0;
-                x:10px;y:10px;width:24px;height:24px;border-radius:Graphite.mark-radius;background:Graphite.overlay(#111115cc);
-                pick:=Action {width:24px;height:24px;icon-only:true;label:"선택";active:Archive.tiles[root.first+j].marked;checkable:true;
-                    icon:Archive.tiles[root.first+j].marked ? "M2 8L6 12L14 4" : "M2 2H14V14H2Z";trigger=>{Archive.request("select",root.first+j,"");root.focus-page();}}
-            }
-            if entry.favorite:Rectangle {x:parent.width - 34px;y:10px;width:24px;height:24px;border-radius:Graphite.mark-radius;background:Graphite.overlay(#111115cc);
-                Path {width:14px;height:14px;viewbox-width:16;viewbox-height:16;fill:Graphite.heart;commands:"M8 14L2 8C-2 2 5 0 8 4C11 0 18 2 14 8Z";}}
-            Action {x:parent.width - 35px;y:parent.caption ? art.height+6px : art.height - 26px;
-                opacity:parent.caption || hit.has-hover || self.highlighted ? 1 : 0;
-                width:30px;height:26px;label:"항목 작업";icon-only:true;icon:"M2 8H3 M7 8H8 M12 8H13";
-                trigger=>{root.popup("tile",parent.idx,grid.x+parent.x+parent.width - 190px,grid.y+parent.y+self.y+22px);}}
+        background:Archive.offline ? Graphite.ochre.with-alpha(0.14) : Graphite.surface;
+        Copy {
+            x:18px; width:parent.width - (Archive.offline ? 116px : 36px);
+            text:Archive.message != "" ? Archive.message : Archive.offline ? "오프라인 · 드라이브 연결 후 다시 스캔 (캐시 목록 탐색 가능)" : "";
+            color:Archive.offline ? Graphite.ochre : Graphite.secondary; font-size:Graphite.meta;
         }
-    }
-    if root.limit>0px:ScrollRail {
-        x:parent.width - self.width;y:grid.y;height:grid.height;offset:root.offset;limit:root.limit;
-        reduced-motion:root.reduced-motion;hint:(root.first+1)+" / "+Archive.tiles.length;
-        jump(v)=>{Archive.scroll=v;} wheel(v)=>{Archive.scroll=clamp(root.offset - v,0px,root.limit);}
-    }
-    if Archive.pages>1:Rectangle {
-        y:parent.height - 44px;height:44px;
-        Copy {width:110px;text:(Archive.page+1)+" / "+Archive.pages;horizontal-alignment:center;}
-        for title[i] in ["이전","다음"]:Action {x:parent.width/2 + (i==0 ? -114px : 54px);width:60px;height:30px;label:title;
-            enabled:i==0 ? Archive.page>0 : Archive.page+1<Archive.pages;trigger=>{Archive.request("page",Archive.page+(i==0 ? -1 : 1),"");}}
-    }
-    if Archive.tiles.length==0 && !Archive.busy:Rectangle {
-        y:parent.height/2 - 44px;height:110px;
-        Copy {height:34px;y:0px;horizontal-alignment:center;font-size:Graphite.heading;color:Graphite.ink;
-            text:Archive.empty ? "연결된 폴더 없음" : Archive.offline ? "폴더 접근 불가" : "표시할 항목 없음";}
-        if Archive.empty:Copy {height:24px;y:34px;horizontal-alignment:center;color:Graphite.muted;text:"외부 폴더를 연결하면 원본을 옮기지 않고 이미지와 영상을 볼 수 있습니다.";}
-        Action {width:130px;y:68px;height:32px;label:Archive.empty ? "폴더 연결" : "다시 시도";active:true;
-            trigger=>{Archive.request(Archive.empty ? "connect" : "load",-1,"");}}
-    }
-    if root.menu=="view": Rectangle {
-        TouchArea {clicked=>{root.menu="";root.focus-page();}scroll-event(_)=>{return accept;}}
-        Rectangle {
-            x:parent.width - 370px;y:48px;width:248px;height:166px;
-            border-radius:Graphite.dialog-radius;background:Graphite.raised;border-width:1px;border-color:Graphite.border-hover;
-            TouchArea {scroll-event(_)=>{return accept;}}
-            for label-text[i] in ["비율 맞춤","격자"]: Action {
-                x:12px + i*114px;y:12px;width:110px;height:32px;label:label-text;
-                active:Archive.masonry==(i==0);checkable:true;
-                trigger=>{Archive.masonry=i==0;Archive.scroll=0px;}
-            }
-            Copy {x:16px;y:56px;height:34px;text:"한 줄에";font-weight:600;}
-            Copy {x:130px;y:56px;width:64px;height:34px;text:Archive.columns+"개";horizontal-alignment:center;}
-            for label-text[i] in ["줄이기","늘리기"]: Action {
-                x:94px + i*102px;y:56px;width:36px;height:34px;label:label-text;icon-only:true;
-                enabled:i==0 ? Archive.columns>2 : Archive.columns<8;
-                icon:i==0 ? "M2 8H14" : "M8 2V14M2 8H14";
-                trigger=>{Archive.columns+=i==0 ? -1 : 1;Archive.scroll=0px;}
-            }
-            Rectangle {x:12px;y:100px;width:parent.width - 24px;height:1px;background:Graphite.border;}
-            Action {x:12px;y:112px;width:parent.width - 24px;height:38px;label:"파일명 표시";active:Archive.captions;checkable:true;
-                icon:Archive.captions ? "M2 8L6 12L14 4" : "";trigger=>{Archive.captions=!Archive.captions;}}
+        if Archive.offline: Action {
+            x:parent.width - 98px; y:4px; width:84px; height:26px; label:"다시 스캔"; busy:Archive.busy;
+            trigger => { Archive.request("scan", -1, ""); }
         }
+        Rectangle { y:parent.height - 1px; height:1px; background:Graphite.border; }
     }
-    if root.menu!="" && root.menu!="view":Rectangle {
-        TouchArea {clicked=>{root.menu="";root.focus-page();}scroll-event(_)=>{return accept;}}
-        Rectangle {
-            private property <[string]> labels:root.menu=="sort" ? ["이름순","수정일순","크기순","길이순"] :
-                root.menu=="root" ? ["다시 스캔","폴더 열기","이름 변경","연결 해제"] :
-                [root.item.favorite ? "즐겨찾기 해제" : "즐겨찾기 추가","태그 편집",root.item.folder ? "폴더 열기" : "외부 앱으로 열기",
-                root.item.folder ? "휴지통으로" : "파일 위치 열기","에셋으로 가져오기","휴지통으로"];
-            private property <int> n:root.menu=="tile" && root.item.folder ? 4 : labels.length;
-            x:clamp(root.mx,8px,parent.width - self.width - 8px);y:clamp(root.my,8px,parent.height - self.height - 8px);
-            width:188px;height:n*32px+12px;border-radius:Graphite.control-radius;background:Graphite.raised;border-color:Graphite.border-hover;border-width:1px;
-            for i in n:Action {
-                x:6px;y:6px+i*32px;width:parent.width - 12px;height:32px;label:parent.labels[i];
-                destructive:root.menu!="sort" && i==parent.n - 1;active:root.menu=="sort" && Archive.sort==i;
-                trigger=>{
-                    let op=root.menu=="sort" ? "sort" : root.menu=="root" ? ["scan","reveal","rename","disconnect"][i] :
-                        ["favorite","tags",root.item.folder ? "reveal" : "external",root.item.folder ? "trash" : "reveal","import","trash"][i];
-                    let index=root.menu=="sort" ? i : root.target;
-                    root.menu="";
-                    if op=="scan" || op=="sort" || op=="reveal" || op=="external" || op=="favorite" {Archive.request(op,index,"");}
-                    else {root.ask(op,index);}
+
+    // ---- Main Scroll Viewport (Compact Folder Band + Grid / Masonry / List) ----
+    grid := Rectangle {
+        x:16px; y:notice.y + notice.height;
+        width:parent.width - 32px - (Archive.drawer-open ? 316px : 0px);
+        height:parent.height - self.y - (Archive.pages > 1 ? 42px : 0px);
+        clip:true;
+        TouchArea { scroll-event(e) => { Archive.scroll = clamp(root.offset - e.delta-y, 0px, root.limit); return accept; } }
+
+        // Folder Band Header
+        if Archive.folder-count > 0: Rectangle {
+            y:-root.offset; width:parent.width; height:30px;
+            Action {
+                x:-4px; y:2px; width:108px; height:26px;
+                label:"폴더 " + Archive.folder-count;
+                icon:Archive.folders-collapsed ? "M6 4L10 8L6 12" : "M4 6L8 10L12 6";
+                trigger => { Archive.folders-collapsed = !Archive.folders-collapsed; Archive.scroll = 0px; }
+            }
+            if Archive.folder-count > 8 && !Archive.folders-collapsed: Action {
+                x:parent.width - 110px; y:2px; width:110px; height:26px;
+                label:Archive.show-all-folders ? "접기" : "+ " + (Archive.folder-count - 8) + "개 더 보기";
+                trigger => { Archive.show-all-folders = !Archive.show-all-folders; }
+            }
+        }
+
+        // Files Section Header (when folders are shown above)
+        if Archive.files-y >= 0px: Rectangle {
+            y:Archive.files-y - root.offset; width:parent.width; height:28px;
+            Copy { x:0px; text:"파일  " + Archive.total; font-size:Graphite.meta; font-weight:600; color:Graphite.secondary; }
+        }
+
+        // Table Header for List View
+        if Archive.list-view && Archive.folder-count < Archive.tiles.length: Rectangle {
+            y:(Archive.files-y >= 0px ? Archive.files-y + 30px : 0px) - root.offset;
+            width:parent.width; height:32px; background:Graphite.bg;
+            Action {
+                x:4px; y:4px; width:24px; height:24px; icon-only:true; label:"모두 선택";
+                icon:Archive.marked > 0 ? "M2 8L6 12L14 4" : "M2 2H14V14H2Z";
+                trigger => { Archive.request(Archive.marked > 0 ? "clear" : "all", -1, ""); }
+            }
+            Copy { x:80px; width:max(0px, parent.width - 360px); text:"파일명"; font-size:Graphite.meta; font-weight:600; color:Graphite.muted; }
+            Copy { x:parent.width - 270px; width:100px; text:"해상도 / 길이"; font-size:Graphite.meta; font-weight:600; color:Graphite.muted; horizontal-alignment:right; }
+            Copy { x:parent.width - 162px; width:68px; text:"크기"; font-size:Graphite.meta; font-weight:600; color:Graphite.muted; horizontal-alignment:right; }
+            Copy { x:parent.width - 88px; width:82px; text:"수정일"; font-size:Graphite.meta; font-weight:600; color:Graphite.muted; horizontal-alignment:right; }
+            Rectangle { y:31px; height:1px; background:Graphite.strong; }
+        }
+
+        // Render Visible Items (Compact Folder Cards / Table List Rows / Grid & Masonry Tiles)
+        for j in max(0, root.end - root.first): Rectangle {
+            private property <int> idx: root.first + j;
+            private property <ArchiveTile> entry: Archive.tiles[idx];
+            private property <ArchiveSlot> slot: Archive.slots[idx];
+            private property <bool> is-list-row: !entry.folder && Archive.list-view;
+            private property <bool> caption: !entry.folder && Archive.captions;
+            visible: slot.height > 0px;
+            x:slot.x; y:slot.top - root.offset;
+            width:slot.width; height:slot.height;
+            border-radius:entry.folder ? Graphite.control-radius : is-list-row ? 0px : Graphite.frame-radius;
+            border-width:entry.folder ? 1px : Archive.cursor == idx && !is-list-row ? 1px : 0px;
+            border-color:entry.folder ? (hit.has-hover ? Graphite.border-hover : Graphite.border) : Graphite.border-hover;
+            background:entry.marked ? Graphite.selected
+                : entry.folder ? (hit.has-hover ? Graphite.hover : Graphite.surface)
+                : (hit.has-hover || Archive.cursor == idx) ? Graphite.surface : transparent;
+
+            // --- Compact 46px Folder Card ---
+            if entry.folder: Rectangle {
+                x:6px; y:6px; width:34px; height:34px; border-radius:Graphite.mark-radius; background:Graphite.panel; clip:true;
+                if parent.entry.cover.width > 0: Image { source:Archive.tiles[root.first + j].cover; width:100%; height:100%; image-fit:cover; }
+                if parent.entry.cover.width == 0: Path { width:16px; height:16px; viewbox-width:16; viewbox-height:16; fill:transparent; stroke:Graphite.muted; stroke-width:1.25px;
+                    commands:"M1 3H6L8 5H15V14H1ZM1 7H15"; }
+            }
+            if entry.folder: Copy {
+                x:48px; width:max(0px, parent.width - 96px);
+                text:parent.entry.name; color:Graphite.ink; font-weight:600; font-size:Graphite.label;
+            }
+            if entry.folder: Copy {
+                x:parent.width - 46px; width:38px;
+                text:parent.entry.meta; color:Graphite.muted; font-size:Graphite.meta; horizontal-alignment:right;
+            }
+
+            // --- Explorer-style List Row ---
+            if is-list-row: Rectangle {
+                y:parent.height - 1px; height:1px; background:Graphite.border;
+            }
+            if is-list-row: Rectangle {
+                x:36px; y:7px; width:36px; height:30px; border-radius:Graphite.tile-radius; background:Graphite.panel; clip:true;
+                if parent.entry.cover.width > 0: Image { source:Archive.tiles[root.first + j].cover; width:100%; height:100%; image-fit:cover; }
+                if parent.entry.video: Rectangle {
+                    background:#0006;
+                    Path { width:12px; height:12px; viewbox-width:16; viewbox-height:16; fill:Graphite.media-ink; commands:"M4 2L14 8L4 14Z"; }
                 }
             }
+            if is-list-row: Copy {
+                x:80px; width:max(0px, parent.width - 360px);
+                text:(parent.entry.favorite ? "♥  " : "") + parent.entry.name + (parent.entry.tags == "" ? "" : "   ·   " + parent.entry.tags);
+                color:Graphite.ink; font-size:Graphite.label;
+            }
+            if is-list-row: Copy {
+                x:parent.width - 270px; width:100px; horizontal-alignment:right; font-size:Graphite.meta; color:Graphite.secondary;
+                text:parent.entry.video && parent.entry.duration > 0 ? VideoControls.time(parent.entry.duration) : parent.entry.dim-text;
+            }
+            if is-list-row: Copy {
+                x:parent.width - 162px; width:68px; horizontal-alignment:right; font-size:Graphite.meta; color:Graphite.secondary;
+                text:parent.entry.size-text;
+            }
+            if is-list-row: Copy {
+                x:parent.width - 88px; width:82px; horizontal-alignment:right; font-size:Graphite.meta; color:Graphite.muted;
+                text:parent.entry.date-text;
+            }
+
+            // --- Grid / Masonry File Tile ---
+            art := Rectangle {
+                visible:!parent.entry.folder && !parent.is-list-row;
+                x:5px; y:5px; width:parent.width - 10px; height:parent.height - (parent.caption ? 55px : 10px);
+                background:Graphite.panel; clip:true; border-radius:Graphite.tile-radius;
+                if parent.entry.cover.width > 0: Image { source:Archive.tiles[root.first + j].cover; width:100%; height:100%; image-fit:cover; }
+                if parent.entry.cover.width == 0: Path { width:26px; height:26px; viewbox-width:16; viewbox-height:16; fill:transparent; stroke:Graphite.border-hover; stroke-width:1px;
+                    commands:Archive.tiles[root.first + j].video ? "M4 2L14 8L4 14Z" : "M2 2H14V14H2ZM2 12L6 7L10 11L12 9L14 11"; }
+                if parent.entry.video: Rectangle {
+                    x:6px; y:parent.height - 25px; height:19px; width:badge.preferred-width + 12px;
+                    background:Graphite.overlay(#101014dd); border-radius:Graphite.mark-radius;
+                    badge := Copy { font-size:Graphite.caption; color:Graphite.ink; horizontal-alignment:center;
+                        text:Archive.tiles[root.first + j].duration > 0 ? "▶  " + VideoControls.time(Archive.tiles[root.first + j].duration) : "영상"; }
+                }
+                if parent.entry.resume > 0 && parent.entry.duration > 0: Rectangle {
+                    x:0px; y:parent.height - 3.5px; height:3.5px;
+                    width:parent.width * min(1, Archive.tiles[root.first + j].resume / Archive.tiles[root.first + j].duration);
+                    background:Graphite.orange;
+                }
+            }
+            if caption && !is-list-row: Copy { x:7px; y:art.height + 8px; height:21px; width:parent.width - 40px; text:parent.entry.name; color:Graphite.ink; font-weight:500; }
+            if caption && !is-list-row: Copy { x:7px; y:art.height + 29px; height:18px; width:parent.width - 14px; text:parent.entry.meta + (parent.entry.tags == "" ? "" : "  ·  " + parent.entry.tags); color:Graphite.muted; font-size:Graphite.meta; }
+
+            hit := TouchArea {
+                mouse-cursor:pointer; accessible-role:button; accessible-label:parent.entry.name;
+                clicked => { root.activate(parent.idx); }
+                pointer-event(e) => {
+                    if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                        root.popup("tile", parent.idx, grid.x + parent.x + self.mouse-x, grid.y + parent.y + self.mouse-y);
+                    }
+                }
+                scroll-event(e) => { Archive.scroll = clamp(root.offset - e.delta-y, 0px, root.limit); return accept; }
+            }
+
+            // Checkbox (hover / selected / multi-select mode / always in list view)
+            if !entry.folder: Rectangle {
+                opacity:is-list-row || hit.has-hover || pick.highlighted || parent.entry.marked || Archive.marked > 0 ? 1 : 0;
+                x:is-list-row ? 4px : 10px; y:is-list-row ? 10px : 10px;
+                width:24px; height:24px; border-radius:Graphite.mark-radius;
+                background:is-list-row ? transparent : Graphite.overlay(#111115cc);
+                pick := Action {
+                    width:24px; height:24px; icon-only:true; label:"선택"; active:Archive.tiles[root.first + j].marked; checkable:true;
+                    icon:Archive.tiles[root.first + j].marked ? "M2 8L6 12L14 4" : "M2 2H14V14H2Z";
+                    trigger => { Archive.request("select", root.first + j, ""); root.focus-page(); }
+                }
+            }
+            if !entry.folder && !is-list-row && entry.favorite: Rectangle {
+                x:parent.width - 34px; y:10px; width:24px; height:24px; border-radius:Graphite.mark-radius; background:Graphite.overlay(#111115cc);
+                Path { width:14px; height:14px; viewbox-width:16; viewbox-height:16; fill:Graphite.heart; commands:"M8 14L2 8C-2 2 5 0 8 4C11 0 18 2 14 8Z"; }
+            }
+            // Hover quick-inspect button (opens optional right drawer)
+            if !entry.folder && !is-list-row: Action {
+                opacity:hit.has-hover || self.highlighted ? 1 : 0;
+                x:parent.width - 62px; y:caption ? art.height + 6px : art.height - 26px;
+                width:26px; height:26px; label:"파일 정보"; icon-only:true;
+                icon:"M8 1.5A6.5 6.5 0 1 0 8 14.5A6.5 6.5 0 1 0 8 1.5 M8 7V11 M8 4.6V5.1";
+                trigger => { root.inspect-item(parent.idx); }
+            }
+            if !entry.folder || hit.has-hover: Action {
+                x:parent.width - 34px; y:entry.folder ? 10px : is-list-row ? 9px : caption ? art.height + 6px : art.height - 26px;
+                opacity:entry.folder || caption || hit.has-hover || self.highlighted ? 1 : 0;
+                width:28px; height:26px; label:"항목 작업"; icon-only:true; icon:"M2 8H3 M7 8H8 M12 8H13";
+                trigger => { root.popup("tile", parent.idx, grid.x + parent.x + parent.width - 190px, grid.y + parent.y + self.y + 22px); }
+            }
         }
     }
-    modal:=Rectangle {
-        visible:root.dialog!="";background:#09090b99;
-        TouchArea {clicked=>{root.dialog="";root.focus-page();}}
+
+    if root.limit > 0px: ScrollRail {
+        x:parent.width - self.width - (Archive.drawer-open ? 316px : 0px);
+        y:grid.y; height:grid.height; offset:root.offset; limit:root.limit;
+        reduced-motion:root.reduced-motion; hint:(root.first + 1) + " / " + Archive.tiles.length;
+        jump(v) => { Archive.scroll = v; } wheel(v) => { Archive.scroll = clamp(root.offset - v, 0px, root.limit); }
+    }
+
+    // ---- Smart Pagination Footer with Direct Page Jump ----
+    if Archive.pages > 1: Rectangle {
+        x:0px; y:parent.height - 42px; width:parent.width - (Archive.drawer-open ? 316px : 0px); height:42px;
+        background:Graphite.sidebar;
+        Rectangle { y:0px; height:1px; background:Graphite.border; }
+        Copy {
+            x:16px; width:200px; font-size:Graphite.meta; color:Graphite.muted;
+            text:(Archive.page * 120 + 1) + "–" + min(Archive.total, (Archive.page + 1) * 120) + " / " + Archive.total + "개";
+        }
+        Action {
+            x:parent.width / 2 - 134px; y:6px; width:56px; height:30px; label:"이전";
+            enabled:Archive.page > 0;
+            trigger => { Archive.request("page", Archive.page - 1, ""); }
+        }
+        Copy {
+            x:parent.width / 2 - 74px; width:64px; text:(Archive.page + 1) + " / " + Archive.pages;
+            horizontal-alignment:center; font-size:Graphite.meta;
+        }
         Rectangle {
-            width:432px;height:root.typing ? 222px : 188px;background:Graphite.panel;border-radius:Graphite.dialog-radius;
-            border-color:Graphite.strong;border-width:1px;TouchArea {}
-            Copy {x:22px;y:14px;width:parent.width - 44px;height:38px;font-size:Graphite.heading;font-weight:600;color:Graphite.ink;
-                text:root.dialog=="rename" ? "연결 폴더 이름 변경" :
-                    root.dialog=="disconnect" ? "서고 폴더 연결 해제" : root.dialog=="import" ? "에셋으로 가져오기" : "원본을 휴지통으로";}
-            Copy {x:22px;y:53px;width:parent.width - 44px;height:58px;wrap:word-wrap;
-                text:root.dialog=="disconnect" ? Archive.root-name+"의 서고 색인, 태그, 재생 기록이 삭제됩니다. 원본 파일은 유지됩니다." :
-                    root.dialog=="rename" ? "서고에 표시할 이름" :
-                    (root.target>=0 ? root.item.name : Archive.marked+"개 항목")+
-                    (root.dialog=="trash" ? (root.target>=0 && root.item.folder ? " 폴더와 안에 있는 파일을 모두 휴지통으로 옮깁니다." : " 원본 파일을 휴지통으로 옮깁니다.") :
-                     " · 보관함에 복사합니다. 서고 원본은 유지됩니다.");}
-            Rectangle {visible:root.typing;x:22px;y:116px;width:parent.width - 44px;height:36px;background:Graphite.surface;border-radius:Graphite.control-radius;border-width:1px;border-color:Graphite.focus;
-                draft:=TextInput {x:10px;width:parent.width - 20px;single-line:true;vertical-alignment:center;color:Graphite.ink;font-size:Graphite.body;accessible-label:"연결 폴더 이름";
-                    accepted=>{root.submit();}key-pressed(e)=>{if e.text==Key.Escape || e.text==Key.F8 {return root.key(e);}return reject;}}
+            x:parent.width / 2 - 6px; y:8px; width:46px; height:26px;
+            border-radius:Graphite.mark-radius; background:Graphite.bg;
+            border-width:1px; border-color:page-jump.has-focus ? Graphite.focus : Graphite.border;
+            page-jump := TextInput {
+                width:parent.width; height:parent.height; single-line:true;
+                horizontal-alignment:center; vertical-alignment:center; font-size:Graphite.meta; color:Graphite.ink;
+                accessible-label:"페이지 이동";
+                accepted => {
+                    let target-page = clamp(round(self.text.to-float()) - 1, 0, max(0, Archive.pages - 1));
+                    Archive.request("page", target-page, "");
+                    self.text = "";
+                    root.focus-page();
+                }
             }
-            Action {x:parent.width - 189px;y:parent.height - 50px;height:32px;width:76px;label:"취소";trigger=>{root.dialog="";root.focus-page();}}
-            Action {x:parent.width - 108px;y:parent.height - 50px;height:32px;width:88px;destructive:root.danger;active:!root.danger;enabled:!root.typing||draft.text!="";
-                label:root.dialog=="trash" ? "휴지통으로" : root.dialog=="disconnect" ? "연결 해제" : root.dialog=="import" ? "가져오기" : "저장";trigger=>{root.submit();}}
+        }
+        Action {
+            x:parent.width / 2 + 46px; y:6px; width:56px; height:30px; label:"다음";
+            enabled:Archive.page + 1 < Archive.pages;
+            trigger => { Archive.request("page", Archive.page + 1, ""); }
+        }
+    }
+
+    // ---- Floating Bottom Multi-Select Action Dock ----
+    if Archive.marked > 0: Rectangle {
+        private property <length> dock-w: min(parent.width - 36px - (Archive.drawer-open ? 316px : 0px), 680px);
+        x:(parent.width - (Archive.drawer-open ? 316px : 0px) - self.width) / 2;
+        y:parent.height - (Archive.pages > 1 ? 96px : 58px);
+        width:dock-w; height:44px;
+        border-radius:Graphite.dialog-radius;
+        background:Graphite.panel; border-width:1px; border-color:Graphite.strong;
+        HorizontalLayout {
+            padding-left:14px; padding-right:10px; spacing:4px; alignment:center;
+            Copy { text:Archive.marked + "개 선택"; font-weight:650; color:Graphite.ink; }
+            Action { label:"전체"; height:30px; trigger => { Archive.request("all", -1, ""); } }
+            Action { label:"에셋으로 가져오기"; height:30px; active:true; trigger => { root.ask("import", -1); } }
+            Action { label:"태그 추가"; height:30px; trigger => { root.ask("tags", -1); } }
+            Action { label:"태그 빼기"; height:30px; trigger => { root.ask("untag", -1); } }
+            Action { label:"즐겨찾기"; height:30px; trigger => { Archive.request("favorite", -1, ""); } }
+            Action { label:"휴지통으로"; height:30px; destructive:true; trigger => { root.ask("trash", -1); } }
+            Action { label:"선택 해제"; height:30px; width:30px; icon-only:true; icon:"M4 4L12 12M12 4L4 12";
+                trigger => { Archive.request("clear", -1, ""); } }
+        }
+    }
+
+    // ---- Optional Right Quick-Inspect Drawer (off by default) ----
+    if Archive.drawer-open: Rectangle {
+        x:parent.width - 316px; y:52px; width:316px; height:parent.height - 52px;
+        background:Graphite.sidebar;
+        Rectangle { x:0px; width:1px; height:parent.height; background:Graphite.strong; }
+        Copy { x:14px; y:0px; height:42px; text:"파일 정보"; font-weight:650; color:Graphite.ink; }
+        Action { x:parent.width - 38px; y:7px; width:28px; height:28px; icon-only:true; label:"닫기"; icon:"M4 4L12 12M12 4L4 12";
+            trigger => { Archive.drawer-open = false; } }
+        Rectangle { y:41px; height:1px; background:Graphite.border; }
+        if Archive.inspected >= 0 && Archive.inspected < Archive.tiles.length: VerticalLayout {
+            x:14px; y:52px; width:parent.width - 28px; height:parent.height - 64px; spacing:10px; alignment:start;
+            Rectangle {
+                height:176px; border-radius:Graphite.frame-radius; background:Graphite.bg;
+                border-width:1px; border-color:Graphite.border; clip:true;
+                if root.insp.cover.width > 0: Image { source:root.insp.cover; width:parent.width - 12px; height:parent.height - 12px; x:6px; y:6px; image-fit:contain; }
+            }
+            Text { text:root.insp.name; color:Graphite.ink; font-size:Graphite.body; font-weight:600; wrap:word-wrap; }
+            HorizontalLayout {
+                height:32px; spacing:6px;
+                Action { label:"에셋으로 가져오기"; active:true; trigger => { root.ask("import", Archive.inspected); } }
+                Action { width:34px; icon-only:true; checkable:true; active:root.insp.favorite; label:"즐겨찾기";
+                    icon:"M8 14L2 8C-2 2 5 0 8 4C11 0 18 2 14 8Z";
+                    trigger => { Archive.request("favorite", Archive.inspected, ""); } }
+            }
+            Rectangle { height:1px; background:Graphite.border; }
+            HorizontalLayout { Copy { text:"종류"; width:58px; color:Graphite.muted; font-size:Graphite.meta; } Copy { text:root.insp.video ? "영상" : "이미지"; font-size:Graphite.meta; } }
+            HorizontalLayout { Copy { text:root.insp.video ? "길이" : "해상도"; width:58px; color:Graphite.muted; font-size:Graphite.meta; } Copy { text:root.insp.video && root.insp.duration > 0 ? VideoControls.time(root.insp.duration) : root.insp.dim-text == "" ? "–" : root.insp.dim-text; font-size:Graphite.meta; } }
+            HorizontalLayout { Copy { text:"크기"; width:58px; color:Graphite.muted; font-size:Graphite.meta; } Copy { text:root.insp.size-text; font-size:Graphite.meta; } }
+            HorizontalLayout { Copy { text:"수정일"; width:58px; color:Graphite.muted; font-size:Graphite.meta; } Copy { text:root.insp.date-text; font-size:Graphite.meta; } }
+            Rectangle { height:1px; background:Graphite.border; }
+            Copy { text:"경로"; font-size:Graphite.meta; font-weight:600; color:Graphite.muted; }
+            Rectangle {
+                height:30px; border-radius:Graphite.control-radius; background:Graphite.surface;
+                Copy { x:8px; width:parent.width - 16px; text:root.insp.path-text; font-size:Graphite.caption; color:Graphite.secondary; }
+            }
+            HorizontalLayout {
+                height:30px; spacing:6px;
+                Action { label:"폴더 열기"; trigger => { Archive.request("reveal", Archive.inspected, ""); } }
+                Action { label:"외부 앱"; trigger => { Archive.request("external", Archive.inspected, ""); } }
+            }
+            Rectangle { height:1px; background:Graphite.border; }
+            HorizontalLayout {
+                height:28px;
+                Copy { text:"태그"; font-size:Graphite.meta; font-weight:600; color:Graphite.muted; }
+                Action { width:72px; height:26px; label:"태그 편집"; trigger => { Archive.edit-tags("tags", Archive.inspected); } }
+            }
+            Text { text:root.insp.tags == "" ? "등록된 태그 없음" : root.insp.tags; color:Graphite.secondary; font-size:Graphite.meta; wrap:word-wrap; }
+            Action { height:30px; label:"휴지통으로"; destructive:true; trigger => { root.ask("trash", Archive.inspected); } }
+        }
+    }
+
+    if Archive.tiles.length == 0 && !Archive.busy: Rectangle {
+        x:0px; y:parent.height / 2 - 44px; width:parent.width - (Archive.drawer-open ? 316px : 0px); height:110px;
+        Copy { height:34px; y:0px; horizontal-alignment:center; font-size:Graphite.heading; color:Graphite.ink;
+            text:Archive.empty ? "연결된 폴더 없음" : Archive.offline ? "폴더 접근 불가" : "표시할 항목 없음"; }
+        if Archive.empty: Copy { height:24px; y:34px; horizontal-alignment:center; color:Graphite.muted; text:"외부 폴더를 연결하면 원본을 옮기지 않고 이미지와 영상을 볼 수 있습니다."; }
+        Action { width:130px; y:68px; height:32px; label:Archive.empty ? "폴더 연결" : "다시 시도"; active:true;
+            trigger => { Archive.request(Archive.empty ? "connect" : "load", -1, ""); } }
+    }
+
+    // ---- View Settings Popover (비율 맞춤 / 격자 / 목록 + 2–8열 + 파일명 표시) ----
+    if root.menu == "view": Rectangle {
+        TouchArea { clicked => { root.menu = ""; root.focus-page(); } scroll-event(_) => { return accept; } }
+        Rectangle {
+            x:parent.width - 370px; y:48px; width:248px; height:166px;
+            border-radius:Graphite.dialog-radius; background:Graphite.raised; border-width:1px; border-color:Graphite.border-hover;
+            TouchArea { scroll-event(_) => { return accept; } }
+            Action { x:12px; y:12px; width:72px; height:32px; label:"비율 맞춤"; active:Archive.masonry && !Archive.list-view; checkable:true;
+                trigger => { Archive.list-view = false; Archive.masonry = true; Archive.scroll = 0px; } }
+            Action { x:88px; y:12px; width:72px; height:32px; label:"격자"; active:!Archive.masonry && !Archive.list-view; checkable:true;
+                trigger => { Archive.list-view = false; Archive.masonry = false; Archive.scroll = 0px; } }
+            Action { x:164px; y:12px; width:72px; height:32px; label:"목록"; active:Archive.list-view; checkable:true;
+                trigger => { Archive.list-view = true; Archive.scroll = 0px; } }
+            Copy { x:16px; y:56px; height:34px; text:"한 줄에"; font-weight:600; }
+            Copy { x:130px; y:56px; width:64px; height:34px; text:Archive.columns + "개"; horizontal-alignment:center; }
+            for label-text[i] in ["줄이기", "늘리기"]: Action {
+                x:94px + i * 102px; y:56px; width:36px; height:34px; label:label-text; icon-only:true;
+                enabled:i == 0 ? Archive.columns > 2 : Archive.columns < 8;
+                icon:i == 0 ? "M2 8H14" : "M8 2V14M2 8H14";
+                trigger => { Archive.columns += i == 0 ? -1 : 1; Archive.scroll = 0px; }
+            }
+            Rectangle { x:12px; y:100px; width:parent.width - 24px; height:1px; background:Graphite.border; }
+            Action { x:12px; y:112px; width:parent.width - 24px; height:38px; label:"파일명 표시"; active:Archive.captions; checkable:true;
+                icon:Archive.captions ? "M2 8L6 12L14 4" : ""; trigger => { Archive.captions = !Archive.captions; } }
+        }
+    }
+
+    if root.menu != "" && root.menu != "view": Rectangle {
+        TouchArea { clicked => { root.menu = ""; root.focus-page(); } scroll-event(_) => { return accept; } }
+        Rectangle {
+            private property <[string]> labels: root.menu == "sort" ? ["이름순", "수정일순", "크기순", "길이순"] :
+                root.menu == "root" ? ["다시 스캔", "폴더 열기", "이름 변경", "연결 해제"] :
+                [root.item.favorite ? "즐겨찾기 해제" : "즐겨찾기 추가", "태그 편집", root.item.folder ? "폴더 열기" : "외부 앱으로 열기",
+                root.item.folder ? "휴지통으로" : "파일 위치 열기", "에셋으로 가져오기", "휴지통으로"];
+            private property <int> n: root.menu == "tile" && root.item.folder ? 4 : labels.length;
+            x:clamp(root.mx, 8px, parent.width - self.width - 8px); y:clamp(root.my, 8px, parent.height - self.height - 8px);
+            width:188px; height:n * 32px + 12px; border-radius:Graphite.control-radius; background:Graphite.raised; border-color:Graphite.border-hover; border-width:1px;
+            for i in n: Action {
+                x:6px; y:6px + i * 32px; width:parent.width - 12px; height:32px; label:parent.labels[i];
+                destructive:root.menu != "sort" && i == parent.n - 1; active:root.menu == "sort" && Archive.sort == i;
+                trigger => {
+                    let op = root.menu == "sort" ? "sort" : root.menu == "root" ? ["scan", "reveal", "rename", "disconnect"][i] :
+                        ["favorite", "tags", root.item.folder ? "reveal" : "external", root.item.folder ? "trash" : "reveal", "import", "trash"][i];
+                    let index = root.menu == "sort" ? i : root.target;
+                    root.menu = "";
+                    if op == "scan" || op == "sort" || op == "reveal" || op == "external" || op == "favorite" { Archive.request(op, index, ""); }
+                    else { root.ask(op, index); }
+                }
+            }
+        }
+    }
+
+    modal := Rectangle {
+        visible:root.dialog != ""; background:#09090b99;
+        TouchArea { clicked => { root.dialog = ""; root.focus-page(); } }
+        Rectangle {
+            width:432px; height:root.typing ? 222px : 188px; background:Graphite.panel; border-radius:Graphite.dialog-radius;
+            border-color:Graphite.strong; border-width:1px; TouchArea {}
+            Copy { x:22px; y:14px; width:parent.width - 44px; height:38px; font-size:Graphite.heading; font-weight:600; color:Graphite.ink;
+                text:root.dialog == "rename" ? "연결 폴더 이름 변경" :
+                    root.dialog == "disconnect" ? "서고 폴더 연결 해제" : root.dialog == "import" ? "에셋으로 가져오기" : "원본을 휴지통으로"; }
+            Copy { x:22px; y:53px; width:parent.width - 44px; height:58px; wrap:word-wrap;
+                text:root.dialog == "disconnect" ? Archive.root-name + "의 서고 색인, 태그, 재생 기록이 삭제됩니다. 원본 파일은 유지됩니다." :
+                    root.dialog == "rename" ? "서고에 표시할 이름" :
+                    (root.target >= 0 ? root.item.name : Archive.marked + "개 항목") +
+                    (root.dialog == "trash" ? (root.target >= 0 && root.item.folder ? " 폴더와 안에 있는 파일을 모두 휴지통으로 옮깁니다." : " 원본 파일을 휴지통으로 옮깁니다.") :
+                     " · 보관함에 복사합니다. 서고 원본은 유지됩니다."); }
+            Rectangle {
+                visible:root.typing; x:22px; y:116px; width:parent.width - 44px; height:36px; background:Graphite.surface; border-radius:Graphite.control-radius; border-width:1px; border-color:Graphite.focus;
+                draft := TextInput {
+                    x:10px; width:parent.width - 20px; single-line:true; vertical-alignment:center; color:Graphite.ink; font-size:Graphite.body; accessible-label:"연결 폴더 이름";
+                    accepted => { root.submit(); }
+                    key-pressed(e) => { if e.text == Key.Escape || e.text == Key.F8 { return root.key(e); } return reject; }
+                }
+            }
+            Action { x:parent.width - 189px; y:parent.height - 50px; height:32px; width:76px; label:"취소"; trigger => { root.dialog = ""; root.focus-page(); } }
+            Action {
+                x:parent.width - 108px; y:parent.height - 50px; height:32px; width:88px; destructive:root.danger; active:!root.danger; enabled:!root.typing || draft.text != "";
+                label:root.dialog == "trash" ? "휴지통으로" : root.dialog == "disconnect" ? "연결 해제" : root.dialog == "import" ? "가져오기" : "저장";
+                trigger => { root.submit(); }
+            }
         }
     }
 }
 
 export component ArchiveTags inherits Rectangle {
     callback close(); callback privacy();
-    private property <bool> remove:Archive.tag-mode=="untag";
-    private property <bool> changed-tags:draft.text!="" || Archive.tag-changed;
-    function save(){
-        if !changed-tags || Archive.busy {return;}
-        Archive.request(Archive.tag-mode,Archive.tag-target,draft.text);
+    private property <bool> remove: Archive.tag-mode == "untag";
+    private property <bool> changed-tags: draft.text != "" || Archive.tag-changed;
+    function save() {
+        if !changed-tags || Archive.busy { return; }
+        Archive.request(Archive.tag-mode, Archive.tag-target, draft.text);
         root.close();
     }
     background:#09090b99;
-    init=>{draft.focus();}
-    TouchArea {clicked=>{root.close();}scroll-event(_)=>{return accept;}}
+    init => { draft.focus(); }
+    TouchArea { clicked => { root.close(); } scroll-event(_) => { return accept; } }
     Rectangle {
-        width:min(476px,parent.width - 44px);height:min(512px,parent.height - 62px);
-        background:Graphite.panel;border-radius:Graphite.dialog-radius;border-width:1px;border-color:Graphite.border-hover;
+        width:min(476px, parent.width - 44px); height:min(512px, parent.height - 62px);
+        background:Graphite.panel; border-radius:Graphite.dialog-radius; border-width:1px; border-color:Graphite.border-hover;
         TouchArea {}
-        Copy {x:22px;y:14px;height:36px;font-weight:600;font-size:Graphite.heading;color:Graphite.ink;
-            text:root.remove ? "태그 빼기" : Archive.tag-target<0 ? "태그 추가" : "태그 편집";}
-        Copy {x:22px;y:55px;width:parent.width - 44px;height:28px;color:Graphite.muted;
-            text:Archive.tag-target<0 ? Archive.marked+"개 선택" : Archive.tiles[Archive.tag-target].name;}
+        Copy { x:22px; y:14px; height:36px; font-weight:600; font-size:Graphite.heading; color:Graphite.ink;
+            text:root.remove ? "태그 빼기" : Archive.tag-target < 0 ? "태그 추가" : "태그 편집"; }
+        Copy { x:22px; y:55px; width:parent.width - 44px; height:28px; color:Graphite.muted;
+            text:Archive.tag-target < 0 ? Archive.marked + "개 선택" : Archive.tiles[Archive.tag-target].name; }
         Rectangle {
-            x:22px;y:92px;height:36px;width:parent.width - 44px;background:Graphite.surface;
-            border-width:1px;border-radius:Graphite.control-radius;border-color:draft.has-focus ? Graphite.focus : Graphite.border;
-            if draft.text=="": Copy {x:10px;color:Graphite.muted;text:root.remove ? "뺄 태그를 쉼표로 구분" : "새 태그를 쉼표로 구분";}
-            draft:=TextInput {
-                x:10px;width:parent.width - 20px;single-line:true;vertical-alignment:center;
-                color:Graphite.ink;font-size:Graphite.label;accessible-label:"태그 직접 입력";
-                accepted=>{root.save();}
-                key-pressed(e)=>{if e.text==Key.Escape {root.close();return accept;}if e.text==Key.F8 {root.privacy();return accept;}return reject;}
+            x:22px; y:92px; height:36px; width:parent.width - 44px; background:Graphite.surface;
+            border-width:1px; border-radius:Graphite.control-radius; border-color:draft.has-focus ? Graphite.focus : Graphite.border;
+            if draft.text == "": Copy { x:10px; color:Graphite.muted; text:root.remove ? "뺄 태그를 쉼표로 구분" : "새 태그를 쉼표로 구분"; }
+            draft := TextInput {
+                x:10px; width:parent.width - 20px; single-line:true; vertical-alignment:center;
+                color:Graphite.ink; font-size:Graphite.label; accessible-label:"태그 직접 입력";
+                accepted => { root.save(); }
+                key-pressed(e) => { if e.text == Key.Escape { root.close(); return accept; } if e.text == Key.F8 { root.privacy(); return accept; } return reject; }
             }
         }
-        Copy {x:22px;y:136px;height:34px;font-size:Graphite.meta;color:Graphite.muted;
-            text:root.remove ? "목록에서 뺄 태그 선택" : Archive.tag-target<0 ? "목록에서 추가할 태그 선택" : "등록된 태그";}
-        tags-list:=Flickable {
-            x:22px;y:174px;width:parent.width - 44px;height:parent.height - self.y - 72px;
-            content-width:self.width;content-height:max(self.height,Archive.tags.length*36px);
-            private property <int> top-index:max(0,floor(-self.content-y/36px));
-            for n in max(0,min(Archive.tags.length - top-index,ceil(self.height/36px)+1)): Action {
-                private property <int> idx:tags-list.top-index+n;
-                y:idx*36px;width:parent.width;height:34px;active:Archive.tags[idx].chosen;
-                label:Archive.tags[idx].name;icon-only:true;checkable:true;
-                Copy {x:12px;width:22px;text:parent.active ? "✓" : "○";color:parent.active ? Graphite.ink : Graphite.faint;}
-                Copy {x:40px;width:parent.width - 52px;text:parent.label;color:Graphite.ink;}
-                trigger=>{Archive.choose-tag(idx);draft.focus();}
+        Copy { x:22px; y:136px; height:34px; font-size:Graphite.meta; color:Graphite.muted;
+            text:root.remove ? "목록에서 뺄 태그 선택" : Archive.tag-target < 0 ? "목록에서 추가할 태그 선택" : "등록된 태그"; }
+        tags-list := Flickable {
+            x:22px; y:174px; width:parent.width - 44px; height:parent.height - self.y - 72px;
+            content-width:self.width; content-height:max(self.height, Archive.tags.length * 36px);
+            private property <int> top-index: max(0, floor(-self.content-y / 36px));
+            for n in max(0, min(Archive.tags.length - top-index, ceil(self.height / 36px) + 1)): Action {
+                private property <int> idx: tags-list.top-index + n;
+                y:idx * 36px; width:parent.width; height:34px; active:Archive.tags[idx].chosen;
+                label:Archive.tags[idx].name; icon-only:true; checkable:true;
+                Copy { x:12px; width:22px; text:parent.active ? "✓" : "○"; color:parent.active ? Graphite.ink : Graphite.faint; }
+                Copy { x:40px; width:parent.width - 52px; text:parent.label; color:Graphite.ink; }
+                trigger => { Archive.choose-tag(idx); draft.focus(); }
             }
-            if Archive.tags.length==0:Copy {text:"등록된 태그 없음";color:Graphite.muted;horizontal-alignment:center;}
+            if Archive.tags.length == 0: Copy { text:"등록된 태그 없음"; color:Graphite.muted; horizontal-alignment:center; }
         }
-        Action {x:parent.width - 194px;y:parent.height - 52px;width:78px;height:34px;label:"취소";trigger=>{root.close();}}
-        Action {x:parent.width - 110px;y:parent.height - 52px;width:88px;height:34px;label:"저장";active:true;enabled:root.changed-tags && !Archive.busy;trigger=>{root.save();}}
+        Action { x:parent.width - 194px; y:parent.height - 52px; width:78px; height:34px; label:"취소"; trigger => { root.close(); } }
+        Action { x:parent.width - 110px; y:parent.height - 52px; width:88px; height:34px; label:"저장"; active:true; enabled:root.changed-tags && !Archive.busy; trigger => { root.save(); } }
     }
 }
 
@@ -486,134 +903,138 @@ export component ArchiveViewer inherits Rectangle {
     in-out property <bool> paused;
     in-out property <bool> sound-on;
 
-    private property <int> index:Archive.current;
-    private property <ArchiveTile> entry:Archive.tiles[index];
+    private property <int> index: Archive.current;
+    private property <ArchiveTile> entry: Archive.tiles[index];
     private property <length> dx;
     private property <length> dy;
-    private property <bool> failed:Archive.error || (entry.video && video-error);
-    private property <image> picture:entry.video && frame.width>0 ? frame : Archive.original.width>0 ? Archive.original : entry.cover;
-    private property <int> duration:VideoControls.duration-ms;
-    private property <bool> controls:!entry.video || paused || idle.running || failed || Archive.viewer-menu!="" || Archive.busy;
-    background:#101012;clip:true;
-    init=>{root.show-controls();Archive.zoom=1;}
-    changed index=>{Archive.zoom=1;dx=0px;dy=0px;show-controls();}
-    changed duration=>{
-        if entry.video && duration>0 && Archive.resume-at>0 {
-            if Archive.resume-at>2000 && Archive.resume-at<duration - 3000 && VideoControls.position-ms<1000 {
-                Archive.resumed=Archive.resume-at;
+    private property <bool> failed: Archive.error || (entry.video && video-error);
+    private property <image> picture: entry.video && frame.width > 0 ? frame : Archive.original.width > 0 ? Archive.original : entry.cover;
+    private property <int> duration: VideoControls.duration-ms;
+    private property <bool> controls: !entry.video || paused || idle.running || failed || Archive.viewer-menu != "" || Archive.busy;
+    background:#101012; clip:true;
+    init => { root.show-controls(); Archive.zoom = 1; }
+    changed index => { Archive.zoom = 1; dx = 0px; dy = 0px; show-controls(); }
+    changed duration => {
+        if entry.video && duration > 0 && Archive.resume-at > 0 {
+            if Archive.resume-at > 2000 && Archive.resume-at < duration - 3000 && VideoControls.position-ms < 1000 {
+                Archive.resumed = Archive.resume-at;
                 VideoControls.seek(Archive.resume-at);
-                resume-timer.running=true;resume-timer.restart();
+                resume-timer.running = true; resume-timer.restart();
             }
-            Archive.resume-at=0;
+            Archive.resume-at = 0;
         }
     }
-    resume-timer:=Timer {running:false;interval:4500ms;triggered=>{self.running=false;Archive.resumed=0;}}
-    idle:=Timer {running:false;interval:2200ms;triggered=>{self.running=false;}}
-    Timer {running:root.entry.video && !root.paused && !root.failed;interval:5s;triggered=>{Archive.view(-2);}}
-    function show-controls(){idle.running=true;idle.restart();}
-    function zoom(factor:float){
-        Archive.zoom=clamp(Archive.zoom*factor,1,6);
-        if Archive.zoom==1 {dx=0px;dy=0px;}
+    resume-timer := Timer { running:false; interval:4500ms; triggered => { self.running = false; Archive.resumed = 0; } }
+    idle := Timer { running:false; interval:2200ms; triggered => { self.running = false; } }
+    Timer { running:root.entry.video && !root.paused && !root.failed; interval:5s; triggered => { Archive.view(-2); } }
+    function show-controls() { idle.running = true; idle.restart(); }
+    function zoom(factor:float) {
+        Archive.zoom = clamp(Archive.zoom * factor, 1, 6);
+        if Archive.zoom == 1 { dx = 0px; dy = 0px; }
     }
-    Image {x:(parent.width - self.width)/2+root.dx;y:(parent.height - self.height)/2+root.dy;
-        width:parent.width*Archive.zoom;height:parent.height*Archive.zoom;source:root.picture;image-fit:contain;}
-    stage:=TouchArea {
+    Image {
+        x:(parent.width - self.width) / 2 + root.dx; y:(parent.height - self.height) / 2 + root.dy;
+        width:parent.width * Archive.zoom; height:parent.height * Archive.zoom; source:root.picture; image-fit:contain;
+    }
+    stage := TouchArea {
         private property <length> ox;
         private property <length> oy;
-        pointer-event(e)=>{if e.kind==PointerEventKind.down {self.ox=root.dx;self.oy=root.dy;}}
-        moved=>{
+        pointer-event(e) => { if e.kind == PointerEventKind.down { self.ox = root.dx; self.oy = root.dy; } }
+        moved => {
             root.show-controls();
-            if self.pressed && Archive.zoom>1 {
-                root.dx=clamp(self.ox+self.mouse-x - self.pressed-x,-self.width*(Archive.zoom - 1)/2,self.width*(Archive.zoom - 1)/2);
-                root.dy=clamp(self.oy+self.mouse-y - self.pressed-y,-self.height*(Archive.zoom - 1)/2,self.height*(Archive.zoom - 1)/2);
+            if self.pressed && Archive.zoom > 1 {
+                root.dx = clamp(self.ox + self.mouse-x - self.pressed-x, -self.width * (Archive.zoom - 1) / 2, self.width * (Archive.zoom - 1) / 2);
+                root.dy = clamp(self.oy + self.mouse-y - self.pressed-y, -self.height * (Archive.zoom - 1) / 2, self.height * (Archive.zoom - 1) / 2);
             }
         }
-        clicked=>{root.show-controls();if root.entry.video {root.paused=!root.paused;}}
-        double-clicked=>{if !root.entry.video {root.zoom(Archive.zoom==1 ? 2 : 0.1);}else{VideoControls.expand(!VideoControls.expanded);}}
-        scroll-event(e)=>{
-            if e.modifiers.control && !root.entry.video {root.zoom(e.delta-y>0px ? 1.2 : 0.833);}
-            else if e.delta-y!=0px {Archive.step(e.delta-y>0px ? -1 : 1);}
+        clicked => { root.show-controls(); if root.entry.video { root.paused = !root.paused; } }
+        double-clicked => { if !root.entry.video { root.zoom(Archive.zoom == 1 ? 2 : 0.1); } else { VideoControls.expand(!VideoControls.expanded); } }
+        scroll-event(e) => {
+            if e.modifiers.control && !root.entry.video { root.zoom(e.delta-y > 0px ? 1.2 : 0.833); }
+            else if e.delta-y != 0px { Archive.step(e.delta-y > 0px ? -1 : 1); }
             return accept;
         }
     }
-    if root.failed:Rectangle {
-        height:94px;width:360px;background:Graphite.panel;border-radius:Graphite.dialog-radius;
-        Copy {y:10px;height:34px;text:"원본 열기 실패";horizontal-alignment:center;}
-        Action {width:132px;height:32px;y:48px;label:"외부 앱으로 열기";active:true;trigger=>{Archive.request("external",Archive.current,"");}}
+    if root.failed: Rectangle {
+        height:94px; width:360px; background:Graphite.panel; border-radius:Graphite.dialog-radius;
+        Copy { y:10px; height:34px; text:"원본 열기 실패"; horizontal-alignment:center; }
+        Action { width:132px; height:32px; y:48px; label:"외부 앱으로 열기"; active:true; trigger => { Archive.request("external", Archive.current, ""); } }
     }
-    if root.controls:Rectangle {
-        height:60px;y:0px;background:Graphite.light ? #fffffff2 : @linear-gradient(180deg,#000000b0,#00000000);
-        Copy {x:20px;y:0px;height:48px;width:parent.width - 498px;text:root.entry.name;color:Graphite.ink;font-weight:600;}
-        Action {x:parent.width - 470px;y:9px;height:32px;width:100px;label:"즐겨찾기";checkable:true;active:root.entry.favorite;
-            icon:"M8 14L2 8C-2 2 5 0 8 4C11 0 18 2 14 8Z";enabled:!Archive.busy;
-            trigger=>{root.show-controls();Archive.request("favorite",root.index,"");}}
-        Action {x:parent.width - 366px;y:9px;height:32px;width:94px;label:"태그 편집";enabled:!Archive.busy;
-            trigger=>{root.show-controls();Archive.edit-tags("tags",root.index);}}
-        Action {x:parent.width - 264px;y:9px;height:32px;width:44px;label:"항목 작업";icon-only:true;icon:"M2 8H3 M7 8H8 M12 8H13";
-            enabled:!Archive.busy;trigger=>{root.show-controls();Archive.viewer-menu="actions";}}
-        if !root.entry.video:Action {x:parent.width - 208px;y:9px;height:32px;width:98px;label:Archive.zoom==1 ? "확대" : "화면 맞춤";trigger=>{root.zoom(Archive.zoom==1 ? 2 : 0.1);}}
-        Action {x:parent.width - 102px;y:9px;width:40px;height:32px;icon-only:true;label:"전체 화면";icon:"M2 6V2H6M10 2H14V6M2 10V14H6M10 14H14V10";trigger=>{VideoControls.expand(!VideoControls.expanded);}}
-        Action {x:parent.width - 54px;y:9px;width:40px;height:32px;icon-only:true;label:"닫기";icon:"M3 3L13 13M13 3L3 13";trigger=>{Archive.view(-1);if VideoControls.expanded {VideoControls.expand(false);}}}
+    if root.controls: Rectangle {
+        height:60px; y:0px; background:Graphite.light ? #fffffff2 : @linear-gradient(180deg, #000000b0, #00000000);
+        Copy { x:20px; y:0px; height:48px; width:parent.width - 498px; text:root.entry.name; color:Graphite.ink; font-weight:600; }
+        Action { x:parent.width - 470px; y:9px; height:32px; width:100px; label:"즐겨찾기"; checkable:true; active:root.entry.favorite;
+            icon:"M8 14L2 8C-2 2 5 0 8 4C11 0 18 2 14 8Z"; enabled:!Archive.busy;
+            trigger => { root.show-controls(); Archive.request("favorite", root.index, ""); } }
+        Action { x:parent.width - 366px; y:9px; height:32px; width:94px; label:"태그 편집"; enabled:!Archive.busy;
+            trigger => { root.show-controls(); Archive.edit-tags("tags", root.index); } }
+        Action { x:parent.width - 264px; y:9px; height:32px; width:44px; label:"항목 작업"; icon-only:true; icon:"M2 8H3 M7 8H8 M12 8H13";
+            enabled:!Archive.busy; trigger => { root.show-controls(); Archive.viewer-menu = "actions"; } }
+        if !root.entry.video: Action { x:parent.width - 208px; y:9px; height:32px; width:98px; label:Archive.zoom == 1 ? "확대" : "화면 맞춤"; trigger => { root.zoom(Archive.zoom == 1 ? 2 : 0.1); } }
+        Action { x:parent.width - 102px; y:9px; width:40px; height:32px; icon-only:true; label:"전체 화면"; icon:"M2 6V2H6M10 2H14V6M2 10V14H6M10 14H14V10"; trigger => { VideoControls.expand(!VideoControls.expanded); } }
+        Action { x:parent.width - 54px; y:9px; width:40px; height:32px; icon-only:true; label:"닫기"; icon:"M3 3L13 13M13 3L3 13"; trigger => { Archive.view(-1); if VideoControls.expanded { VideoControls.expand(false); } } }
     }
-    for n in [-1,1]:Rectangle {
-        private property <int> next:root.index+n;
-        visible:root.controls && next>=0 && next<Archive.tiles.length && !Archive.tiles[next].folder;
-        x:n<0 ? 14px : parent.width - 56px;width:42px;height:48px;border-radius:Graphite.control-radius;background:Graphite.overlay(#18181acc);
-        Action {label:n<0 ? "이전 항목" : "다음 항목";icon-only:true;icon:n<0 ? "M11 2L5 8L11 14" : "M5 2L11 8L5 14";trigger=>{Archive.step(n);}}
+    for n in [-1, 1]: Rectangle {
+        private property <int> next: root.index + n;
+        visible:root.controls && next >= 0 && next < Archive.tiles.length && !Archive.tiles[next].folder;
+        x:n < 0 ? 14px : parent.width - 56px; width:42px; height:48px; border-radius:Graphite.control-radius; background:Graphite.overlay(#18181acc);
+        Action { label:n < 0 ? "이전 항목" : "다음 항목"; icon-only:true; icon:n < 0 ? "M11 2L5 8L11 14" : "M5 2L11 8L5 14"; trigger => { Archive.step(n); } }
     }
-    if root.controls && root.entry.video && !root.failed:Rectangle {
-        TouchArea { moved=>{root.show-controls();} }
-        y:parent.height - 72px;height:72px;background:Graphite.light ? #fffffff2 : @linear-gradient(180deg,#00000000,#000000df);
-        Action {x:15px;y:22px;width:40px;height:34px;label:root.paused ? "재생" : "일시 정지";icon-only:true;icon:root.paused ? "M4 2L14 8L4 14Z" : "M5 2V14M11 2V14";trigger=>{root.paused=!root.paused;root.show-controls();}}
-        Copy {x:60px;y:22px;height:34px;width:138px;text:VideoControls.time(VideoControls.position-ms)+"  /  "+VideoControls.time(root.duration);}
-        PlayerRange {x:202px;y:22px;height:34px;width:parent.width - 400px;label:"재생 위치";scrubbing:true;available:root.duration>0;
-            ratio:VideoControls.position-ms/max(1,root.duration);update(p)=>{VideoControls.seek(round(p*root.duration));root.show-controls();}}
-        Action {x:parent.width - 188px;y:22px;height:34px;width:74px;label:root.sound-on ? "음소거" : "소리 켜기";enabled:root.has-sound;trigger=>{root.sound-on=!root.sound-on;root.show-controls();}}
-        PlayerRange {x:parent.width - 112px;y:22px;height:34px;width:92px;label:"음량";ratio:VideoControls.volume/100;
-            update(p)=>{root.sound-on=true;VideoControls.set-volume(round(p*100));root.show-controls();}}
+    if root.controls && root.entry.video && !root.failed: Rectangle {
+        TouchArea { moved => { root.show-controls(); } }
+        y:parent.height - 72px; height:72px; background:Graphite.light ? #fffffff2 : @linear-gradient(180deg, #00000000, #000000df);
+        Action { x:15px; y:22px; width:40px; height:34px; label:root.paused ? "재생" : "일시 정지"; icon-only:true; icon:root.paused ? "M4 2L14 8L4 14Z" : "M5 2V14M11 2V14"; trigger => { root.paused = !root.paused; root.show-controls(); } }
+        Copy { x:60px; y:22px; height:34px; width:138px; text:VideoControls.time(VideoControls.position-ms) + "  /  " + VideoControls.time(root.duration); }
+        PlayerRange { x:202px; y:22px; height:34px; width:parent.width - 400px; label:"재생 위치"; scrubbing:true; available:root.duration > 0;
+            ratio:VideoControls.position-ms / max(1, root.duration); update(p) => { VideoControls.seek(round(p * root.duration)); root.show-controls(); } }
+        Action { x:parent.width - 188px; y:22px; height:34px; width:74px; label:root.sound-on ? "음소거" : "소리 켜기"; enabled:root.has-sound; trigger => { root.sound-on = !root.sound-on; root.show-controls(); } }
+        PlayerRange { x:parent.width - 112px; y:22px; height:34px; width:92px; label:"음량"; ratio:VideoControls.volume / 100;
+            update(p) => { root.sound-on = true; VideoControls.set-volume(round(p * 100)); root.show-controls(); } }
     }
-
-    if Archive.resumed>0 && entry.video && !failed: Rectangle {
-        x:22px;y:parent.height - 140px;width:274px;height:46px;background:Graphite.panel;border-radius:Graphite.control-radius;
-        Copy {x:12px;width:158px;color:Graphite.ink;text:VideoControls.time(Archive.resumed)+"부터 이어보기";}
-        Action {x:172px;width:94px;height:32px;label:"처음부터";active:true;trigger=>{Archive.restart();root.show-controls();}}
+    if Archive.resumed > 0 && entry.video && !failed: Rectangle {
+        x:22px; y:parent.height - 140px; width:274px; height:46px; background:Graphite.panel; border-radius:Graphite.control-radius;
+        Copy { x:12px; width:158px; color:Graphite.ink; text:VideoControls.time(Archive.resumed) + "부터 이어보기"; }
+        Action { x:172px; width:94px; height:32px; label:"처음부터"; active:true; trigger => { Archive.restart(); root.show-controls(); } }
     }
-    if Archive.message!="" && Archive.viewer-menu=="": Rectangle {
-        y:62px;width:min(parent.width - 100px,520px);height:42px;background:Graphite.panel;border-radius:Graphite.control-radius;
-        Copy {x:12px;width:parent.width - 24px;text:Archive.message;color:Graphite.ink;horizontal-alignment:center;}
+    if Archive.message != "" && Archive.viewer-menu == "": Rectangle {
+        y:62px; width:min(parent.width - 100px, 520px); height:42px; background:Graphite.panel; border-radius:Graphite.control-radius;
+        Copy { x:12px; width:parent.width - 24px; text:Archive.message; color:Graphite.ink; horizontal-alignment:center; }
     }
-    if Archive.viewer-menu=="actions": Rectangle {
-        TouchArea {clicked=>{Archive.viewer-menu="";}scroll-event(_)=>{return accept;}}
+    if Archive.viewer-menu == "actions": Rectangle {
+        TouchArea { clicked => { Archive.viewer-menu = ""; } scroll-event(_) => { return accept; } }
         Rectangle {
-            x:parent.width - 420px;y:48px; width:200px;height:152px;
-            background:Graphite.raised;border-color:Graphite.border-hover;border-width:1px;border-radius:Graphite.control-radius;
-            for name[i] in ["에셋으로 가져오기","파일 위치 열기","외부 앱으로 열기","휴지통으로"]:Action {
-                x:6px;y:8px+i*34px;width:parent.width - 12px;height:34px;label:name;destructive:i==3;
-                trigger=>{
-                    if i==0 || i==3 {Archive.viewer-menu=i==0 ? "import" : "trash";}
-                    else {Archive.viewer-menu="";Archive.request(i==1 ? "reveal" : "external",root.index,"");}
+            x:parent.width - 420px; y:48px; width:200px; height:152px;
+            background:Graphite.raised; border-color:Graphite.border-hover; border-width:1px; border-radius:Graphite.control-radius;
+            for name[i] in ["에셋으로 가져오기", "파일 위치 열기", "외부 앱으로 열기", "휴지통으로"]: Action {
+                x:6px; y:8px + i * 34px; width:parent.width - 12px; height:34px; label:name; destructive:i == 3;
+                trigger => {
+                    if i == 0 || i == 3 { Archive.viewer-menu = i == 0 ? "import" : "trash"; }
+                    else { Archive.viewer-menu = ""; Archive.request(i == 1 ? "reveal" : "external", root.index, ""); }
                 }
             }
         }
     }
-    if Archive.viewer-menu=="import" || Archive.viewer-menu=="trash":Rectangle {
+    if Archive.viewer-menu == "import" || Archive.viewer-menu == "trash": Rectangle {
         background:#09090b99;
-        TouchArea {scroll-event(_)=>{return accept;}}
-        dialog:=Rectangle {
-            width:444px;height:198px;border-radius:Graphite.dialog-radius;background:Graphite.panel;
-            private property <bool> trash:Archive.viewer-menu=="trash";
-            Copy {x:22px;y:20px;height:32px;font-size:Graphite.heading;font-weight:600;color:Graphite.ink;text:dialog.trash ? "원본을 휴지통으로" : "에셋으로 가져오기";}
-            Copy {x:22px;y:58px;height:28px;width:parent.width - 44px;text:root.entry.name;}
-            Copy {x:22px;y:89px;height:30px;width:parent.width - 44px;text:dialog.trash ? "서고의 원본 파일을 휴지통으로 옮깁니다." : "보관함에 복사합니다. 서고 원본은 유지됩니다.";}
-            Action {x:212px;y:142px;width:92px;height:34px;label:"취소";trigger=>{Archive.viewer-menu="";}}
-            Action {x:310px;y:142px;width:112px;height:34px;destructive:dialog.trash;active:!dialog.trash;label:dialog.trash ? "휴지통으로" : "가져오기";
-                trigger=>{
-                    let index=Archive.current;
-                    let op=Archive.viewer-menu;
-                    Archive.viewer-menu="";
-                    if op=="trash" {Archive.view(-1);if VideoControls.expanded {VideoControls.expand(false);}}
-                    Archive.request(op,index,"");
-                }}
+        TouchArea { scroll-event(_) => { return accept; } }
+        dialog := Rectangle {
+            width:444px; height:198px; border-radius:Graphite.dialog-radius; background:Graphite.panel;
+            private property <bool> trash: Archive.viewer-menu == "trash";
+            Copy { x:22px; y:20px; height:32px; font-size:Graphite.heading; font-weight:600; color:Graphite.ink; text:dialog.trash ? "원본을 휴지통으로" : "에셋으로 가져오기"; }
+            Copy { x:22px; y:58px; height:28px; width:parent.width - 44px; text:root.entry.name; }
+            Copy { x:22px; y:89px; height:30px; width:parent.width - 44px; text:dialog.trash ? "서고의 원본 파일을 휴지통으로 옮깁니다." : "보관함에 복사합니다. 서고 원본은 유지됩니다."; }
+            Action { x:212px; y:142px; width:92px; height:34px; label:"취소"; trigger => { Archive.viewer-menu = ""; } }
+            Action {
+                x:310px; y:142px; width:112px; height:34px; destructive:dialog.trash; active:!dialog.trash;
+                label:dialog.trash ? "휴지통으로" : "가져오기";
+                trigger => {
+                    let index = Archive.current;
+                    let op = Archive.viewer-menu;
+                    Archive.viewer-menu = "";
+                    if op == "trash" { Archive.view(-1); if VideoControls.expanded { VideoControls.expand(false); } }
+                    Archive.request(op, index, "");
+                }
+            }
         }
     }
 }

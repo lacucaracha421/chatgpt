@@ -16,6 +16,7 @@ export struct SeriesOption {
 
 export global SeriesHub {
     in property <[SeriesCard]> cards;
+    pure callback sidebar-indices([SeriesCard]) -> [int];
     in property <[string]> folder-ids;
     pure callback folder-indices([Folder], [string]) -> [int];
     pure callback number(int) -> string;

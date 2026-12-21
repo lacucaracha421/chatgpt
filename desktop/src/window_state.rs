@@ -112,12 +112,14 @@ fn view_settings(app: &Trial) -> Value {
         "archiveColumns": app.global::<super::Archive>().get_columns(),
         "archiveMasonry": app.global::<super::Archive>().get_masonry(),
         "archiveCaptions": app.global::<super::Archive>().get_captions(),
+        "archiveList": app.global::<super::Archive>().get_list_view(),
         "columns": app.get_columns(),
         "justified": app.get_justified(),
         "groupDates": app.get_groups(),
         "sort": app.get_preferred_sort(),
         "duration": app.get_preferred_duration(),
         "info": app.get_preferred_info(),
+        "assetsSidebar": app.get_assets_sidebar_open(),
         "sidebarLibrary": library_key(app),
         "recentLibrary":app.get_library_location().as_str(),
         "metadataFolder": app.global::<super::PcTools>().get_recent_folder().as_str(),
@@ -241,6 +243,9 @@ fn load_view(app: &Trial, path: &Path) {
     if let Some(on) = view["archiveCaptions"].as_bool() {
         archive.set_captions(on);
     }
+    if let Some(on) = view["archiveList"].as_bool() {
+        archive.set_list_view(on);
+    }
     if let Some(columns) = number("columns", 3, 12) {
         app.set_columns(columns);
     }
@@ -262,6 +267,9 @@ fn load_view(app: &Trial, path: &Path) {
     if let Some(open) = view["info"].as_bool() {
         app.set_preferred_info(open);
         app.set_info_open(open);
+    }
+    if let Some(open) = view["assetsSidebar"].as_bool() {
+        app.set_assets_sidebar_open(open);
     }
     if let Some(width) = number("sidebarWidth", 176, 320) {
         app.set_sidebar_width(width as f32);
@@ -319,6 +327,7 @@ pub fn check_view(app: &Trial, path: &Path) {
     archive.set_columns(5);
     archive.set_masonry(true);
     archive.set_captions(false);
+    archive.set_list_view(false);
     app.set_columns(6);
     app.set_justified(false);
     app.set_preferred_sort(0);

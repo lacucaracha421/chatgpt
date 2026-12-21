@@ -4,6 +4,8 @@ import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 import { BusyDelay } from "busy.slint";
 import { JacketDialog } from "av_jacket.slint";
+import { AvInbox, AvInboxItem, AvInboxRow, AvInboxModal } from "av_inbox.slint";
+export { AvInbox, AvInboxItem, AvInboxRow }
 
 export struct WorkEntry {
     key:string, label:string, value:string, original:string, hint:string,
@@ -356,18 +358,23 @@ export component WorkEditor inherits FocusScope {
         Action {x:parent.width - 248px;y:174px;width:78px;height:36px;enabled:!WorkEdit.busy;label:"취소";trigger=>{WorkEdit.back();}}
         Action {x:parent.width - 162px;y:174px;width:142px;height:36px;destructive:true;enabled:!WorkEdit.busy && WorkEdit.page=="trash";label:"휴지통으로";trigger=>{WorkEdit.act("submit","");}}
     }
-    Timer {running:WorkEdit.opened && WorkEdit.page=="av-inbox" && !WorkEdit.busy;interval:5s;triggered=>{WorkEdit.act("refresh-inbox","");}}
+    Timer {running:WorkEdit.opened && WorkEdit.page=="av-inbox" && !WorkEdit.busy && !AvInbox.confirm-open && !AvInbox.discard-open && AvInbox.editing-actor<0 && !AvInbox.lightbox-open;interval:5s;triggered=>{WorkEdit.act("refresh-inbox","");}}
     private property <bool> favorites:WorkEdit.page=="favorite-grid" || WorkEdit.page=="favorite-cover";
     if WorkEdit.page=="favorite-cover": PortraitEditor {width:min(900px,parent.width - 46px);height:min(640px,parent.height - 46px);}
     if WorkEdit.page=="favorite-grid": FavoriteBrowser {width:min(1300px,parent.width - 46px);height:parent.height - 46px;}
     if WorkEdit.page=="av-art": ArtworkEditor {width:min(980px,parent.width - 48px);height:min(652px,parent.height - 48px);}
+    if WorkEdit.page=="av-inbox": AvInboxModal {
+        width:min(1220px,parent.width - 36px);height:min(810px,parent.height - 36px);
+        busy:WorkEdit.busy;notice:WorkEdit.notice;
+        close=>{WorkEdit.act("close","");}
+    }
     if WorkEdit.page=="av-jacket": JacketDialog {
         width:min(1200px,parent.width - 44px);height:min(812px,parent.height - 44px);
         busy:WorkEdit.busy;notice:WorkEdit.notice;
         act(op,arg)=>{WorkEdit.act(op,arg);}
     }
     box := Rectangle {
-        visible:!root.trash && !root.favorites && WorkEdit.page!="av-jacket" && WorkEdit.page!="av-art";
+        visible:!root.trash && !root.favorites && WorkEdit.page!="av-jacket" && WorkEdit.page!="av-art" && WorkEdit.page!="av-inbox";
         width:root.docked ? root.panel-width : min(824px,parent.width - 64px);
         height:root.docked ? root.height : min(644px,parent.height - 48px);
         x:root.docked ? parent.width - self.width : (parent.width - self.width)/2;
@@ -382,6 +389,8 @@ export component WorkEditor inherits FocusScope {
             manga:root.manga;av:root.av;links:root.links;
             available:!WorkEdit.busy && !WorkEdit.discard;
             choose(tab)=>{WorkEdit.act(tab=="overview" ? "close" : "tab",tab);}
+            toggle-showcase=>{WorkEdit.act("quick-showcase","");}
+            open-menu=>{WorkEdit.act("tab","more");}
         }
         if !root.docked && !root.favorites: Rectangle {
             x:0px;y:0px;width:182px;
@@ -402,7 +411,7 @@ export component WorkEditor inherits FocusScope {
         if !root.docked && !root.creating: Rectangle {x:182px;y:65px;height:parent.height - 137px;width:1px;background:Graphite.border;}
         if !root.creating && !root.assets && !root.docked: Label {x:root.left;y:80px;height:34px;width:parent.width - root.left - 18px;text:WorkEdit.section;font-weight:600;color:Graphite.secondary;}
         if root.assets: HorizontalLayout {
-            x:root.left;y:root.docked ? 160px : 80px;height:34px;spacing:5px;
+            x:root.left;y:root.docked ? 108px : 80px;height:34px;spacing:5px;
             for title[i] in ["전체","이미지","영상"]: Action {
                 private property <string> kind:i==0 ? "" : i==1 ? "image" : "video";
                 label:title;checkable:true;active:WorkEdit.media==self.kind;enabled:!WorkEdit.busy;
@@ -410,7 +419,7 @@ export component WorkEditor inherits FocusScope {
             }
         }
         if !root.creating && !root.favorites: Rectangle {
-            x:root.left;y:root.docked ? (root.assets ? 202px : 164px) : 126px;width:parent.width - self.x - 12px;height:parent.height - self.y - (root.docked ? 108px : 84px);clip:true;
+            x:root.left;y:root.docked ? (root.assets ? 150px : 112px) : 126px;width:parent.width - self.x - 12px;height:parent.height - self.y - (root.docked ? 108px : 84px);clip:true;
             property <string> route:WorkEdit.page;
             changed route=>{list.content-y=0px;}
             list := ListView {

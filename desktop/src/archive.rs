@@ -1,7 +1,7 @@
 //! PC Archive uses the desktop index in place. Only an explicit import enters Assets.
 use crate::{
-    home_notes::Editor, Archive, ArchiveNav, ArchiveSlot, ArchiveTag, ArchiveTile, Trial,
-    VideoControls,
+    home_notes::Editor, Archive, ArchiveCrumb, ArchiveNav, ArchiveSlot, ArchiveTag, ArchiveTile,
+    Trial, VideoControls,
 };
 use app_lib::archive as api;
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
@@ -58,6 +58,10 @@ struct Row {
     duration: i64,
     resume: i64,
     aspect: f32,
+    size_text: String,
+    dim_text: String,
+    date_text: String,
+    path_text: String,
 }
 #[derive(Default)]
 struct Page {
@@ -65,6 +69,7 @@ struct Page {
     rows: Vec<Row>,
     title: String,
     name: String,
+    root_path: String,
     total: i64,
     pages: i32,
     empty: bool,
@@ -100,6 +105,22 @@ fn size(bytes: i64) -> String {
     } else {
         format!("{} KB", (bytes + 1023) / 1024)
     }
+}
+fn format_date(mtime_ms: i64) -> String {
+    if mtime_ms <= 0 {
+        return String::new();
+    }
+    let z = mtime_ms.div_euclid(86_400_000) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = y + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}")
 }
 pub(crate) fn launch(path: &str, reveal: bool) -> Result<(), String> {
     let file = Path::new(path);
@@ -251,6 +272,7 @@ fn load(db: &rusqlite::Connection, loc: &mut Location, mut out: Page) -> Result<
         });
         if place.root == r.id {
             out.name = r.name.clone();
+            out.root_path = r.root_path.clone();
             out.title = if place.folder.is_empty() {
                 r.name
             } else {
@@ -333,13 +355,16 @@ fn load(db: &rusqlite::Connection, loc: &mut Location, mut out: Page) -> Result<
     out.offline = !listing.root_accessible;
     if loc.page == 0 {
         for f in listing.folders {
+            let count_text = format!("{}개", f.recursive_item_count);
             out.rows.push(Row {
                 id: f.id,
                 root: f.root_id,
-                folder: Some(f.rel_path),
+                folder: Some(f.rel_path.clone()),
                 cover: f.cover_item_id.unwrap_or_default(),
                 name: f.name,
-                meta: format!("{}개", f.recursive_item_count),
+                meta: count_text.clone(),
+                size_text: count_text,
+                path_text: f.rel_path,
                 favorite: f.favorite,
                 tags: f.tags,
                 ..Default::default()
@@ -348,16 +373,36 @@ fn load(db: &rusqlite::Connection, loc: &mut Location, mut out: Page) -> Result<
     }
     for item in listing.items {
         let video = item.media_kind == "video";
-        let mut meta = size(item.byte_size);
-        if let (Some(w), Some(h)) = (item.width, item.height) {
-            meta = format!("{w} × {h}   {meta}");
-        }
+        let size_text = size(item.byte_size);
+        let dim_text = item
+            .width
+            .zip(item.height)
+            .map(|(w, h)| format!("{w} × {h}"))
+            .unwrap_or_default();
+        let meta = if dim_text.is_empty() {
+            size_text.clone()
+        } else {
+            format!("{dim_text}   {size_text}")
+        };
+        let path_text = if !out.root_path.is_empty() {
+            format!(
+                "{}\\{}",
+                out.root_path.trim_end_matches(['\\', '/']),
+                item.rel_path.replace('/', "\\")
+            )
+        } else {
+            item.rel_path.clone()
+        };
         out.rows.push(Row {
             cover: item.id.clone(),
             id: item.id,
             root: item.root_id,
             name: item.file_name,
             meta,
+            size_text,
+            dim_text,
+            date_text: format_date(item.mtime_ms),
+            path_text,
             favorite: item.favorite,
             tags: item.tags,
             video,
@@ -387,16 +432,35 @@ struct Session {
 fn publish_nav(ui: &Archive, session: &Session) {
     let selected = &session.loc.place;
     let links = &session.page.nav;
+    let filter = ui.get_nav_filter().to_lowercase();
+    let filtering = !filter.is_empty();
+    let tags_folded = ui.get_tags_folded();
+    let has_tags = links.iter().any(|l| l.place.scope == "tag");
     let mut hidden = None;
     let mut nav = Vec::new();
+    let mut tag_start = -1i32;
     for (index, item) in links.iter().enumerate() {
-        if hidden.is_some_and(|depth| item.depth > depth) {
+        let is_tag = item.place.scope == "tag";
+        if is_tag && tags_folded && !filtering {
             continue;
         }
-        hidden = None;
-        let branch = links
-            .get(index + 1)
-            .is_some_and(|next| next.depth > item.depth);
+        if filtering {
+            if index < 2 {
+                continue;
+            }
+            if !item.name.to_lowercase().contains(&filter) {
+                continue;
+            }
+        } else {
+            if hidden.is_some_and(|depth| item.depth > depth) {
+                continue;
+            }
+            hidden = None;
+        }
+        let branch = !filtering
+            && links
+                .get(index + 1)
+                .is_some_and(|next| next.depth > item.depth);
         let place = &item.place;
         let ancestor = place.root == selected.root
             && selected
@@ -412,18 +476,31 @@ fn publish_nav(ui: &Archive, session: &Session) {
         if branch && !expanded {
             hidden = Some(item.depth);
         }
+        if is_tag && tag_start < 0 {
+            tag_start = nav.len() as i32;
+        }
         nav.push(ArchiveNav {
             index: index as i32,
             branch,
             expanded,
             name: item.name.as_str().into(),
             count: item.count as i32,
-            depth: item.depth,
+            depth: if filtering && !is_tag { 0 } else { item.depth },
             offline: item.offline,
             kind: place.scope.as_str().into(),
             active: place == selected,
         });
     }
+    ui.set_has_tags(has_tags && !filtering);
+    ui.set_tag_start(if has_tags && !filtering {
+        if tag_start >= 0 {
+            tag_start
+        } else {
+            nav.len() as i32
+        }
+    } else {
+        -1
+    });
     ui.set_nav(ModelRc::new(VecModel::from(nav)));
 }
 
@@ -431,6 +508,29 @@ fn publish(ui: &Archive, s: &Session, covers: &std::collections::HashMap<String,
     let p = &s.page;
     let loc = &s.loc;
     publish_nav(ui, s);
+    let folder_count = p.rows.iter().take_while(|r| r.folder.is_some()).count() as i32;
+    let mut crumbs = Vec::new();
+    if loc.place.scope == "folder" && !loc.place.root.is_empty() {
+        crumbs.push(ArchiveCrumb {
+            name: p.name.as_str().into(),
+            path: "".into(),
+        });
+        if !loc.place.folder.is_empty() {
+            let mut acc = String::new();
+            for seg in loc.place.folder.split('/').filter(|s| !s.is_empty()) {
+                if !acc.is_empty() {
+                    acc.push('/');
+                }
+                acc.push_str(seg);
+                crumbs.push(ArchiveCrumb {
+                    name: seg.into(),
+                    path: acc.as_str().into(),
+                });
+            }
+        }
+    }
+    ui.set_crumbs(ModelRc::new(VecModel::from(crumbs)));
+    ui.set_folder_count(folder_count);
     ui.set_tiles(ModelRc::new(VecModel::from(
         p.rows
             .iter()
@@ -438,6 +538,10 @@ fn publish(ui: &Archive, s: &Session, covers: &std::collections::HashMap<String,
                 name: r.name.as_str().into(),
                 meta: r.meta.as_str().into(),
                 tags: r.tags.join(", ").into(),
+                size_text: r.size_text.as_str().into(),
+                dim_text: r.dim_text.as_str().into(),
+                date_text: r.date_text.as_str().into(),
+                path_text: r.path_text.as_str().into(),
                 folder: r.folder.is_some(),
                 video: r.video,
                 favorite: r.favorite,
@@ -448,6 +552,10 @@ fn publish(ui: &Archive, s: &Session, covers: &std::collections::HashMap<String,
             })
             .collect::<Vec<_>>(),
     )));
+    if ui.get_inspected() >= p.rows.len() as i32 {
+        ui.set_inspected(-1);
+        ui.set_drawer_open(false);
+    }
     ui.set_heading(p.title.as_str().into());
     ui.set_root_name(p.name.as_str().into());
     ui.set_folder(!loc.place.root.is_empty());
@@ -469,57 +577,112 @@ fn publish(ui: &Archive, s: &Session, covers: &std::collections::HashMap<String,
     ui.set_revision(ui.get_revision().wrapping_add(1));
 }
 
-// Place folders on their own rows. Assign each media item to the shortest
-// column, so the visible range stays ordered by top edge in either layout.
+// Separate folders into a compact collapsible band above files, and lay out
+// files as a masonry wall, equal grid, or Explorer-style table list.
 fn arrange(app: &Trial, session: Rc<RefCell<Session>>) {
     let ui = app.global::<Archive>();
     let weak = app.as_weak();
-    ui.on_arrange(move |width| {
+    ui.on_arrange(move |total_width| {
         let app = weak.unwrap();
         let ui = app.global::<Archive>();
         let session = session.borrow();
         let columns = ui.get_columns().clamp(2, 8) as usize;
-        let mut bottoms = vec![4f32; columns];
+        let cell = (total_width / columns as f32).max(1.);
+        let list_view = ui.get_list_view();
+        let folder_count = session
+            .page
+            .rows
+            .iter()
+            .take_while(|r| r.folder.is_some())
+            .count();
+        let folders_collapsed = ui.get_folders_collapsed();
+        let show_all_folders = ui.get_show_all_folders();
+        let folder_cap = if show_all_folders {
+            folder_count
+        } else {
+            folder_count.min(8)
+        };
         let mut slots = Vec::with_capacity(session.page.rows.len());
-        let mut folders = true;
-        for item in &session.page.rows {
-            let folder = item.folder.is_some();
-            if folders && !folder {
-                let next = bottoms.iter().copied().fold(0., f32::max);
-                bottoms.fill(next);
-                folders = false;
+        let mut y_cursor = 0f32;
+        if folder_count > 0 {
+            y_cursor = 34.;
+            let fcols = (total_width / 188.).floor().clamp(2., 5.) as usize;
+            let fwidth = total_width / fcols as f32;
+            for idx in 0..folder_count {
+                if folders_collapsed || idx >= folder_cap {
+                    slots.push(ArchiveSlot {
+                        column: 0,
+                        x: 0.,
+                        width: 0.,
+                        top: y_cursor,
+                        height: 0.,
+                    });
+                } else {
+                    let col = idx % fcols;
+                    let row = idx / fcols;
+                    slots.push(ArchiveSlot {
+                        column: col as i32,
+                        x: col as f32 * fwidth,
+                        width: (fwidth - 7.).max(1.),
+                        top: y_cursor + row as f32 * 53.,
+                        height: 46.,
+                    });
+                }
             }
-            let col = (0..columns)
-                .min_by(|&a, &b| bottoms[a].total_cmp(&bottoms[b]))
-                .unwrap();
-            let art = if folder {
-                (width * 0.62).min(164.)
-            } else if ui.get_masonry() {
-                let ratio = if item.aspect > 0. {
-                    item.aspect
-                } else if item.video {
-                    1.6
-                } else {
-                    0.8
-                };
-                (width - 10.).max(1.) / ratio
+            if !folders_collapsed && folder_cap > 0 {
+                let frows = (folder_cap + fcols - 1) / fcols;
+                y_cursor += frows as f32 * 53. + 12.;
             } else {
-                width * 0.92
-            };
-            let height = art.round()
-                + if folder || ui.get_captions() {
-                    55.
-                } else {
-                    10.
-                };
-            slots.push(ArchiveSlot {
-                column: col as i32,
-                top: bottoms[col],
-                height,
-            });
-            bottoms[col] += height + 6.;
+                y_cursor += 6.;
+            }
+            ui.set_files_y(y_cursor);
+            y_cursor += 30.;
+        } else {
+            ui.set_files_y(-1.);
         }
-        ui.set_extent(bottoms.into_iter().fold(0., f32::max));
+        if list_view {
+            y_cursor += 34.;
+            for _ in &session.page.rows[folder_count..] {
+                slots.push(ArchiveSlot {
+                    column: 0,
+                    x: 0.,
+                    width: total_width.max(1.),
+                    top: y_cursor,
+                    height: 44.,
+                });
+                y_cursor += 44.;
+            }
+            ui.set_extent(y_cursor + 20.);
+        } else {
+            let mut bottoms = vec![y_cursor; columns];
+            for item in &session.page.rows[folder_count..] {
+                let col = (0..columns)
+                    .min_by(|&a, &b| bottoms[a].total_cmp(&bottoms[b]))
+                    .unwrap();
+                let art = if ui.get_masonry() {
+                    let ratio = if item.aspect > 0. {
+                        item.aspect
+                    } else if item.video {
+                        1.6
+                    } else {
+                        0.8
+                    };
+                    (cell - 10.).max(1.) / ratio
+                } else {
+                    cell * 0.86
+                };
+                let height = art.round() + if ui.get_captions() { 55. } else { 10. };
+                slots.push(ArchiveSlot {
+                    column: col as i32,
+                    x: col as f32 * cell,
+                    width: cell,
+                    top: bottoms[col],
+                    height,
+                });
+                bottoms[col] += height + 6.;
+            }
+            ui.set_extent(bottoms.into_iter().fold(y_cursor, f32::max) + 20.);
+        }
         ui.set_slots(ModelRc::new(VecModel::from(slots)));
     });
     let weak = app.as_weak();
@@ -531,13 +694,27 @@ fn arrange(app: &Trial, session: Rc<RefCell<Session>>) {
         let Some(slot) = slots.row_data(current as usize) else {
             return 0;
         };
+        if ui.get_list_view() && down != 0 {
+            let len = slots.row_count() as i32;
+            let mut next = (current + down).clamp(0, (len - 1).max(0));
+            while next > 0
+                && next < len - 1
+                && slots
+                    .row_data(next as usize)
+                    .is_some_and(|s| s.height <= 0.)
+            {
+                next += down;
+            }
+            return next;
+        }
         let center = |s: &ArchiveSlot| s.top + s.height / 2.;
         let here = center(&slot);
         slots
             .iter()
             .enumerate()
             .filter(|(_, s)| {
-                s.column == slot.column + across
+                s.height > 0.
+                    && s.column == slot.column + across
                     && (down == 0 || (center(s) - here) * down as f32 > 0.)
             })
             .min_by(|(_, a), (_, b)| {
@@ -640,6 +817,22 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
     ui.set_available(true);
     arrange(app, session.clone());
     tags(app, session.clone());
+    let filter_session = session.clone();
+    let filter_weak = app.as_weak();
+    ui.on_filter_nav(move |q| {
+        let app = filter_weak.unwrap();
+        let ui = app.global::<Archive>();
+        ui.set_nav_filter(q);
+        publish_nav(&ui, &filter_session.borrow());
+    });
+    let tags_session = session.clone();
+    let tags_weak = app.as_weak();
+    ui.on_toggle_tags(move || {
+        let app = tags_weak.unwrap();
+        let ui = app.global::<Archive>();
+        ui.set_tags_folded(!ui.get_tags_folded());
+        publish_nav(&ui, &tags_session.borrow());
+    });
     let covers_queue = media(app, root.clone(), session.clone());
     let weak = app.as_weak();
     ui.on_request(move |op, index, value| {
@@ -659,6 +852,12 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
             ui.set_heading(Default::default());
             ui.set_root_name(Default::default());
             ui.set_search(Default::default());
+            ui.set_nav_filter(Default::default());
+            ui.set_crumbs(Default::default());
+            ui.set_folder_count(0);
+            ui.set_files_y(-1.);
+            ui.set_drawer_open(false);
+            ui.set_inspected(-1);
             // A mutating request owns the session until its worker returns, even across F8.
             ui.set_busy(ui.get_saving());
             ui.set_marked(0);
@@ -701,6 +900,10 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
                     .rsplit_once('/')
                     .map_or("", |(p, _)| p)
                     .to_owned();
+                push = true;
+            }
+            "crumb" => {
+                loc.place.folder = value.to_string();
                 push = true;
             }
             "nav" | "toggle" => {
@@ -871,15 +1074,9 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
             let Ok((loc, Ok(page))) = result else {
                 ui.set_message(
                     match op.as_str() {
-                        "connect" | "scan" => {
-                            "폴더 확인 실패 · 연결 및 읽기 권한 확인 필요"
-                        }
-                        "external" | "reveal" => {
-                            "파일 또는 폴더 열기 실패 · 연결 확인 필요"
-                        }
-                        "import" => {
-                            "에셋 가져오기 실패 · 파일과 보관함 연결 확인 필요"
-                        }
+                        "connect" | "scan" => "폴더 확인 실패 · 연결 및 읽기 권한 확인 필요",
+                        "external" | "reveal" => "파일 또는 폴더 열기 실패 · 연결 확인 필요",
+                        "import" => "에셋 가져오기 실패 · 파일과 보관함 연결 확인 필요",
                         _ => "서고 새로고침 실패 · 연결 확인 후 다시 시도",
                     }
                     .into(),
@@ -1078,6 +1275,9 @@ fn media(app: &Trial, root: PathBuf, state: Rc<RefCell<Session>>) -> Arc<Images>
         let mut end = 0;
         let mut needed = Vec::new();
         for (i, slot) in slots.iter().take(s.page.rows.len()).enumerate() {
+            if slot.height <= 0. {
+                continue;
+            }
             if slot.top >= bottom {
                 break;
             }

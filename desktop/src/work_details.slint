@@ -12,7 +12,65 @@ export struct WorkInfo {
     id: string,
     title: string, kind: string, subtitle: string, facts: [WorkFact],
     editions: [int], edition-index: int, book-back: image, spread: image, volume-count: int, volume-index: int, volume-number: string, volume-error: bool,
-    description: string, cover: image, projected: image, straight: image, spine: image, backdrop: image, hero: image, dates: [ReleaseRow]
+    description: string, cover: image, projected: image, straight: image, spine: image, backdrop: image, hero: image, dates: [ReleaseRow],
+    status: string, score: float, owned-platform: string, memo: string, showcase: bool, added-at: string,
+}
+
+component RecPill inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: pill-txt.preferred-width + 18px;
+    height: 26px;
+    border-radius: Graphite.mark-radius;
+    border-width: 1px;
+    border-color: root.active ? Graphite.border-hover : Graphite.strong;
+    background: root.active ? Graphite.selected : hit.has-hover && root.enabled ? Graphite.hover : Graphite.bg;
+    pill-txt := Text {
+        text: root.label;
+        font-size: Graphite.meta;
+        font-weight: root.active ? 650 : 500;
+        color: root.active ? Graphite.ink : Graphite.secondary;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+    hit := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+component StarSlot inherits Rectangle {
+    in property <int> star-index;
+    in property <float> score;
+    in property <bool> enabled: true;
+    callback pick(float);
+    private property <float> fill-pct: clamp(root.score - (root.star-index - 1), 0, 1);
+    width: 22px;
+    height: 22px;
+    Path {
+        x: 1px; y: 1px; width: 20px; height: 20px; viewbox-width: 16; viewbox-height: 16;
+        commands: "M8 1L9.9 5.6L14.8 6.1L11.1 9.4L12.2 14.3L8 11.7L3.8 14.3L4.9 9.4L1.2 6.1L6.1 5.6Z";
+        fill: transparent; stroke: Graphite.border-hover; stroke-width: 1.2px;
+    }
+    Rectangle {
+        x: 0px; y: 0px; width: parent.width * root.fill-pct; height: parent.height; clip: true;
+        Path {
+            x: 1px; y: 1px; width: 20px; height: 20px; viewbox-width: 16; viewbox-height: 16;
+            commands: "M8 1L9.9 5.6L14.8 6.1L11.1 9.4L12.2 14.3L8 11.7L3.8 14.3L4.9 9.4L1.2 6.1L6.1 5.6Z";
+            fill: Graphite.ochre; stroke: Graphite.ochre; stroke-width: 1.0px;
+        }
+    }
+    TouchArea {
+        x: 0px; width: 11px; height: 22px; enabled: root.enabled; mouse-cursor: pointer;
+        clicked => { root.pick(root.star-index - 0.5); }
+    }
+    TouchArea {
+        x: 11px; width: 11px; height: 22px; enabled: root.enabled; mouse-cursor: pointer;
+        clicked => { root.pick(root.star-index); }
+    }
 }
 
 export component WorkDetails inherits Rectangle {
@@ -20,6 +78,30 @@ export component WorkDetails inherits Rectangle {
     in property <bool> edit-dock;
     in property <bool> links-enabled;
     callback edit(string);
+    callback save-record(string, string);
+    callback toggle-showcase();
+    private property <bool> menu-open;
+    private property <bool> prose-expanded;
+    private property <bool> saved-shown;
+    private property <string> memo-draft;
+    private property <string> memo-owner;
+    saved-timer := Timer {
+        interval: 1500ms; running: false;
+        triggered => { self.running = false; root.saved-shown = false; }
+    }
+    public function flash-saved() {
+        root.saved-shown = true;
+        saved-timer.running = true;
+        saved-timer.restart();
+    }
+    changed info => {
+        if info.id != memo-owner {
+            memo-owner = info.id;
+            memo-draft = info.memo;
+            prose-expanded = false;
+            menu-open = false;
+        }
+    }
     in property <WorkInfo> info;
     in property <[WorkTile]> works;
     in property <int> index;
@@ -191,7 +273,7 @@ export component WorkDetails inherits Rectangle {
         level = true;
         turn(angle,opening,level);
     }
-    function go-back() { if !close-cover() { dismiss(); } }
+    function go-back() { if menu-open { menu-open = false; return; } if !close-cover() { dismiss(); } }
     function enlarge() { if has-cover { enlarged = true; } }
     public function key(text: string) -> EventResult {
         if text == Key.F8 { privacy(); return accept; }
@@ -453,12 +535,12 @@ export component WorkDetails inherits Rectangle {
             }
         }
         if root.has-shelf && root.info-open && !root.focused: Rectangle {
-            x: stage.width; width: root.dock; height: 60px; y: parent.height - self.height;
+            x: stage.width; width: root.dock; height: 44px; y: parent.height - self.height;
             background: Graphite.panel;
             Rectangle {x: 0px; width: 1px; background: Graphite.border;}
             Rectangle {y: 0px; height: 1px; background: Graphite.border;}
             Action {
-                x: root.inset; width: parent.width - 2 * root.inset; height: Graphite.row-height;
+                x: 10px; y: 7px; width: parent.width - 20px; height: 30px;
                 label: root.book ? root.shelf-open ? "권별 선반 숨기기" : "권별 선반 보기" : root.shelf-open ? "작품 선반 숨기기" : "작품 선반 보기";
                 icon: "M2 2H6V14H2Z M6 2H10V14H6 M11 3L14 2L16 13L13 14Z";
                 checkable: true; active: root.shelf-open;
@@ -466,143 +548,320 @@ export component WorkDetails inherits Rectangle {
             }
         }
         if root.editable && root.info-open && !root.focused && !root.edit-dock: WorkNavigation {
-            x:stage.width; y:stage.y; width:root.dock;
-            manga:root.book; av:root.info.kind=="AV"; links:root.links-enabled;
-            available:root.info.id!="";
-            choose(tab)=>{root.edit(tab);}
+            x: stage.width; y: stage.y; width: root.dock;
+            manga: root.book; av: root.info.kind == "AV"; links: root.links-enabled;
+            available: root.info.id != "";
+            showcase: root.info.showcase;
+            menu-open: root.menu-open;
+            choose(tab) => { root.menu-open = false; root.edit(tab); }
+            toggle-showcase => { root.menu-open = false; root.toggle-showcase(); }
+            open-menu => { root.menu-open = !root.menu-open; }
         }
         viewport := Rectangle {
             visible: root.info-open && !root.focused && !root.edit-dock;
-            x: stage.width; y: stage.y + (root.editable ? 96px : 0px); width: root.dock; height: parent.height - self.y - (root.has-shelf ? 60px : 0px);
+            x: stage.width; y: stage.y + (root.editable ? 44px : 0px); width: root.dock; height: parent.height - self.y - (root.has-shelf ? 44px : 0px);
             clip: true; background: Graphite.panel;
             Rectangle {x: 0px; width: 1px; background: Graphite.border;}
             TouchArea {
-                scroll-event(e) => {root.scroll = clamp(root.offset - e.delta-y, 0px, root.limit);return accept;}
+                scroll-event(e) => {root.scroll = clamp(root.offset - e.delta-y, 0px, root.limit); return accept;}
                 content := VerticalLayout {
-                    x: root.inset; y: root.inset - root.offset; width: parent.width - 2 * root.inset; height: self.preferred-height;
-                    if !root.packaged: Text {
-                        height: max(24px, self.preferred-height); text: root.info.subtitle != "" ? root.info.subtitle : root.info.kind;
-                        wrap: char-wrap; font-size: Graphite.label; color: Graphite.muted;
-                    }
-                    Text {
-                        height: max(34px, self.preferred-height); text: root.info.title;
-                        wrap: char-wrap; font-size: clamp(root.width * 0.019, 21px, 28px); font-weight: 700; color: Graphite.ink;
-                    }
-                    if root.book && root.info.editions.length > 1: Rectangle {
-                        height: 40px * ceil(root.info.editions.length / 2);
-                        for start[i] in root.info.editions: Action {
-                            private property <int> number: root.volumes[start].edition;
-                            x: mod(i,2) * (parent.width/2); y: 4px + floor(i/2)*40px;
-                            width: parent.width/2 - 4px; height: 34px;
-                            label: self.number == 0 ? "기본판" : "대체판 " + self.number;
-                            active: i == root.edition; checkable: true; enabled: !root.loading;
-                            trigger => {if !self.active {root.choose-volume(start);}}
-                            shortcut(e) => {root.key(e.text)}
-                        }
-                    }
-                    if root.book && root.info.volume-count > 0: Rectangle {
-                        height: 54px;
-                        Text {
-                            x: 44px; width: parent.width - 88px; height: parent.height;
-                            text: root.info.volume-error ? "표지 로드 실패" : root.info.volume-number + "권";
-                            font-size: Graphite.body; color: Graphite.ink; font-weight: 600;
-                            horizontal-alignment: center; vertical-alignment: center;
-                        }
-                        for name[i] in ["이전 권","다음 권"]: Action {
-                            x: i == 0 ? 0px : parent.width - self.width; width: 36px; height: 36px;
-                            label: name; icon-only: true;
-                            icon: i == 0 ? "M11 3L6 8L11 13" : "M5 3L10 8L5 13";
-                            enabled: !root.loading && (i == 0 ? root.info.volume-index > root.begin : root.info.volume-index + 1 < root.end);
-                            trigger => {
-                                root.choose-volume(root.info.volume-index + (i == 0 ? -1 : 1));
+                    x: 16px; y: 16px - root.offset; width: parent.width - 32px; height: self.preferred-height; spacing: 14px;
+
+                    // 1. Identity block
+                    VerticalLayout {
+                        spacing: 6px;
+                        HorizontalLayout {
+                            height: 22px; spacing: 6px;
+                            Text {
+                                text: root.info.subtitle != "" ? root.info.subtitle : root.info.kind;
+                                font-size: Graphite.meta; color: Graphite.muted; vertical-alignment: center; overflow: elide;
+                                horizontal-stretch: 1;
                             }
-                            shortcut(e) => {root.key(e.text)}
+                            if root.book && root.info.editions.length > 1: HorizontalLayout {
+                                spacing: 2px;
+                                for start[i] in root.info.editions: RecPill {
+                                    private property <int> number: root.volumes[start].edition;
+                                    height: 22px;
+                                    label: self.number == 0 ? "기본판" : "대체판 " + self.number;
+                                    active: i == root.edition;
+                                    enabled: !root.loading;
+                                    clicked => { if !self.active { root.choose-volume(start); } }
+                                }
+                            }
                         }
-                    }
-                    if root.original-title: Text {
-                        height: max(28px, self.preferred-height); text: root.info.facts[0].value;
-                        wrap: char-wrap; font-size: Graphite.label; color: Graphite.muted; vertical-alignment: center;
-                    }
-                    if !root.packaged && root.info.dates.length > 0: Rectangle {
-                        height: 62px;
-                        Rectangle { y: 16px; height: 1px; background: Graphite.border; }
-                        Text { x: 0px; y: 28px; height: 28px; text: "발매 일정"; color: Graphite.ink; font-size: Graphite.label; font-weight: 600; vertical-alignment: center; }
-                        if root.info.dates.length > 4: Action {
-                            x: parent.width - 88px; y: 28px; width: 88px; height: 28px;
-                            label: root.more ? "접기" : "전체 " + root.info.dates.length + "건";
-                            trigger => {root.more = !root.more;} shortcut(e) => {root.key(e.text)}
+                        if root.info.kind == "AV" && Av.code != "": HorizontalLayout {
+                            height: 26px; spacing: 6px; alignment: start;
+                            code-pill := Rectangle {
+                                width: code-txt.preferred-width + 30px; height: 26px;
+                                border-radius: Graphite.mark-radius; border-width: 1px;
+                                border-color: Av.copied ? Graphite.success.with-alpha(0.5) : Graphite.strong;
+                                background: code-hit.has-hover ? Graphite.hover : Graphite.surface;
+                                code-txt := Text {
+                                    x: 9px; text: Av.code; font-size: Graphite.meta; font-weight: 650;
+                                    color: Av.copied ? Graphite.success : Graphite.ink; vertical-alignment: center;
+                                }
+                                Path {
+                                    x: parent.width - 18px; width: 12px; height: 12px; viewbox-width: 16; viewbox-height: 16;
+                                    commands: Av.copied ? "M2 8L6 12L14 4" : "M5 5H14V14H5Z M2 11V2H11";
+                                    fill: transparent; stroke: Av.copied ? Graphite.success : Graphite.muted; stroke-width: 1.5px;
+                                }
+                                code-hit := TouchArea { mouse-cursor: pointer; clicked => { Av.copy-code(); } }
+                            }
+                            RecPill {
+                                label: Av.link-error ? "다시 열기" : "Jable ↗";
+                                clicked => { Av.open-disc(); }
+                            }
                         }
-                    }
-                    for i in (root.packaged ? 0 : root.more ? root.info.dates.length : min(4,root.info.dates.length)): Action {
-                        private property <ReleaseRow> entry: root.info.dates[i];
-                        height: 32px; label: entry.date + " " + entry.detail + " 발매일로 이동"; icon-only: true;
-                        trigger => {root.choose(entry.date);} shortcut(e) => {root.key(e.text)}
-                        Text { x: 10px; width: 86px; text: parent.entry.date; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; }
                         Text {
-                            x: 100px; width: parent.width - 132px; color: Graphite.ink; font-size: Graphite.label; vertical-alignment: center;
-                            text: parent.entry.source + (parent.entry.detail != "" ? " · " + parent.entry.detail : ""); overflow: elide;
+                            text: root.info.title; wrap: char-wrap;
+                            font-size: 20px; font-weight: 700; color: Graphite.ink;
                         }
-                        Path { x: parent.width - 24px; width: 14px; height: 14px; viewbox-width: 16; viewbox-height: 16;
-                            stroke: Graphite.muted; stroke-width: 1.4px; fill: transparent; commands: "M6 3L11 8L6 13"; }
-                    }
-                    if root.info.kind == "AV" && Av.code != "": Action {
-                        height: 36px; label: Av.link-error ? "다시 열기" : "Jable에서 " + Av.code + " 열기";
-                        icon: "M9 2H14V7 M14 2L7 9 M6 3H2V14H13V10";
-                        trigger => {Av.open-disc();}
-                        shortcut(e) => {root.key(e.text)}
-                    }
-                    if root.info.kind == "AV" && (Av.cast.length > 0 || Av.error != ""): Text {
-                        height: 36px; text: Av.error != "" ? Av.error : "출연 배우"; color: Graphite.muted; font-size: Graphite.label;
-                    }
-                    for actor in Av.cast: CastLine { height: 48px; item: actor; }
-                    if root.info.facts.length > (root.original-title ? 1 : 0): Rectangle {
-                        height: 62px;
-                        Rectangle { y: 16px; height: 1px; background: Graphite.border; }
-                        Text { x: 0px; y: 28px; height: 28px; text: "작품 정보"; font-size: Graphite.label; color: Graphite.ink; font-weight: 600; vertical-alignment: center; }
-                    }
-                    for i in (root.info.facts.length - (root.original-title ? 1 : 0)): Rectangle {
-                        private property <WorkFact> fact: root.info.facts[i + (root.original-title ? 1 : 0)];
-                        private property <bool> code: root.info.kind=="AV" && self.fact.label=="품번";
-                        height: max(32px, value-text.preferred-height + 12px);
-                        Text { x: 0px; y: 6px; width: 64px; height: 20px; text: parent.fact.label; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; overflow: elide; }
-                        value-text := Text {
-                            x: 72px; y: 6px; height: parent.height - 12px; width: parent.width - (parent.code ? 108px : 72px);
-                            text: parent.fact.value; horizontal-alignment: right; font-size: Graphite.label; color: Graphite.ink; wrap: char-wrap; vertical-alignment: center;
+                        if root.original-title: Text {
+                            text: root.info.facts[0].value; wrap: char-wrap;
+                            font-size: Graphite.meta; color: Graphite.muted;
                         }
-                        if self.code: Action {
-                            x:parent.width - 31px;y:(parent.height - 30px)/2;width:30px;height:30px;icon-only:true;
-                            label:Av.copied ? "복사 완료" : "품번 복사";
-                            icon:Av.copied ? "M2 8L6 12L14 4" : "M5 5H14V14H5Z M2 11V2H11";
-                            trigger=>{Av.copy-code();}
-                            shortcut(e)=>{root.key(e.text)}
+                        if root.book && root.info.volume-count > 0: Rectangle {
+                            height: 38px; border-radius: Graphite.control-radius;
+                            background: Graphite.surface; border-width: 1px; border-color: Graphite.border;
+                            Text {
+                                x: 40px; width: parent.width - 80px; height: parent.height;
+                                text: root.info.volume-error ? "표지 로드 실패" : root.info.volume-number + "권 / " + root.info.volume-count + "권";
+                                font-size: Graphite.label; color: Graphite.ink; font-weight: 600;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            for name[i] in ["이전 권", "다음 권"]: Action {
+                                x: i == 0 ? 4px : parent.width - 34px; y: 4px; width: 30px; height: 30px;
+                                label: name; icon-only: true;
+                                icon: i == 0 ? "M11 3L6 8L11 13" : "M5 3L10 8L5 13";
+                                enabled: !root.loading && (i == 0 ? root.info.volume-index > root.begin : root.info.volume-index + 1 < root.end);
+                                trigger => { root.choose-volume(root.info.volume-index + (i == 0 ? -1 : 1)); }
+                                shortcut(e) => { root.key(e.text) }
+                            }
                         }
                     }
-                    if root.info.kind=="AV" && Av.work!="": Action {
-                        height:40px;label:Av.related-open ? "관련 작품 접기" : "관련 작품";
-                        icon:Av.related-open ? "M3 10L8 5L13 10" : "M3 6L8 11L13 6";
-                        trigger=>{Av.related-open=!Av.related-open;if Av.related-open && !Av.related-ready && !Av.related-loading {Av.load-links();}}
-                        shortcut(e)=>{root.key(e.text)}
-                    }
-                    if Av.related-open && !Av.related-loading && Av.work-links.length==0: Text {
-                        height:32px;text:Av.related-ready ? "관련 작품 없음" : "관련 작품 불러오기 실패";
-                        font-size:Graphite.label;color:Graphite.muted;vertical-alignment:center;
-                    }
-                    for i in (Av.related-open ? Av.work-links.length : 0): Rectangle {
-                        height:Av.work-links[i].id=="" ? 34px : 40px;
-                        if Av.work-links[i].id=="": Text {text:Av.work-links[i].title;font-size:Graphite.label;color:Graphite.secondary;vertical-alignment:center;font-weight:600;overflow:elide;}
-                        if Av.work-links[i].id!="": Action {
-                            label:Av.work-links[i].title;active:Av.work-links[i].marked;enabled:!Av.work-links[i].marked;icon-only:true;
-                            opacity:1;trigger=>{Av.jump-work(Av.work-links[i].id);}shortcut(e)=>{root.key(e.text)}
-                            Text {x:10px;width:parent.width - 118px;text:Av.work-links[i].title;font-size:Graphite.label;color:Graphite.ink;vertical-alignment:center;overflow:elide;}
-                            Text {x:parent.width - 102px;width:92px;text:Av.work-links[i].marked ? "현재 작품" : Av.work-links[i].sub;font-size:Graphite.meta;color:Graphite.muted;vertical-alignment:center;horizontal-alignment:right;overflow:elide;}
+
+                    // 2. Inline personal record card
+                    if root.editable && root.info.id != "": Rectangle {
+                        border-radius: Graphite.control-radius;
+                        background: Graphite.surface; border-width: 1px; border-color: Graphite.border;
+                        height: rec-body.preferred-height + 24px;
+                        rec-body := VerticalLayout {
+                            x: 13px; y: 12px; width: parent.width - 26px; spacing: 10px;
+                            HorizontalLayout {
+                                height: 18px;
+                                Text { text: "내 기록"; font-size: Graphite.meta; font-weight: 600; color: Graphite.muted; vertical-alignment: center; horizontal-stretch: 1; }
+                                Text {
+                                    text: root.saved-shown ? "저장됨" : "";
+                                    font-size: Graphite.caption; color: Graphite.success; vertical-alignment: center;
+                                }
+                            }
+                            // Status row
+                            HorizontalLayout {
+                                spacing: 8px; alignment: start;
+                                Text { width: 36px; text: "상태"; font-size: Graphite.meta; color: Graphite.muted; vertical-alignment: center; }
+                                if root.info.kind == "게임": HorizontalLayout {
+                                    spacing: 4px;
+                                    for opt in [{k:"done",l:"다 함"},{k:"playing",l:"하는 중"},{k:"unplayed",l:"안 함"}]: RecPill {
+                                        label: opt.l; active: root.info.status == opt.k;
+                                        clicked => { root.save-record("status", root.info.status == opt.k ? "" : opt.k); }
+                                    }
+                                }
+                                if root.info.kind == "만화": HorizontalLayout {
+                                    spacing: 4px;
+                                    for opt in [{k:"collecting",l:"모으는 중"},{k:"complete",l:"다 모음"}]: RecPill {
+                                        label: opt.l; active: root.info.status == opt.k;
+                                        clicked => { root.save-record("status", root.info.status == opt.k ? "" : opt.k); }
+                                    }
+                                }
+                                if root.info.kind == "AV": HorizontalLayout {
+                                    spacing: 4px;
+                                    for opt in [{k:"watched",l:"다 봄"},{k:"unwatched",l:"안 봄"}]: RecPill {
+                                        label: opt.l; active: root.info.status == opt.k;
+                                        clicked => { root.save-record("status", root.info.status == opt.k ? "" : opt.k); }
+                                    }
+                                }
+                                if root.info.kind != "게임" && root.info.kind != "만화" && root.info.kind != "AV": HorizontalLayout {
+                                    spacing: 4px;
+                                    for opt in [{k:"watched",l:"다 봄"},{k:"watching",l:"보는 중"},{k:"unwatched",l:"안 봄"}]: RecPill {
+                                        label: opt.l; active: root.info.status == opt.k;
+                                        clicked => { root.save-record("status", root.info.status == opt.k ? "" : opt.k); }
+                                    }
+                                }
+                            }
+                            // Rating row
+                            HorizontalLayout {
+                                spacing: 8px; alignment: start;
+                                Text { width: 36px; text: "별점"; font-size: Graphite.meta; color: Graphite.muted; vertical-alignment: center; }
+                                HorizontalLayout {
+                                    spacing: 2px;
+                                    for n in [1, 2, 3, 4, 5]: StarSlot {
+                                        star-index: n;
+                                        score: root.info.score > 0 ? root.info.score : 0;
+                                        pick(v) => {
+                                            root.save-record("myScore", abs(root.info.score - v) < 0.01 ? "" : v);
+                                        }
+                                    }
+                                }
+                                Text {
+                                    text: root.info.score > 0 ? (round(root.info.score * 10) / 10) + "" : "–";
+                                    font-size: Graphite.meta; font-weight: 600; color: Graphite.ink; vertical-alignment: center;
+                                }
+                            }
+                            // Game platform row
+                            if root.info.kind == "게임": VerticalLayout {
+                                spacing: 4px;
+                                HorizontalLayout {
+                                    spacing: 8px; alignment: start;
+                                    Text { width: 36px; text: "기기"; font-size: Graphite.meta; color: Graphite.muted; vertical-alignment: center; }
+                                    HorizontalLayout {
+                                        spacing: 4px;
+                                        for p in ["Switch", "Switch 2", "PS5", "PC"]: RecPill {
+                                            label: p; active: root.info.owned-platform == p;
+                                            clicked => { root.save-record("ownedPlatform", root.info.owned-platform == p ? "" : p); }
+                                        }
+                                    }
+                                }
+                            }
+                            // Inline memo box
+                            memo-box := Rectangle {
+                                height: 52px; border-radius: Graphite.control-radius;
+                                background: memo-in.has-focus ? Graphite.bg : Graphite.bg.with-alpha(0.55);
+                                border-width: 1px;
+                                border-color: memo-in.has-focus ? Graphite.focus : transparent;
+                                clip: true;
+                                if root.memo-draft == "" && !memo-in.has-focus: Text {
+                                    x: 9px; y: 8px; text: "메모 남기기…"; color: Graphite.faint; font-size: Graphite.label;
+                                }
+                                memo-in := TextInput {
+                                    x: 9px; y: 7px; width: parent.width - 18px; height: parent.height - 14px;
+                                    text <=> root.memo-draft; wrap: char-wrap;
+                                    font-size: Graphite.label; color: Graphite.ink;
+                                    selection-background-color: Graphite.accent; selection-foreground-color: Graphite.on-accent;
+                                    changed has-focus => {
+                                        if !self.has-focus && root.memo-draft != root.info.memo {
+                                            root.save-record("memo", root.memo-draft);
+                                        }
+                                    }
+                                    key-pressed(e) => {
+                                        if e.text == Key.Escape { root.memo-draft = root.info.memo; self.clear-focus(); return accept; }
+                                        return reject;
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                height: 18px;
+                                Text {
+                                    text: root.info.added-at != "" ? "들인 날 " + root.info.added-at : "";
+                                    font-size: Graphite.caption; color: Graphite.faint; vertical-alignment: center; horizontal-stretch: 1;
+                                }
+                                if root.book && root.info.memo != root.memo-draft: Text {
+                                    text: "포커스 해제 시 저장"; font-size: Graphite.caption; color: Graphite.muted; vertical-alignment: center;
+                                }
+                                if root.book && root.info.memo == root.memo-draft: TouchArea {
+                                    width: books-link.preferred-width + 4px; mouse-cursor: pointer;
+                                    clicked => { root.edit("books"); }
+                                    books-link := Text {
+                                        text: "권·발매 ›"; font-size: Graphite.caption; font-weight: 600;
+                                        color: Graphite.secondary; vertical-alignment: center;
+                                    }
+                                }
+                            }
                         }
                     }
-                    if !root.packaged && root.info.description != "": Rectangle {
-                        height: summary.preferred-height + 42px;
-                        Rectangle { y: 16px; height: 1px; background: Graphite.border; }
+
+                    // 3. Type-specific section
+                    if !root.packaged && root.info.dates.length > 0: VerticalLayout {
+                        spacing: 4px;
+                        Rectangle { height: 1px; background: Graphite.border; }
+                        HorizontalLayout {
+                            height: 30px;
+                            Text { text: "발매 일정"; color: Graphite.ink; font-size: Graphite.label; font-weight: 650; vertical-alignment: center; horizontal-stretch: 1; }
+                            if root.info.dates.length > 3: Action {
+                                width: 82px; height: 26px;
+                                label: root.more ? "접기" : "전체 " + root.info.dates.length + "건";
+                                trigger => { root.more = !root.more; } shortcut(e) => { root.key(e.text) }
+                            }
+                        }
+                        for i in (root.more ? root.info.dates.length : min(3, root.info.dates.length)): Action {
+                            private property <ReleaseRow> entry: root.info.dates[i];
+                            height: 30px; label: entry.date + " " + entry.detail + " 발매일로 이동"; icon-only: true;
+                            trigger => { root.choose(entry.date); } shortcut(e) => { root.key(e.text) }
+                            Text { x: 6px; width: 82px; text: parent.entry.date; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; }
+                            Text {
+                                x: 92px; width: parent.width - 118px; color: Graphite.ink; font-size: Graphite.label; vertical-alignment: center;
+                                text: parent.entry.source + (parent.entry.detail != "" ? " · " + parent.entry.detail : ""); overflow: elide;
+                            }
+                            Path { x: parent.width - 20px; width: 12px; height: 12px; viewbox-width: 16; viewbox-height: 16;
+                                stroke: Graphite.muted; stroke-width: 1.4px; fill: transparent; commands: "M6 3L11 8L6 13"; }
+                        }
+                    }
+                    if root.info.kind == "AV" && (Av.cast.length > 0 || Av.error != ""): VerticalLayout {
+                        spacing: 2px;
+                        Rectangle { height: 1px; background: Graphite.border; }
+                        Text {
+                            height: 30px; text: Av.error != "" ? Av.error : "출연 배우  " + Av.cast.length + "명";
+                            color: Graphite.ink; font-size: Graphite.label; font-weight: 650; vertical-alignment: center;
+                        }
+                        for actor in Av.cast: CastLine { height: 48px; item: actor; }
+                    }
+                    if !root.packaged && root.info.description != "": VerticalLayout {
+                        spacing: 6px;
+                        Rectangle { height: 1px; background: Graphite.border; }
+                        Text { height: 24px; text: "소개"; color: Graphite.ink; font-size: Graphite.label; font-weight: 650; vertical-alignment: center; }
                         summary := Text {
-                            x: 0px; y: 36px; width: parent.width; height: self.preferred-height;
-                            text: root.info.description; font-size: Graphite.body; color: Graphite.secondary; wrap: char-wrap;
+                            text: root.info.description; font-size: Graphite.label; color: Graphite.secondary;
+                            wrap: char-wrap; max-height: root.prose-expanded ? 1000px : 82px; overflow: elide;
+                        }
+                        if summary.preferred-height > 82px: TouchArea {
+                            height: 20px; mouse-cursor: pointer;
+                            clicked => { root.prose-expanded = !root.prose-expanded; }
+                            Text {
+                                x: 0px; text: root.prose-expanded ? "접기" : "더 보기";
+                                font-size: Graphite.meta; font-weight: 600; color: Graphite.secondary;
+                            }
+                        }
+                    }
+
+                    // 4. Facts table (skip duplicate 품번 row on AV)
+                    if root.info.facts.length > (root.original-title ? 1 : 0): VerticalLayout {
+                        spacing: 4px;
+                        Rectangle { height: 1px; background: Graphite.border; }
+                        Text { height: 28px; text: "작품 정보"; font-size: Graphite.label; color: Graphite.ink; font-weight: 650; vertical-alignment: center; }
+                        for i in (root.info.facts.length - (root.original-title ? 1 : 0)): Rectangle {
+                            private property <WorkFact> fact: root.info.facts[i + (root.original-title ? 1 : 0)];
+                            private property <bool> skip: root.info.kind == "AV" && self.fact.label == "품번";
+                            height: skip ? 0px : max(26px, value-text.preferred-height + 8px);
+                            clip: true;
+                            Text { x: 0px; y: 4px; width: 68px; height: 18px; text: parent.fact.label; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; overflow: elide; }
+                            value-text := Text {
+                                x: 74px; y: 4px; height: parent.height - 8px; width: parent.width - 74px;
+                                text: parent.fact.value; horizontal-alignment: left; font-size: Graphite.label; color: Graphite.ink; wrap: char-wrap; vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    // 5. Related AV works disclosure
+                    if root.info.kind == "AV" && Av.work != "": VerticalLayout {
+                        spacing: 4px;
+                        Action {
+                            height: 36px; label: Av.related-open ? "관련 작품 접기" : "관련 작품";
+                            icon: Av.related-open ? "M3 10L8 5L13 10" : "M3 6L8 11L13 6";
+                            trigger => { Av.related-open = !Av.related-open; if Av.related-open && !Av.related-ready && !Av.related-loading { Av.load-links(); } }
+                            shortcut(e) => { root.key(e.text) }
+                        }
+                        if Av.related-open && !Av.related-loading && Av.work-links.length == 0: Text {
+                            height: 30px; text: Av.related-ready ? "관련 작품 없음" : "관련 작품 불러오기 실패";
+                            font-size: Graphite.label; color: Graphite.muted; vertical-alignment: center;
+                        }
+                        for i in (Av.related-open ? Av.work-links.length : 0): Rectangle {
+                            height: Av.work-links[i].id == "" ? 30px : 38px;
+                            if Av.work-links[i].id == "": Text { text: Av.work-links[i].title; font-size: Graphite.meta; color: Graphite.secondary; vertical-alignment: center; font-weight: 600; overflow: elide; }
+                            if Av.work-links[i].id != "": Action {
+                                label: Av.work-links[i].title; active: Av.work-links[i].marked; enabled: !Av.work-links[i].marked; icon-only: true;
+                                opacity: 1; trigger => { Av.jump-work(Av.work-links[i].id); } shortcut(e) => { root.key(e.text) }
+                                Text { x: 10px; width: parent.width - 110px; text: Av.work-links[i].title; font-size: Graphite.label; color: Graphite.ink; vertical-alignment: center; overflow: elide; }
+                                Text { x: parent.width - 96px; width: 88px; text: Av.work-links[i].marked ? "현재 작품" : Av.work-links[i].sub; font-size: Graphite.meta; color: Graphite.muted; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
+                            }
                         }
                     }
                 }
@@ -610,6 +869,54 @@ export component WorkDetails inherits Rectangle {
             IndexScroll {
                 limit: root.limit; offset: root.offset;
                 move-to(value) => {root.scroll = value;}
+            }
+        }
+        // Floating more menu dropdown anchored to WorkNavigation's ⋯ button
+        if root.menu-open && root.editable && root.info-open && !root.focused && !root.edit-dock: TouchArea {
+            clicked => { root.menu-open = false; }
+            scroll-event(_) => { root.menu-open = false; return accept; }
+        }
+        if root.menu-open && root.editable && root.info-open && !root.focused && !root.edit-dock: Rectangle {
+            x: parent.width - self.width - 10px;
+            y: stage.y + 42px;
+            width: 212px;
+            height: more-menu.preferred-height + 12px;
+            border-radius: Graphite.dialog-radius;
+            border-width: 1px; border-color: Graphite.strong;
+            background: Graphite.panel;
+            drop-shadow-blur: 16px; drop-shadow-color: #0008;
+            more-menu := VerticalLayout {
+                x: 6px; y: 6px; width: parent.width - 12px; spacing: 2px;
+                Action {
+                    height: 32px; label: root.info.kind == "AV" ? "재킷 이미지 변경" : "표지·배경 변경";
+                    trigger => { root.menu-open = false; root.edit("presentation"); }
+                }
+                if root.info.kind != "AV": Action {
+                    height: 32px; label: "외부 연동";
+                    trigger => { root.menu-open = false; root.edit("provider"); }
+                }
+                if root.book: Rectangle { height: 1px; background: Graphite.border; }
+                if root.book: Action {
+                    height: 32px; label: "권 범위와 번호";
+                    trigger => { root.menu-open = false; root.edit("range"); }
+                }
+                if root.book: Action {
+                    height: 32px; label: "책등·뒤표지 수집";
+                    trigger => { root.menu-open = false; root.edit("scan"); }
+                }
+                if root.book: Action {
+                    height: 32px; label: "로컬 권별 표지 가져오기";
+                    trigger => { root.menu-open = false; root.edit("book-import"); }
+                }
+                Rectangle { height: 1px; background: Graphite.border; }
+                Action {
+                    height: 32px; label: "API 설정";
+                    trigger => { root.menu-open = false; root.edit("keys"); }
+                }
+                Action {
+                    height: 32px; label: "휴지통으로"; destructive: true;
+                    trigger => { root.menu-open = false; root.edit("trash"); }
+                }
             }
         }
     }

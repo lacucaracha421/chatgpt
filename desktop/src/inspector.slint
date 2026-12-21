@@ -293,6 +293,7 @@ export component Inspector inherits Rectangle {
     in property <bool> selected;
     in property <bool> liked;
     in property <bool> viewing;
+    in property <bool> embedded;
     in property <bool> library;
     in property <string> title;
     in property <Detail> detail;
@@ -363,7 +364,7 @@ export component Inspector inherits Rectangle {
         y: 0px; background: Graphite.panel;
         height: root.viewing ? 56px : clamp(heading.preferred-height + 28px, 56px, 96px);
         if root.viewing: Rectangle { y: parent.height - 1px; height: 1px; background: Graphite.border; }
-        Action {
+        if !root.embedded: Action {
             width: root.viewing ? 36px : Graphite.tool-height; height: self.width;
             busy: Metadata.editing;
             x: parent.width - self.width - 16px; y: root.viewing ? 10px : 20px;
@@ -372,7 +373,7 @@ export component Inspector inherits Rectangle {
             trigger => { root.close-panel(); }
         }
         heading := Text {
-            x: 16px; y: root.viewing ? 0px : 20px; width: parent.width - 68px;
+            x: 16px; y: root.viewing ? 0px : 20px; width: parent.width - (root.embedded ? 32px : 68px);
             height: root.viewing ? parent.height : parent.height - self.y - 8px;
             font-size: root.viewing ? Graphite.meta : 20px;
             letter-spacing: root.viewing ? 0px : -0.7px;
@@ -383,7 +384,7 @@ export component Inspector inherits Rectangle {
             color: root.viewing ? Graphite.muted : Graphite.ink;
         }
     }
-    Rectangle { x: 0px; width: 1px; background: root.viewing ? Graphite.strong : Graphite.border; }
+    if !root.embedded: Rectangle { x: 0px; width: 1px; background: root.viewing ? Graphite.strong : Graphite.border; }
     if (!root.selected && !root.multiple) || root.masked: Text {
         text: root.masked ? "비공개" : "선택한 에셋 없음"; color: Graphite.muted;
         vertical-alignment: center; horizontal-alignment: center;

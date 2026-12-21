@@ -36,10 +36,7 @@ impl MemoEditor {
         let warning = if failed.is_empty() {
             String::new()
         } else {
-            format!(
-                "{} 불러오기 실패 · 새로고침 필요",
-                failed.join(" · ")
-            )
+            format!("{} 불러오기 실패 · 새로고침 필요", failed.join(" · "))
         };
         Ok((rows, warning))
     }
@@ -328,7 +325,16 @@ impl MemoEditor {
             "suggest" => {
                 let suggestions=self.0.character_suggestions(None)?.into_iter()
                     .filter(|v|series.is_empty()||v.series_id.as_deref()==Some(series))
-                    .map(|v|json!({"id":v.tag,"name":v.tag,"series":v.series_id,"detail":format!("{}장   {}",v.image_count,v.series_name.unwrap_or_default())}));
+                    .map(|v|json!({
+                        "id":v.tag,
+                        "name":v.tag,
+                        "series":v.series_id,
+                        "seriesName":v.series_name,
+                        "count":v.image_count,
+                        "insideCount":v.inside_count,
+                        "samples":v.sample_asset_ids,
+                        "detail":format!("{}장   {}",v.image_count,v.series_name.unwrap_or_default())
+                    }));
                 Ok(Value::Array(suggestions.collect()))
             }
             "ignored" => Ok(Value::Array(
@@ -394,9 +400,8 @@ impl MemoEditor {
                     self.0.set_character_incremental_paused(true)?;
                 }
                 if matches!(op, "start" | "resume") {
-                    let config = super::series::runtime().map_err(|_| {
-                        Error::Invalid("이 PC의 캐릭터 분석 환경 확인 필요")
-                    })?;
+                    let config = super::series::runtime()
+                        .map_err(|_| Error::Invalid("이 PC의 캐릭터 분석 환경 확인 필요"))?;
                     if op == "resume" {
                         self.0.set_character_incremental_paused(false)?;
                     }

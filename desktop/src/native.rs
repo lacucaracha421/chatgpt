@@ -2,29 +2,25 @@
 
 mod audio;
 #[cfg(feature = "home-account")]
-mod background;
-#[cfg(feature = "home-account")]
 mod automation;
 #[cfg(feature = "home-account")]
-mod pc_tools;
-#[cfg(feature = "home-account")]
-mod server;
+mod background;
 mod bench;
 mod calendar;
 mod comics;
 mod finance;
-mod note_board;
 mod link_vault;
+mod note_board;
+#[cfg(feature = "home-account")]
+mod pc_tools;
+#[cfg(feature = "home-account")]
+mod server;
 use home::board;
-mod artist_data;
-mod artists;
 #[cfg(feature = "home-account")]
 mod archive;
+mod artist_data;
+mod artists;
 mod asset_actions;
-#[cfg(feature = "home-account")]
-mod performers;
-#[cfg(feature = "home-account")]
-mod work_editor;
 mod captions;
 mod desktop_check;
 mod details;
@@ -49,13 +45,15 @@ mod loader;
 mod media;
 mod organizer;
 mod pc_check;
+#[cfg(feature = "home-account")]
+mod performers;
 mod places;
 mod promotion;
 mod recovery;
 mod rediscover;
 mod related;
-mod releases;
 mod release_hub;
+mod releases;
 mod resume;
 mod selection;
 #[cfg(not(windows))]
@@ -65,13 +63,15 @@ mod video;
 mod video;
 mod viewer_actions;
 mod window_state;
+#[cfg(feature = "home-account")]
+mod work_editor;
 mod works;
 
 use slint::ComponentHandle;
 use std::path::PathBuf;
 mod scenario;
 
-slint::slint! { #[edition = "1.19"] export { Archive, ArchiveTile, ArchiveNav, ArchiveSlot, ArchiveTag, Av, AvRow, AvField, Graphite, PcTools, ToolRow, Connection, Automation, RecognitionRow, VerdictRow, RefreshTask, BroadFallbackRow, Comics, ComicLink, ComicTile, ReviewPair, ReviewTitle, MangaLink, VideoControls, CharacterLink, Promotion, PromotionTile, HomeDiscovery, HomeDiscoveryItem, LinkChoice, Discovery, DiscoveryTile, Organizer, OrganizeOption, StyleImage, Recovery, RecoveryRow, Similarity, TrashHub, TrashItem, SeriesHub, SeriesCard, SeriesOption, ArtistHub, ArtistSource, ArtistLink, ViewerActions, ViewerLine, AssetActions, Management, Transfer, Metadata, InspectorData, WorkLink, Board, Vault, Secrets, SecretRow, SecretField, LinkVault, WebLink, NoteTitle, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow, Trial, ReviewState, Clips, ClipTile, AlbumCard, CardIndex, CardSeries, Packs, PackChoice, MangaPick, Tile, Day, Detail, Folder, TreeRow, IndexTree, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, AttentionRow, ReleaseRow, ReleaseHub, ReleaseCard, BookRun, VolumeTile, WorkSection, WorkPosition, WorkTile, WorkInfo, WorkFact, WorkEdit, WorkEntry, AvJacket, MonthView, HomeAction } from "src/ui.slint"; }
+slint::slint! { #[edition = "1.19"] export { Archive, ArchiveTile, ArchiveNav, ArchiveSlot, ArchiveTag, ArchiveCrumb, Av, AvRow, AvField, Graphite, PcTools, ToolRow, Connection, Automation, RecognitionRow, VerdictRow, RefreshTask, BroadFallbackRow, Comics, ComicLink, ComicTile, ReviewPair, ReviewTitle, MangaLink, VideoControls, CharacterLink, Promotion, PromotionTile, HomeDiscovery, HomeDiscoveryItem, LinkChoice, Discovery, DiscoveryTile, Organizer, OrganizeOption, ProposalCard, StyleImage, Recovery, RecoveryRow, Similarity, TrashHub, TrashItem, SeriesHub, SeriesCard, SeriesOption, ArtistHub, ArtistSource, ArtistLink, ViewerActions, ViewerLine, AssetActions, Management, Transfer, Metadata, InspectorData, WorkLink, Board, Vault, Secrets, SecretRow, SecretField, LinkVault, WebLink, NoteTitle, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow, Trial, ReviewState, Clips, ClipTile, AlbumCard, CardIndex, CardSeries, Packs, PackChoice, MangaPick, Tile, Day, Detail, Folder, TreeRow, IndexTree, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, AttentionRow, ReleaseRow, ReleaseHub, ReleaseCard, BookRun, VolumeTile, WorkSection, WorkPosition, WorkTile, WorkInfo, WorkFact, WorkEdit, WorkEntry, AvJacket, AvInbox, AvInboxItem, AvInboxRow, MonthView, HomeAction } from "src/ui.slint"; }
 
 fn main() -> Result<(), slint::PlatformError> {
     #[cfg(feature = "home-account")]
@@ -129,12 +129,10 @@ fn main() -> Result<(), slint::PlatformError> {
             Some("nvdec-copy") => lite_player::VideoDecoder::NvdecCopy,
             Some("nvdec") => lite_player::VideoDecoder::Nvdec,
             Some("no") => lite_player::VideoDecoder::Software,
-            _ => {
-                return Err(slint::PlatformError::Other(
-                    "Expected balanced, d3d11va-copy, nvdec-copy, nvdec or no after --video-decoder"
-                        .into(),
-                ))
-            }
+            _ => return Err(slint::PlatformError::Other(
+                "Expected balanced, d3d11va-copy, nvdec-copy, nvdec or no after --video-decoder"
+                    .into(),
+            )),
         }
     } else {
         lite_player::VideoDecoder::Nvdec

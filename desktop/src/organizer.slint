@@ -6,7 +6,20 @@ import { ListView } from "std-widgets.slint";
 export struct PromotionTile { photo:image, checked:bool, cover:bool, still:bool, shared:bool, bound:bool, excluded:bool }
 export struct OrganizeOption { name:string, detail:string }
 export struct ReviewSection { name:string, count:int, first:int, size:int, folded:bool, scoped:bool }
+export struct ProposalCard {
+    tag:string, name:string, series-id:string, series-name:string,
+    count:int, inside-count:int, detail:string,
+    thumb0:image, thumb1:image, thumb2:image,
+}
 export global Organizer {
+    in property <[ProposalCard]> proposals;
+    in property <int> suggest-count;
+    in property <int> ignored-count;
+    in property <string> undo-hidden-tag;
+    in property <string> suggest-sort: "count";
+    in property <string> suggest-view: "cards";
+    in property <[OrganizeOption]> suggest-series;
+    in property <int> suggest-series-index: -1;
     in property <[PromotionTile]> candidates;
     in property <int> reference-count;
     in property <int> portrait: -1;
@@ -109,54 +122,305 @@ component ReviewOverview inherits Rectangle {
     private property <[ReviewSection]> groups:Organizer.sections;
     changed groups=>{root.selection=-1;}
     private property <bool> expanded;
+    private property <bool> is-suggest:Organizer.mode=="suggest";
+    private property <bool> is-ignored:Organizer.mode=="ignored";
+    private property <bool> is-overview:Organizer.mode=="overview";
     private property <length> rail: min(208px,self.width * 0.23);
     private property <int> cols:max(1,floor((list.width - 48px)/148px));
     private property <length> tile-width:(list.width - 64px + 12px)/cols - 12px;
     private property <length> stride:tile-width*1.25 + 48px;
+    private property <int> pcols:max(1,floor((self.width - rail - 44px)/236px));
+    private property <length> pcard-w:(self.width - rail - 48px - (pcols - 1)*12px)/pcols;
+    private property <length> pcard-h:pcard-w*0.72 + 106px;
     TouchArea {}
     Rectangle {
         x:0px;y:0px;width:root.rail;background:Graphite.sidebar;
         Text {x:18px;y:64px;height:30px;text:"시리즈";font-size:Graphite.meta;color:Graphite.muted;vertical-alignment:center;}
-        ListView {
-            y:100px;height:parent.height - self.y;
-            for n in Organizer.sections.length + 1: Rectangle {
-                property <int> idx:n - 1;
-                property <bool> all:n==0;
-                height:!self.all && Organizer.sections[self.idx].folded ? 0px:36px;
-                clip:true;
-                row:=Tool {
-                    x:8px;y:1px;width:parent.width - 16px;height:34px;
-                    active:root.selection==parent.idx;
-                    trigger=>{root.selection=parent.idx;list.content-y=0px;}
-                    shortcut(e)=>{root.shortcut(e)}
-                    Text {x:10px;width:parent.width - 62px;text:n==0?"전체":Organizer.sections[n - 1].name;
-                        font-size:Graphite.body;color:parent.active?Graphite.ink:Graphite.secondary;vertical-alignment:center;overflow:elide;}
-                    Text {x:parent.width - 54px;width:44px;text:n==0?Organizer.total:Organizer.sections[n - 1].count;
-                        horizontal-alignment:right;vertical-alignment:center;color:Graphite.muted;font-size:Graphite.meta;}
+        Flickable {
+            y:98px;width:parent.width;height:parent.height - self.y - 52px;
+            content-width:self.width;
+            content-height:rail-col.preferred-height;
+            rail-col := VerticalLayout {
+                width:parent.width;
+                if root.is-overview: Rectangle {
+                    height:36px;
+                    Tool {
+                        x:8px;y:1px;width:parent.width - 16px;height:34px;
+                        active:root.selection==-1;
+                        trigger=>{root.selection=-1;list.content-y=0px;}
+                        shortcut(e)=>{root.shortcut(e)}
+                        Text {x:10px;width:parent.width - 62px;text:"전체";
+                            font-size:Graphite.body;color:parent.active?Graphite.ink:Graphite.secondary;vertical-alignment:center;overflow:elide;}
+                        Text {x:parent.width - 54px;width:44px;text:Organizer.total;
+                            horizontal-alignment:right;vertical-alignment:center;color:Graphite.muted;font-size:Graphite.meta;}
+                    }
+                }
+                for sec[s] in (root.is-overview ? Organizer.sections : []): Rectangle {
+                    height:sec.folded ? 0px : 36px;
+                    clip:true;
+                    Tool {
+                        x:8px;y:1px;width:parent.width - 16px;height:34px;
+                        active:root.selection==s;
+                        trigger=>{root.selection=s;list.content-y=0px;}
+                        shortcut(e)=>{root.shortcut(e)}
+                        Text {x:10px;width:parent.width - 62px;text:sec.name;
+                            font-size:Graphite.body;color:parent.active?Graphite.ink:Graphite.secondary;vertical-alignment:center;overflow:elide;}
+                        Text {x:parent.width - 54px;width:44px;text:sec.count;
+                            horizontal-alignment:right;vertical-alignment:center;color:Graphite.muted;font-size:Graphite.meta;}
+                    }
+                }
+                if root.is-suggest: Rectangle {
+                    height:36px;
+                    Tool {
+                        x:8px;y:1px;width:parent.width - 16px;height:34px;
+                        active:Organizer.suggest-series-index<0;
+                        trigger=>{Organizer.run("filter-series",-1);}
+                        shortcut(e)=>{root.shortcut(e)}
+                        Text {x:10px;width:parent.width - 62px;text:"전체";
+                            font-size:Graphite.body;color:parent.active?Graphite.ink:Graphite.secondary;vertical-alignment:center;overflow:elide;}
+                        Text {x:parent.width - 54px;width:44px;text:Organizer.suggest-count;
+                            horizontal-alignment:right;vertical-alignment:center;color:Graphite.muted;font-size:Graphite.meta;}
+                    }
+                }
+                for opt[i] in (root.is-suggest ? Organizer.suggest-series : []): Rectangle {
+                    height:36px;
+                    Tool {
+                        x:8px;y:1px;width:parent.width - 16px;height:34px;
+                        active:Organizer.suggest-series-index==i;
+                        trigger=>{Organizer.run("filter-series",i);}
+                        shortcut(e)=>{root.shortcut(e)}
+                        Text {x:10px;width:parent.width - 62px;text:opt.name;
+                            font-size:Graphite.body;color:parent.active?Graphite.ink:Graphite.secondary;vertical-alignment:center;overflow:elide;}
+                        Text {x:parent.width - 54px;width:44px;text:opt.detail;
+                            horizontal-alignment:right;vertical-alignment:center;color:Graphite.muted;font-size:Graphite.meta;}
+                    }
                 }
             }
+        }
+        Rectangle { y:parent.height - 50px; height:1px; background:Graphite.border; }
+        Tool {
+            x:8px;y:parent.height - 42px;width:parent.width - 16px;height:34px;
+            active:root.is-ignored;
+            label:"숨긴 제안";icon-only:true;
+            trigger=>{Organizer.run(root.is-ignored ? "suggest" : "ignored",-1);}
+            shortcut(e)=>{root.shortcut(e)}
+            Path {x:10px;width:14px;height:14px;viewbox-width:16;viewbox-height:16;
+                fill:transparent;stroke:parent.active?Graphite.ink:Graphite.muted;stroke-width:1.4px;
+                commands:"M2 2L14 14 M6 4Q8 3.5 10 4Q13 5 15 8Q14 9.5 13 10.5 M3 5.5Q2 6.8 1 8Q4 13 8 13Q9.5 13 11 12";}
+            Text {x:32px;width:parent.width - 74px;text:"숨긴 제안";
+                font-size:Graphite.label;color:parent.active?Graphite.ink:Graphite.secondary;vertical-alignment:center;}
+            Text {x:parent.width - 42px;width:32px;text:Organizer.ignored-count;
+                horizontal-alignment:right;vertical-alignment:center;color:Graphite.muted;font-size:Graphite.meta;}
         }
     }
     Rectangle {x:root.rail;width:1px;background:Graphite.border;}
     Action {x:12px;y:11px;width:32px;height:32px;label:"홈으로 돌아가기";icon-only:true;icon:"M14 8H2 M8 2L2 8L8 14";
-        trigger=>{Organizer.close();}shortcut(e)=>{root.shortcut(e)}}
+        trigger=>{Organizer.dismiss();}shortcut(e)=>{root.shortcut(e)}}
     Text {x:54px;y:0px;width:root.rail - 60px;height:54px;text:"확인";font-size:Graphite.heading;font-weight:600;color:Graphite.ink;vertical-alignment:center;}
     Rectangle {
         x:root.rail + 1px;y:0px;width:parent.width - self.x;height:54px;
-        Tool {x:18px;y:11px;width:108px;active:true;label:"후보 "+Organizer.total+"건";
-            trigger=>{root.selection=-1;list.content-y=0px;}shortcut(e)=>{root.shortcut(e)}}
-        Tool {x:130px;y:11px;width:112px;label:"새 캐릭터 제안";
-            trigger=>{Organizer.run("suggest",-1);}shortcut(e)=>{root.shortcut(e)}}
-        Tool {x:parent.width - 260px;y:11px;width:36px;label:"새로고침";icon-only:true;icon:"M14 2V6H10 M14 6A6 6 0 1 0 14 10";
+        // Mode switcher tabs
+        Rectangle {
+            x:16px;y:11px;width:274px;height:32px;
+            border-radius:Graphite.control-radius;background:Graphite.surface;
+            border-width:1px;border-color:Graphite.border;
+            for tab[t] in [
+                {mode:"overview", label:"자동 분류 확인 " + Organizer.total, active:root.is-overview},
+                {mode:"suggest", label:"캐릭터 제안 " + Organizer.suggest-count, active:root.is-suggest || root.is-ignored}
+            ]: Rectangle {
+                x:2px + t*135px;y:2px;width:135px;height:28px;
+                border-radius:Graphite.mark-radius;
+                background:tab.active ? Graphite.selected : hit.has-hover ? Graphite.hover : transparent;
+                Text {
+                    text:tab.label;font-size:Graphite.meta;font-weight:tab.active ? 650 : 500;
+                    color:tab.active ? Graphite.ink : Graphite.muted;
+                    horizontal-alignment:center;vertical-alignment:center;
+                }
+                hit := TouchArea {
+                    mouse-cursor:pointer;
+                    clicked=>{
+                        if t==0 { Organizer.run("overview",-1); }
+                        else { Organizer.run("suggest",-1); }
+                    }
+                }
+            }
+        }
+        // Overview contextual actions
+        if root.is-overview: Tool {x:parent.width - 260px;y:11px;width:36px;label:"새로고침";icon-only:true;icon:"M14 2V6H10 M14 6A6 6 0 1 0 14 10";
             trigger=>{Organizer.run("refresh-overview",-1);root.selection=-1;}shortcut(e)=>{root.shortcut(e)}}
-        Tool {x:parent.width - 222px;y:11px;width:82px;label:"우선 확인";
+        if root.is-overview: Tool {x:parent.width - 222px;y:11px;width:82px;label:"우선 확인";
             trigger=>{Organizer.run("verification",-1);}shortcut(e)=>{root.shortcut(e)}}
-        Tool {x:parent.width - 132px;y:11px;width:112px;active:true;enabled:Organizer.total>0 && (root.selection<0 || Organizer.sections[root.selection].scoped);
+        if root.is-overview: Tool {x:parent.width - 132px;y:11px;width:112px;active:true;enabled:Organizer.total>0 && (root.selection<0 || Organizer.sections[root.selection].scoped);
             label:root.selection<0?"전체 확인":"이 시리즈 확인";
             trigger=>{Organizer.run("begin",root.selection<0 ? -1 : Organizer.sections[root.selection].first);}shortcut(e)=>{root.shortcut(e)}}
+        // Suggest contextual actions
+        if root.is-suggest: Tool {
+            x:parent.width - 332px;y:11px;width:112px;
+            label:Organizer.suggest-sort=="inside" ? "폴더 일치 순" : "이미지 많은 순";
+            trigger=>{Organizer.run("sort-suggest",-1);}shortcut(e)=>{root.shortcut(e)}
+        }
+        if root.is-suggest: Rectangle {
+            x:parent.width - 214px;y:11px;width:64px;height:32px;
+            border-radius:Graphite.control-radius;background:Graphite.surface;
+            border-width:1px;border-color:Graphite.border;
+            for v[vi] in [
+                {k:"cards", icon:"M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 9H14V14H9Z", lbl:"카드 보기"},
+                {k:"list", icon:"M2 4H14 M2 8H14 M2 12H14", lbl:"목록 보기"}
+            ]: Rectangle {
+                x:2px + vi*30px;y:2px;width:30px;height:28px;border-radius:Graphite.mark-radius;
+                background:Organizer.suggest-view==v.k ? Graphite.selected : vh.has-hover ? Graphite.hover : transparent;
+                Path {width:14px;height:14px;viewbox-width:16;viewbox-height:16;fill:transparent;
+                    stroke:Organizer.suggest-view==v.k ? Graphite.ink : Graphite.muted;stroke-width:1.4px;commands:v.icon;}
+                vh := TouchArea {mouse-cursor:pointer;accessible-role:button;accessible-label:v.lbl;clicked=>{Organizer.run("view-suggest",vi);}}
+            }
+        }
+        if root.is-suggest: Tool {
+            x:parent.width - 144px;y:11px;width:100px;label:"외형 찾기";
+            trigger=>{Organizer.run("discover",-1);}shortcut(e)=>{root.shortcut(e)}
+        }
+        if root.is-suggest || root.is-ignored: Tool {
+            x:parent.width - 40px;y:11px;width:32px;label:"새로고침";icon-only:true;icon:"M14 2V6H10 M14 6A6 6 0 1 0 14 10";
+            trigger=>{Organizer.run(root.is-ignored ? "ignored" : "suggest",-1);}shortcut(e)=>{root.shortcut(e)}
+        }
     }
     Rectangle {y:53px;height:1px;background:Graphite.border;}
+    // Undo hidden banner
+    if (root.is-suggest || root.is-ignored) && Organizer.undo-hidden-tag != "": Rectangle {
+        x:root.rail + 18px;y:parent.height - 76px;width:parent.width - root.rail - 36px;height:36px;
+        border-radius:Graphite.control-radius;background:Graphite.panel;
+        border-width:1px;border-color:Graphite.strong;
+        Text {
+            x:12px;width:parent.width - 110px;text:"제안 숨김  ·  " + Organizer.undo-hidden-tag;
+            font-size:Graphite.label;color:Graphite.ink;vertical-alignment:center;overflow:elide;
+        }
+        Tool {
+            x:parent.width - 92px;y:3px;width:84px;height:30px;active:true;label:"되돌리기";
+            trigger=>{Organizer.run("undo-ignore",-1);}
+        }
+    }
+    // Suggest / Ignored body
+    if root.is-suggest || root.is-ignored: Flickable {
+        x:root.rail + 1px;y:54px;width:parent.width - self.x;
+        height:parent.height - self.y - (Organizer.undo-hidden-tag != "" ? 80px : 32px);
+        content-width:self.width;
+        content-height:root.is-ignored ? max(self.height, Organizer.options.length * 56px + 20px)
+            : Organizer.suggest-view == "list" ? max(self.height, Organizer.proposals.length * 60px + 20px)
+            : max(self.height, ceil(Organizer.proposals.length / root.pcols) * (root.pcard-h + 12px) + 32px);
+        if root.is-suggest && Organizer.suggest-view == "cards": Rectangle {
+            width:parent.width;
+            height:max(0px, ceil(Organizer.proposals.length / root.pcols) * (root.pcard-h + 12px) + 32px);
+            for card[i] in Organizer.proposals: Rectangle {
+                x:20px + mod(i, root.pcols) * (root.pcard-w + 12px);
+                y:16px + floor(i / root.pcols) * (root.pcard-h + 12px);
+                width:root.pcard-w;
+                height:root.pcard-h;
+                border-radius:Graphite.control-radius;
+                background:Graphite.surface;
+                border-width:1px;border-color:card-hit.has-hover ? Graphite.border-hover : Graphite.border;
+                clip:true;
+                card-hit := TouchArea {
+                    mouse-cursor:pointer;
+                    clicked=>{Organizer.run("review-proposal",i);}
+                }
+                // 3-tile mosaic
+                mosaic := Rectangle {
+                    x:0px;y:0px;width:parent.width;height:root.pcard-w * 0.72;
+                    background:Graphite.bg;clip:true;
+                    private property <length> lw: parent.width * 0.57;
+                    Rectangle {
+                        x:0px;y:0px;width:parent.lw - 1px;height:parent.height;background:Graphite.control;clip:true;
+                        if card.thumb0.width > 0: Image {width:100%;height:100%;source:card.thumb0;image-fit:cover;}
+                        if card.thumb0.width == 0: Path {width:26px;height:26px;viewbox-width:24;viewbox-height:24;stroke:Graphite.muted;stroke-width:1.4px;fill:transparent;
+                            commands:"M16 8 A4 4 0 1 1 8 8 A4 4 0 1 1 16 8 M4 21 V19 Q4 14 12 14 Q20 14 20 19 V21";}
+                    }
+                    Rectangle {
+                        x:parent.lw + 1px;y:0px;width:parent.width - parent.lw - 1px;height:parent.height / 2 - 1px;background:Graphite.control;clip:true;
+                        if card.thumb1.width > 0: Image {width:100%;height:100%;source:card.thumb1;image-fit:cover;}
+                    }
+                    Rectangle {
+                        x:parent.lw + 1px;y:parent.height / 2 + 1px;width:parent.width - parent.lw - 1px;height:parent.height / 2 - 1px;background:Graphite.control;clip:true;
+                        if card.thumb2.width > 0: Image {width:100%;height:100%;source:card.thumb2;image-fit:cover;}
+                    }
+                    // Count badge
+                    Rectangle {
+                        x:parent.width - self.width - 7px;y:parent.height - self.height - 7px;
+                        width:cb.preferred-width + 12px;height:20px;border-radius:Graphite.mark-radius;
+                        background:Graphite.overlay(#101014d9);
+                        cb := Text {text:card.count + "장";font-size:Graphite.caption;font-weight:600;color:Graphite.ink;horizontal-alignment:center;vertical-alignment:center;}
+                    }
+                }
+                Text {
+                    x:11px;y:mosaic.height + 9px;width:parent.width - 22px;height:20px;
+                    text:card.name;font-size:Graphite.body;font-weight:650;color:Graphite.ink;overflow:elide;vertical-alignment:center;
+                }
+                Text {
+                    x:11px;y:mosaic.height + 29px;width:parent.width - 22px;height:16px;
+                    text:card.tag;font-size:Graphite.caption;color:Graphite.faint;overflow:elide;vertical-alignment:center;
+                }
+                Text {
+                    x:11px;y:mosaic.height + 47px;width:parent.width - 22px;height:16px;
+                    text:card.series-name != "" ? (card.series-name + (card.inside-count > 0 ? " · 일치 " + card.inside-count + "장" : "")) : "시리즈 미지정";
+                    font-size:Graphite.caption;color:Graphite.muted;overflow:elide;vertical-alignment:center;
+                }
+                HorizontalLayout {
+                    x:10px;y:parent.height - 38px;width:parent.width - 20px;height:29px;spacing:6px;
+                    Tool {
+                        height:29px;active:true;label:"검토·등록";horizontal-stretch:1;
+                        trigger=>{Organizer.run("review-proposal",i);}shortcut(e)=>{root.shortcut(e)}
+                    }
+                    Tool {
+                        width:62px;height:29px;label:"숨기기";
+                        trigger=>{Organizer.run("ignore",i);}shortcut(e)=>{root.shortcut(e)}
+                    }
+                }
+            }
+        }
+        if root.is-suggest && Organizer.suggest-view == "list": Rectangle {
+            width:parent.width;
+            height:max(0px, Organizer.proposals.length * 60px + 20px);
+            for card[i] in Organizer.proposals: Rectangle {
+                x:18px;y:10px + i * 60px;width:parent.width - 36px;height:54px;
+                border-radius:Graphite.control-radius;
+                background:lh.has-hover ? Graphite.hover : Graphite.surface;
+                border-width:1px;border-color:Graphite.border;
+                lh := TouchArea {mouse-cursor:pointer;clicked=>{Organizer.run("review-proposal",i);}}
+                Rectangle {
+                    x:8px;y:6px;width:36px;height:42px;border-radius:Graphite.tile-radius;background:Graphite.control;clip:true;
+                    if card.thumb0.width > 0: Image {width:100%;height:100%;source:card.thumb0;image-fit:cover;}
+                }
+                Text {x:54px;y:8px;width:max(80px,parent.width - 390px);height:20px;text:card.name;font-size:Graphite.body;font-weight:650;color:Graphite.ink;overflow:elide;}
+                Text {x:54px;y:28px;width:max(80px,parent.width - 390px);height:16px;text:card.tag;font-size:Graphite.caption;color:Graphite.faint;overflow:elide;}
+                Text {
+                    x:parent.width - 330px;y:10px;width:140px;height:34px;
+                    text:(card.series-name != "" ? card.series-name : "시리즈 미지정") + "\n" + card.count + "장";
+                    font-size:Graphite.meta;color:Graphite.muted;vertical-alignment:center;overflow:elide;
+                }
+                Tool {x:parent.width - 178px;y:12px;width:96px;height:30px;active:true;label:"검토·등록";
+                    trigger=>{Organizer.run("review-proposal",i);}shortcut(e)=>{root.shortcut(e)}}
+                Tool {x:parent.width - 76px;y:12px;width:66px;height:30px;label:"숨기기";
+                    trigger=>{Organizer.run("ignore",i);}shortcut(e)=>{root.shortcut(e)}}
+            }
+        }
+        if root.is-ignored: Rectangle {
+            width:parent.width;
+            height:max(0px, Organizer.options.length * 56px + 20px);
+            for item[i] in Organizer.options: Rectangle {
+                x:18px;y:10px + i * 56px;width:parent.width - 36px;height:48px;
+                border-radius:Graphite.control-radius;background:Graphite.surface;
+                border-width:1px;border-color:Graphite.border;
+                Text {x:14px;width:parent.width - 120px;text:item.name;font-size:Graphite.body;color:Graphite.ink;vertical-alignment:center;overflow:elide;}
+                Tool {x:parent.width - 96px;y:9px;width:84px;height:30px;active:true;label:"복원";
+                    trigger=>{Organizer.run("restore",i);}shortcut(e)=>{root.shortcut(e)}}
+            }
+        }
+    }
+    if (root.is-suggest && !Organizer.busy && Organizer.proposals.length == 0 && Organizer.problem == "")
+        || (root.is-ignored && !Organizer.busy && Organizer.options.length == 0 && Organizer.problem == ""): Text {
+        x:root.rail;width:parent.width - self.x;vertical-alignment:center;horizontal-alignment:center;
+        text:root.is-ignored ? "숨긴 제안 없음" : "새 제안 없음";color:Graphite.muted;
+    }
     list:=ListView {
+        visible:root.is-overview;
         x:root.rail + 1px;y:54px;width:parent.width - self.x;height:parent.height - self.y - 32px;
         for group[g] in Organizer.sections: block:=Rectangle {
             property <bool> fold-head:group.folded && (g==0 || !Organizer.sections[g - 1].folded);
@@ -249,10 +513,10 @@ export component OrganizerDialog inherits Rectangle {
     changed intermission=>{if root.intermission {keys.focus();}}
     keys:=FocusScope {width:0px;key-pressed(e)=>{root.key(e)}}
     TouchArea {clicked=>{Organizer.close();}scroll-event(_)=>{return accept;}}
-    if root.mode=="overview": ReviewOverview {
+    if root.mode=="overview" || root.mode=="suggest" || root.mode=="ignored": ReviewOverview {
         shortcut(e)=>{root.key(e)}
     }
-    if root.mode!="overview": panel:=Rectangle {
+    if root.mode!="overview" && root.mode!="suggest" && root.mode!="ignored": panel:=Rectangle {
         width:root.confirm ? parent.width : min(parent.width - 32px,root.show-photo ? 1080px : 610px);
         height:root.confirm ? parent.height : min(parent.height - 36px,root.show-photo ? 890px : root.mode=="scope" ? 342px : root.mode=="status" ? 264px : 680px);
         background:root.confirm ? Graphite.bg : Graphite.panel;border-radius:root.confirm ? 0px : Graphite.dialog-radius;border-width:root.confirm ? 0px : 1px;border-color:Graphite.strong;
@@ -319,11 +583,18 @@ export component OrganizerDialog inherits Rectangle {
         }
         if root.mode=="scope":Rectangle {
             x:22px;width:parent.width - 44px;y:62px;height:parent.height - 104px;
-            Text {y:6px;height:36px;text:Organizer.recheck+"장";color:Graphite.ink;font-size:22px;font-weight:600;vertical-alignment:center;}
-            Text {y:48px;height:52px;text:Organizer.series-name+" 폴더와 하위 폴더 이미지를 다시 확인합니다.";
+            Text {y:4px;height:34px;text:Organizer.recheck+"장";color:Graphite.ink;font-size:22px;font-weight:700;vertical-alignment:center;}
+            Text {y:42px;height:40px;text:Organizer.series-name+" 폴더와 하위 폴더 이미지를 다시 확인합니다.";
                 color:Graphite.ink;wrap:word-wrap;overflow:elide;}
-            Text {y:108px;height:64px;text:Organizer.nested?"하위 시리즈도 포함됩니다. 등록할 시리즈를 확인하십시오.":"이미지가 많아 분석에 시간이 걸릴 수 있습니다.";
-                color:Graphite.ochre;wrap:word-wrap;}
+            Rectangle {
+                y:92px;height:68px;border-radius:Graphite.control-radius;
+                background:Graphite.ochre.with-alpha(0.12);border-width:1px;border-color:Graphite.ochre.with-alpha(0.4);
+                Text {
+                    x:12px;width:parent.width - 24px;
+                    text:Organizer.nested?"하위 시리즈도 포함됩니다. 등록할 시리즈를 확인하십시오.":"이미지가 많아 분석에 시간이 걸릴 수 있습니다.";
+                    color:Graphite.ochre;font-size:Graphite.label;wrap:word-wrap;vertical-alignment:center;
+                }
+            }
             HorizontalLayout {y:parent.height - 38px;height:36px;alignment:end;spacing:6px;
                 Tool {width:80px;label:"취소";trigger=>{Organizer.run("cancel-picker",-1);}shortcut(e)=>{root.key(e)}}
                 Tool {width:174px;label:Organizer.nested?"그대로 등록":Organizer.recheck+"장 확인하고 등록";active:!Organizer.nested;

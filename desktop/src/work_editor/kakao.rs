@@ -187,7 +187,7 @@ pub(crate) fn check_kakao_selection(app: &Trial) {
     let ui = app.global::<WorkEdit>();
     let mut state = State::default();
     let (op, _) = state.action(app, "review", "").unwrap().unwrap();
-    state.result(&ui,op,json!([{"name":"별빛 도서관","category":"partial",
+    state.result(app, &ui,op,json!([{"name":"별빛 도서관","category":"partial",
        "review":{"bound":true,"collectionId":"book","query":"별빛","groupFingerprints":["a"]},"missing":[[2,2]]}])).unwrap();
     state.action(app, "tab", "partial").unwrap();
     state.action(app, "pick", "item:0").unwrap();
@@ -196,6 +196,7 @@ pub(crate) fn check_kakao_selection(app: &Trial) {
     assert_eq!(op, "search");
     state
         .result(
+            app,
             &ui,
             op,
             json!([
