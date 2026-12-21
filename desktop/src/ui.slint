@@ -2972,6 +2972,11 @@ export component Trial inherits Window {
                 x: 20px; y: 17px; text: "동기화 상태";
                 font-size: Graphite.heading; color: Graphite.ink; font-weight: 600;
             }
+            Action {
+                x: parent.width - 130px; y: 11px; width: 116px; height: 32px;
+                label: "작업 센터"; enabled: PcTools.available && !PcTools.busy;
+                trigger => {root.server-panel=false;root.show-settings();if root.settings-open {PcTools.open("activity");}}
+            }
             for name[i] in ["라이브러리", "에셋 전송", "서버 수집함", "확장프로그램", "소미 북마크·진도"]: Rectangle {
                 x: 20px; y: 51px + i*32px; width: parent.width - 40px; height: 32px;
                 Text { x: 0px; width: parent.width / 2; height: parent.height; text: name; color: Graphite.secondary; font-size: Graphite.label; vertical-alignment: center; }

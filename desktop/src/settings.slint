@@ -465,6 +465,11 @@ export component SettingsPage inherits Rectangle {
                         active: root.remember-modes; flip => {root.remember-modes=!root.remember-modes;}
                     }
                     Heading { y: 204px; label: "동기화"; }
+                    Action {
+                        x: parent.width - 124px; y: 197px; width: 124px; height: 32px;
+                        label: "작업 센터"; enabled: PcTools.available && !PcTools.busy;
+                        trigger => {PcTools.open("activity");}
+                    }
                     Setting { y: 240px; label: "서버";
                         Action {
                             x: parent.width - self.width; width: 108px; height: Graphite.row-height;

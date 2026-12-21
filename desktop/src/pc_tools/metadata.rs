@@ -127,9 +127,18 @@ pub(super) fn handle(app: &Trial, state: &Rc<Session>, action: &str) {
                         Ok(owner) => owner,
                         Err(e) => return Ok((e.into(), vec![])),
                     };
-                    let result = editor.inner.import_metadata_folder(&path, &plan, |n| {
-                        progress.set(format!("가져오는 중 · {n} / {total}"))
-                    });
+                    let result = app_lib::pc_activity::Job::run(
+                        "pc-metadata",
+                        "metadata_import",
+                        "메타데이터 폴더 가져오기",
+                        None,
+                        |task| {
+                            editor.inner.import_metadata_folder(&path, &plan, |n| {
+                                task.progress(n as u64, Some(total as u64), None);
+                                progress.set(format!("가져오는 중 · {n} / {total}"))
+                            })
+                        },
+                    );
                     let mut rows = Vec::new();
                     let status = match result {
                         Ok((summary, created, reused)) => {

@@ -16,6 +16,7 @@ pub(super) struct Manager {
     active: RefCell<BTreeMap<String, Arc<AtomicBool>>>,
     owner: RefCell<Option<Arc<Editor>>>,
     detail: RefCell<String>,
+    retry: RefCell<Option<String>>,
 }
 
 pub(super) fn name(id: &str) -> &'static str {
@@ -247,6 +248,9 @@ fn refresh(app: &Trial, state: &Rc<Session>, force: bool) {
                 if changed || force {
                     show(&app, &state);
                 }
+                if let Some(id) = state.jobs.retry.take() {
+                    handle(&app, &state, &format!("run:{id}"));
+                }
             }
             Err(error) => ui.set_status(error.into()),
         }
@@ -276,6 +280,7 @@ pub(super) fn handle(app: &Trial, state: &Rc<Session>, op: &str) {
     let manager = &state.jobs;
     if matches!(op, "load" | "list") {
         manager.detail.borrow_mut().clear();
+        manager.retry.borrow_mut().take();
         if op == "load" {
             present(app, "자동 작업 관리", "기록 확인 중", vec![]);
         }
@@ -362,9 +367,17 @@ pub(super) fn handle(app: &Trial, state: &Rc<Session>, op: &str) {
     let state = state.clone();
     let (tx, rx) = futures_channel::oneshot::channel();
     std::thread::spawn(move || {
-        let result = writer
-            .inner
-            .pc_auto_job(&job, &settings, &local, server, &active);
+        let result = app_lib::pc_activity::Job::run(
+            format!("pc-job:{job}"),
+            "pc_job",
+            name(&job),
+            None,
+            |_| {
+                writer
+                    .inner
+                    .pc_auto_job(&job, &settings, &local, server, &active)
+            },
+        );
         let _ = tx.send(result);
     });
     slint::spawn_local(async move {
@@ -391,4 +404,14 @@ pub(super) fn handle(app: &Trial, state: &Rc<Session>, op: &str) {
         }
     })
     .unwrap();
+}
+
+pub(super) fn select(app: &Trial, state: &Rc<Session>, id: &str, retry: bool) {
+    let ui = app.global::<PcTools>();
+    ui.set_page("jobs".into());
+    state.jobs.detail.replace(id.to_owned());
+    state.jobs.retry.replace(retry.then(|| id.to_owned()));
+    state.jobs.note.borrow_mut().clear();
+    present(app, "자동 작업 관리", "기록 확인 중", vec![]);
+    refresh(app, state, true);
 }

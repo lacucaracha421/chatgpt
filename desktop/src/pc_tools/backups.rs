@@ -102,9 +102,21 @@ fn refresh(app: &Trial, state: &Rc<Session>, save: Option<bool>) {
                 } else {
                     None
                 };
-                writer.inner.pc_save_backup(
-                    expected["library"].as_str().ok_or("다시 열기 필요")?,
-                    address,
+                app_lib::pc_activity::Job::run(
+                    "pc-backup",
+                    "pc_backup",
+                    if cloud {
+                        "서버 백업"
+                    } else {
+                        "로컬 백업"
+                    },
+                    None,
+                    |_| {
+                        writer.inner.pc_save_backup(
+                            expected["library"].as_str().ok_or("다시 열기 필요")?,
+                            address,
+                        )
+                    },
                 )?
             } else {
                 String::new()

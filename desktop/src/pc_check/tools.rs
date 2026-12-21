@@ -56,6 +56,7 @@ pub(super) async fn check(app: &Trial, folder: &Path, case: &str) {
         "issues" => issues(app, folder, &db).await,
         "jobs" => jobs(app, folder, &db).await,
         "uploads" => uploads(app, folder, &db).await,
+        "activity" => activity(app, folder, &db).await,
         "metadata" => metadata(app, folder, &db).await,
         "library" => switch(app, folder).await,
         "backups" => backups(app, folder, db).await,
@@ -454,4 +455,66 @@ async fn uploads(app: &Trial, folder: &Path, db: &rusqlite::Connection) {
     println!(
         "Fixture preflight, cancel, queue, pause, recover, retry, resume passed without transport"
     );
+}
+
+async fn activity(app: &Trial, folder: &Path, db: &rusqlite::Connection) {
+    use app_lib::pc_activity::Job;
+    let ui = app.global::<PcTools>();
+    let mut task = Job::start(
+        "fixture-character",
+        "character_history",
+        "캐릭터 분석",
+        Some("character"),
+    );
+    task.progress(1, Some(4), None);
+    let mut failed = Job::start("pc-job:backup", "pc_job", "관리 정보 백업", None);
+    failed.complete(&Err::<(), _>("백업 실패"));
+    Job::start("fixture-wait", "fixture", "파일 가져오기", None).defer(None);
+    let mut done = Job::start(
+        "fixture-done",
+        "metadata_import",
+        "메타데이터 폴더 가져오기",
+        None,
+    );
+    done.complete(&Ok::<(), &str>(()));
+    ui.invoke_open("activity".into());
+    let op = |p: &str| {
+        ui.get_rows()
+            .iter()
+            .find(|r| r.action.starts_with(p))
+            .unwrap()
+            .action
+    };
+    let paused = || {
+        db.query_row(
+            "SELECT paused FROM character_autotag_control WHERE singleton=1",
+            [],
+            |r| r.get::<_, bool>(0),
+        )
+        .unwrap()
+    };
+    ui.invoke_act(op("pause:"));
+    wait_for(app, "pause", || !ui.get_busy()).await;
+    assert!(paused(), "{}", ui.get_status());
+    assert!(ui.get_rows().iter().any(|r| r.label.contains("1/4")));
+    delay(120).await;
+    capture(app, &folder.join("center.jpg"));
+    ui.invoke_act(op("resume:"));
+    wait_for(app, "resume", || !ui.get_busy()).await;
+    assert!(!paused(), "{}", ui.get_status());
+    task.complete(&Ok::<(), &str>(()));
+    let close = ui
+        .get_rows()
+        .iter()
+        .find(|r| r.label.contains("메타데이터"))
+        .unwrap()
+        .alternate;
+    ui.invoke_act(close);
+    assert!(!ui.get_rows().iter().any(|r| r.label.contains("메타데이터")));
+    ui.invoke_act(op("retry:"));
+    wait_for(app, "retry manual backup", || {
+        ui.get_page() == "jobs" && ui.get_status().contains("백업 완료")
+    })
+    .await;
+    println!("Activity pause, resume, dismiss and retry passed");
 }
