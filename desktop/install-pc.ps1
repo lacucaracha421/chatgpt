@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory)][string] $InstallRoot,
     [string] $BootstrapFrom,
     [ValidateSet('pc', 'desktop')][string] $Check = 'desktop',
-    [switch] $RetirePrevious
+    [switch] $RetirePrevious,
+    [switch] $WaitForExit
 )
 $ErrorActionPreference = 'Stop'
 if (!$IsWindows -or ![IO.Path]::IsPathFullyQualified($InstallRoot)) {
@@ -74,7 +75,13 @@ function Remove-PreviousRelease {
     [IO.Directory]::Delete($previous, $false)
 }
 
-Assert-LakomicsStopped
+if ($WaitForExit) {
+    if ($BootstrapFrom -or $RetirePrevious) { throw 'Deferred installation requires an existing release and preserved rollback.' }
+    $currentBinary = Join-Path $pc $binary
+    $currentHash = (Get-FileHash -LiteralPath $currentBinary).Hash
+} else {
+    Assert-LakomicsStopped
+}
 $expected = (Get-FileHash -LiteralPath (Join-Path $build $binary)).Hash
 if (!(Test-Path -LiteralPath $root)) { $null = New-Item -ItemType Directory -Path $root }
 if ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) {
@@ -91,7 +98,7 @@ if ($update) {
     $source = (Get-Item -LiteralPath $BootstrapFrom).FullName
 } else { throw 'First install requires -BootstrapFrom.' }
 if (Test-Path -LiteralPath $previous) {
-    if (!$update -or !$RetirePrevious) {
+    if (!$update -or !($RetirePrevious -or $WaitForExit)) {
         throw "Preserving $previous. Use -RetirePrevious only for an authorized rotation."
     }
     $null = Get-PreviousEntries
@@ -127,11 +134,45 @@ if (!$test.WaitForExit(240000) -or $test.ExitCode -ne 0 -or
     (Get-Content -LiteralPath (Join-Path $trial 'complete.txt') -Raw).Trim() -ne "$Check trial completed") {
     throw "Check failed or incomplete. See $trial.err"
 }
+if ($WaitForExit) {
+    # The generated-media check uses its own catalog. Never close or signal a live window.
+    $verified = @(Get-ReleaseInventory $stage)
+    if ((Get-FileHash -LiteralPath (Join-Path $stage $binary)).Hash -ne $expected) {
+        throw 'Unexpected staged binary.'
+    }
+    Write-Output "Verified $stage ($expected). Waiting for Lakomics to exit."
+    do {
+        while ($running = @(Get-Process -Name gallery-native, lakomics -ErrorAction SilentlyContinue)) {
+            foreach ($process in $running) { $process.WaitForExit() }
+        }
+        $inventory = @(Get-ReleaseInventory $stage)
+        if ((Get-FileHash -LiteralPath $currentBinary).Hash -ne $currentHash -or
+            (Compare-Object $verified $inventory -CaseSensitive)) {
+            throw 'Installation or stage changed while waiting.'
+        }
+        # A quick relaunch may have won the race with verification.
+    } while (Get-Process -Name gallery-native, lakomics -ErrorAction SilentlyContinue)
+    # Window size is persisted on close. Keep any shortcut edits made since staging.
+    foreach ($name in @('gallery-window-size.txt') + $links) {
+        $item = Get-Item -LiteralPath (Join-Path $pc $name)
+        if (!$item.Length -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Invalid live setting: $name"
+        }
+        Copy-Item -LiteralPath $item.FullName -Destination $stage -Force
+    }
+} else {
+    $inventory = @(Get-ReleaseInventory $stage)
+}
 Assert-LakomicsStopped
-$inventory = @(Get-ReleaseInventory $stage)
 @{ application = 'gallery-native'; files = $inventory } | ConvertTo-Json |
     Set-Content -LiteralPath (Join-Path $stage $manifest) -Encoding utf8
-if (Test-Path -LiteralPath $previous) {
+if ($WaitForExit -and (Test-Path -LiteralPath $previous)) {
+    $dir = Get-Item -LiteralPath $previous -Force
+    if (!$dir.PSIsContainer -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "Invalid rollback directory: $previous"
+    }
+    [IO.Directory]::Move($previous, "$previous.before-$($expected.Substring(0,12))")
+} elseif (Test-Path -LiteralPath $previous) {
     if (!$update -or !$RetirePrevious) { throw "Preserving $previous." }
     Remove-PreviousRelease
 }
