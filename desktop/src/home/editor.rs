@@ -356,6 +356,20 @@ pub(super) fn attach(app: &Trial, state: &Shared) {
         }
     });
     let (weak, shared) = (app.as_weak(), state.clone());
+    app.on_request_memo_sync(move || {
+        let app = weak.unwrap();
+        let origin = app.get_notes_origin();
+        if !visible(&app) || origin.is_empty() || !app.get_notes_writable() {
+            return;
+        }
+        let already_approved = shared.borrow().edit.approved.as_deref() == Some(origin.as_str());
+        if already_approved {
+            app.invoke_sync_memos();
+        } else {
+            app.set_confirm_sync(true);
+        }
+    });
+    let (weak, shared) = (app.as_weak(), state.clone());
     app.on_sync_memos(move || {
         let app = weak.unwrap();
         let origin = app.get_notes_origin();

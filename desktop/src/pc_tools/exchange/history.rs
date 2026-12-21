@@ -1,6 +1,6 @@
 use super::*;
 
-fn size(n: u64) -> String {
+pub(super) fn size(n: u64) -> String {
     match n {
         0..1024 => format!("{n} B"),
         1024..1048576 => format!("{:.1} KiB", n as f64 / 1024.),

@@ -141,6 +141,7 @@ mod account {
         series: String,
         tier: String,
         choice: Option<(String, String)>,
+        undo: Option<(String, String)>,
     }
     fn text<'a>(r: &'a Value, key: &str) -> &'a str {
         r[key].as_str().unwrap_or_default()
@@ -298,7 +299,7 @@ mod account {
             ui.set_status(Default::default());
             ui.set_original(Default::default());
             ui.set_art_loading(false);
-            ui.set_confirm(false);
+            ui.set_can_undo(false);
             ui.set_face(0);
             app.global::<crate::Packs>().invoke_reset();
         }
@@ -346,6 +347,10 @@ mod account {
                     fetch = data.revision.is_none() || !app.get_album_error().is_empty();
                 }
                 "refresh" => fetch = true,
+                "undo" if ui.get_can_undo() && app.get_allow_asset_edit() => {
+                    change = data.undo.take();
+                    fetch = true;
+                }
                 "switch" => {
                     data = Catalog {
                         trash: !data.trash,
@@ -389,7 +394,7 @@ mod account {
                             data.choice =
                                 Some((row.character.to_string(), arg.to_ascii_lowercase()));
                         }
-                        "move" if ui.get_confirm() && app.get_allow_asset_edit() => {
+                        "move" if app.get_allow_asset_edit() => {
                             change =
                                 Some((row.character.to_string(), row.tier.to_ascii_lowercase()));
                             fetch = true;
@@ -399,12 +404,14 @@ mod account {
                 }
                 _ => return,
             }
+            let undoing = op == "undo";
+            data.undo = if undoing { None } else { change.clone() };
             if op != "variant" {
                 data.choice = None;
             }
             let ticket = self.current.fetch_add(1, Ordering::Relaxed) + 1;
             self.art.fetch_add(1, Ordering::Relaxed);
-            ui.set_confirm(false);
+            ui.set_can_undo(false);
             ui.set_face(0);
             ui.set_original(Default::default());
             ui.set_art_loading(false);
@@ -431,13 +438,15 @@ mod account {
                         if call(AlbumRequest::Move {
                             character: &id,
                             tier: &tier,
-                            trashed: !data.trash,
+                            trashed: if undoing { data.trash } else { !data.trash },
                         })
                         .is_none()
                         {
                             return Err("이동 결과 미확인 · 새로고침 후 확인 필요");
                         }
-                        notice = if data.trash {
+                        notice = if undoing {
+                            "되돌리기 완료"
+                        } else if data.trash {
                             "앨범 복원 완료"
                         } else {
                             "휴지통 이동 완료"
@@ -475,6 +484,19 @@ mod account {
                     }
                     Ok((view, data, notice)) => {
                         ui.set_status(notice.into());
+                        if data.undo.is_some() {
+                            ui.set_can_undo(true);
+                            let weak = app.as_weak();
+                            let session = s.clone();
+                            slint::Timer::single_shot(std::time::Duration::from_secs(8), move || {
+                                if let Some(app) = weak.upgrade() {
+                                    if session.active(&app, ticket) {
+                                        app.global::<CardIndex>().set_can_undo(false);
+                                        session.state.borrow_mut().undo = None;
+                                    }
+                                }
+                            });
+                        }
                         ui.set_trashed(data.trash);
                         ui.set_extra(data.cursor.is_some());
                         ui.set_tier(data.tier.to_ascii_uppercase().into());

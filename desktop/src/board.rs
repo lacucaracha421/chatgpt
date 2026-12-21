@@ -274,13 +274,7 @@ fn leave(app: &Trial, target: i32) {
             }
             return;
         }
-        if app.global::<crate::LinkVault>().get_opened() {
-            let links = app.global::<crate::LinkVault>();
-            if !links.get_deleting().is_empty() {
-                links.set_deleting(Default::default());
-                return;
-            }
-        } else if note_board::back(app) {
+        if !app.global::<crate::LinkVault>().get_opened() && note_board::back(app) {
             return;
         }
     }

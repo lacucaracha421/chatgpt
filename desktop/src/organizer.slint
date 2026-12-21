@@ -41,6 +41,7 @@ export global Organizer {
     in property <bool> has-groups;
     in property <int> recheck;
     in property <bool> nested;
+    in property <int> nested-count;
     in property <string> series-name;
     in property <string> group;
     in property <bool> undo;
@@ -583,24 +584,22 @@ export component OrganizerDialog inherits Rectangle {
         }
         if root.mode=="scope":Rectangle {
             x:22px;width:parent.width - 44px;y:62px;height:parent.height - 104px;
-            Text {y:4px;height:34px;text:Organizer.recheck+"장";color:Graphite.ink;font-size:22px;font-weight:700;vertical-alignment:center;}
-            Text {y:42px;height:40px;text:Organizer.series-name+" 폴더와 하위 폴더 이미지를 다시 확인합니다.";
-                color:Graphite.ink;wrap:word-wrap;overflow:elide;}
-            Rectangle {
-                y:92px;height:68px;border-radius:Graphite.control-radius;
-                background:Graphite.ochre.with-alpha(0.12);border-width:1px;border-color:Graphite.ochre.with-alpha(0.4);
-                Text {
-                    x:12px;width:parent.width - 24px;
-                    text:Organizer.nested?"하위 시리즈도 포함됩니다. 등록할 시리즈를 확인하십시오.":"이미지가 많아 분석에 시간이 걸릴 수 있습니다.";
-                    color:Graphite.ochre;font-size:Graphite.label;wrap:word-wrap;vertical-alignment:center;
-                }
-            }
+            Text {y:4px;height:32px;width:parent.width;overflow:elide;
+                text:Organizer.series-name + " · 등록 후 재검토";color:Graphite.ink;font-size:Graphite.heading;font-weight:600;vertical-alignment:center;}
+            Text {y:46px;height:30px;width:parent.width;
+                text:"현재 시리즈 " + (Organizer.recheck - Organizer.nested-count) + "장  ·  하위 시리즈 " + Organizer.nested-count + "장";
+                color:Graphite.ink;}
+            Text {y:88px;height:46px;width:parent.width;wrap:word-wrap;font-size:Graphite.label;
+                text:Organizer.nested-count>0 ? "하위 시리즈 포함 시 전체 " + Organizer.recheck + "장을 다시 분석합니다." : "이미지가 많아 분석에 시간이 걸릴 수 있습니다.";
+                color:Graphite.secondary;}
+            if Organizer.nested:Tool {x:0px;y:140px;width:154px;label:"등록할 시리즈 변경";
+                trigger=>{Organizer.run("choose-series",-1);}shortcut(e)=>{root.key(e)}}
             HorizontalLayout {y:parent.height - 38px;height:36px;alignment:end;spacing:6px;
-                Tool {width:80px;label:"취소";trigger=>{Organizer.run("cancel-picker",-1);}shortcut(e)=>{root.key(e)}}
-                Tool {width:174px;label:Organizer.nested?"그대로 등록":Organizer.recheck+"장 확인하고 등록";active:!Organizer.nested;
+                Tool {width:70px;label:"취소";trigger=>{Organizer.run("cancel-picker",-1);}shortcut(e)=>{root.key(e)}}
+                if Organizer.nested-count>0:Tool {width:190px;label:"하위 포함 " + Organizer.recheck + "장 재검토";
                     trigger=>{Organizer.run("approve",-1);}shortcut(e)=>{root.key(e)}}
-                if Organizer.nested:Tool {width:164px;label:"하위 시리즈 고르기";active:true;
-                    trigger=>{Organizer.run("choose-series",-1);}shortcut(e)=>{root.key(e)}}
+                Tool {width:202px;label:Organizer.nested-count>0 ? "현재 시리즈만 등록·재검토" : Organizer.recheck+"장 재검토 예약·등록";active:true;
+                    trigger=>{Organizer.run("current-only",-1);}shortcut(e)=>{root.key(e)}}
             }
         }
         if root.mode=="children":HorizontalLayout {

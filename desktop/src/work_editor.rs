@@ -80,6 +80,7 @@ struct State {
     asset_changed: bool,
     tab: String,
     pending: (String, String),
+    save_and_leave: bool,
     setup: providers::setup::Setup,
     retry: Value,
     providers: providers::Providers,
@@ -375,6 +376,12 @@ impl State {
             }
             return self.action(app, "close", "");
         }
+        if op == "save-leave" && page == "info" && ui.get_discard() {
+            let next = self.save(&ui)?;
+            self.save_and_leave = true;
+            return Ok(next);
+        }
+        self.save_and_leave = false;
         if op == "discard" && self.pending.0 == "close" && ui.get_registering() {
             ui.set_registering(false);
         }
@@ -410,6 +417,7 @@ impl State {
             })
         {
             self.pending = (op.into(), arg.into());
+            ui.set_notice(Default::default());
             ui.set_discard(true);
             return Ok(None);
         }
@@ -759,6 +767,11 @@ impl State {
                     self.presentation(ui);
                 } else {
                     self.info(ui);
+                }
+                if op == "save" && std::mem::take(&mut self.save_and_leave) {
+                    self.saved = true;
+                    let (next, arg) = std::mem::take(&mut self.pending);
+                    return self.action(app, &next, &arg);
                 }
                 if op != "open" {
                     self.saved = true;

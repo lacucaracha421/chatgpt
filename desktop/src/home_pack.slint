@@ -178,7 +178,7 @@ component OpeningStage inherits Rectangle {
 export component PackPanel inherits Rectangle {
     in property <bool> masked;
     private property <bool> staging: Packs.preview != "";
-    private property <length> card-size: min(206px,(self.width - 112px)/5,(self.height - Graphite.title-height - 206px)/1.4);
+    private property <length> card-size: min(206px,(self.width - 112px)/5,(self.height - Graphite.title-height - 236px)/1.4);
     in property <bool> editable;
     in property <bool> reduced-motion;
     callback back();
@@ -245,15 +245,19 @@ export component PackPanel inherits Rectangle {
         y:Graphite.title-height;height:root.height - self.y;
         private property <length> size:root.card-size;
         Title {
-            y:24px;height:36px;horizontal-alignment:center;font-size:Graphite.heading;
+            y:18px;height:34px;width:parent.width - 40px;horizontal-alignment:center;font-size:Graphite.heading;
+            color:Packs.note!="" ? Graphite.secondary : Packs.can-choose && Packs.confirm && Packs.selected==0 ? Graphite.danger : Graphite.ink;
             text:Packs.note!="" ? Packs.note : root.turning ?
                 (Packs.revealed==4 ? "마지막 한 장을 눌러 공개" : "카드를 눌러 공개  ·  모두 공개 시 최고 등급 한 장 유지")
-                : Packs.confirm ? (Packs.selected==0 ? "이 팩의 카드를 모두 건너뜁니다." : "선택한 카드만 보관하고 팩을 정리합니다.")
-                : "앨범에 보관할 카드 선택";
+                : Packs.can-choose && Packs.selected == 5 ? "5장 모두 앨범에 보관합니다"
+                : Packs.can-choose && Packs.selected == 0 ? "선택한 카드 없음 · 5장 모두 건너뜀"
+                : Packs.can-choose ? "선택한 " + Packs.selected + "장 보관 · " + max(0, 5 - Packs.selected) + "장 건너뜀"
+                : "카드팩 결과";
         }
         grid := Rectangle {
             private property <length> card-size:parent.size;
             width:parent.size*5 + 56px;height:parent.size*1.4 + 48px;
+            y:66px + max(0px, (parent.height - 202px - self.height) / 2);
             for card[i] in Packs.cards: Action {
                 x:i*(grid.card-size + 14px);
                 y:Packs.chosen[i] ? 0px : 10px;
@@ -278,21 +282,50 @@ export component PackPanel inherits Rectangle {
             }
         }
         if root.turning: Rectangle {
-            y:parent.height - 70px;width:300px;height:38px;
+            y:parent.height - 64px;width:300px;height:38px;
             if Packs.revealed<4: Action {x:0px;width:138px;label:"모두 공개";active:true;
                 trigger=>{Packs.act("best","");}shortcut(e)=>{root.key(e)}}
             Action {x:150px;width:150px;label:"연출 건너뛰기";trigger=>{Packs.act("skip","");}shortcut(e)=>{root.key(e)}}
         }
+        if Packs.can-choose && Packs.confirm: Rectangle {
+            y:parent.height - 118px; width:min(540px, parent.width - 40px); height:44px;
+            border-radius:Graphite.control-radius;
+            background:Packs.selected == 0 ? Graphite.danger.with-alpha(0.15) : Graphite.ochre.with-alpha(0.14);
+            border-width:1px;
+            border-color:Packs.selected == 0 ? Graphite.danger : Graphite.ochre;
+            Text {
+                x:14px; width:parent.width - 28px; height:parent.height;
+                horizontal-alignment:center; vertical-alignment:center; overflow:elide;
+                font-size:Graphite.label; font-weight:600;
+                color:Packs.selected == 0 ? Graphite.danger : Graphite.ink;
+                text:Packs.selected == 0
+                    ? "5장 모두 건너뜁니다 · 보관하지 않은 카드는 되돌릴 수 없습니다."
+                    : Packs.selected + "장 앨범 보관 · " + max(0, 5 - Packs.selected) + "장 건너뜀 — 건너뛴 카드는 다시 받을 수 없습니다.";
+            }
+        }
         if Packs.can-choose: Rectangle {
-            y:parent.height - 70px;width:500px;height:38px;
-            Action {x:0px;width:130px;busy:Packs.busy;label:Packs.confirm ? "취소":"나중에";
+            y:parent.height - 64px;width:min(520px, parent.width - 40px);height:38px;
+            Action {x:0px;width:118px;busy:Packs.busy;label:Packs.confirm ? "취소":"나중에";
                 trigger=>{if Packs.confirm {Packs.confirm=false;}else{root.back();}}shortcut(e)=>{root.key(e)}}
-            if !Packs.confirm: Action {x:138px;width:140px;busy:Packs.busy;label:Packs.selected==5?"선택 해제":"전체 선택";
+            if !Packs.confirm: Action {x:126px;width:136px;busy:Packs.busy;label:Packs.selected==5?"선택 해제":"전체 선택";
                 trigger=>{Packs.act("all","");}shortcut(e)=>{root.key(e)}}
-            Action {x:286px;width:214px;enabled:root.editable;busy:Packs.busy;active:true;destructive:Packs.selected==0;
-                label:!root.editable ? "읽기 전용" : Packs.confirm ? (Packs.selected==0 ? "모두 건너뛰기 확정":"보관 확정") :
-                    (Packs.selected==0 ? "넣지 않고 완료":"앨범에 넣기 (" + Packs.selected + "장)");
-                trigger=>{if Packs.confirm {Packs.act("keep","");}else{Packs.confirm=true;}}shortcut(e)=>{root.key(e)}}
+            Action {
+                x:270px;width:max(140px, parent.width - 270px);
+                enabled:root.editable;busy:Packs.busy;active:true;
+                destructive:Packs.selected==0;
+                label:!root.editable ? "읽기 전용"
+                    : Packs.selected == 5 ? "5장 보관"
+                    : Packs.selected > 0 ? Packs.selected + "장 보관 · " + (5 - Packs.selected) + "장 건너뛰기"
+                    : Packs.confirm ? "5장 모두 건너뛰기" : "보관 없이 완료";
+                trigger=>{
+                    if Packs.selected > 0 || Packs.confirm {
+                        Packs.act("keep", "");
+                    } else {
+                        Packs.confirm = true;
+                    }
+                }
+                shortcut(e)=>{root.key(e)}
+            }
         }
     }
 }

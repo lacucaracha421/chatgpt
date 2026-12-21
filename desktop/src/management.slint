@@ -238,7 +238,13 @@ export component ManagementLayer inherits Rectangle {
     private property <length> scroll;
     private property <bool> pinning: (op == "pin" || op == "unpin") && Management.saving;
     private property <bool> conversion: op == "make-character" || op == "organize-group" || op == "container";
-    background: op == "menu" || pinning ? transparent : #00000055;
+    private property <bool> protected-modal: op == "delete" || conversion;
+    private property <length> problem-h: Management.problem == "" ? 0px : 26px;
+    private property <length> move-list-h: max(34px, min(238px, Management.paths.length * 34px));
+    private property <length> pop-w: op == "appearance" ? 404px : op == "move" ? 316px : op == "uncontainer" ? 288px : 300px;
+    private property <length> pop-h: (op == "appearance" ? 370px : op == "move" ? 114px + move-list-h : op == "uncontainer" ? 128px : 148px) + problem-h;
+    private property <bool> has-anchor: Management.menu-x > 0px || Management.menu-y > 0px;
+    background: protected-modal ? #00000066 : transparent;
     function key(e:KeyEvent) -> EventResult {
         if e.text == Key.F8 {privacy();return accept;}
         if Management.saving {return accept;}
@@ -253,10 +259,10 @@ export component ManagementLayer inherits Rectangle {
         }
         if op == "move" && (e.text == Key.UpArrow || e.text == Key.DownArrow) {
             choose(clamp(choice + (e.text == Key.DownArrow ? 1 : -1),0,Management.paths.length - 1));
-            scroll = max(0px,clamp(scroll,(choice + 1)*34px - 272px,choice*34px));
+            scroll = max(0px,clamp(scroll,(choice + 1)*34px - move-list-h,choice*34px));
             return accept;
         }
-        if e.text == Key.Return && !naming {
+        if e.text == Key.Return && !naming && op != "delete" {
             if op != "move" || choice >= 0 { Management.submit(); }
             return accept;
         }
@@ -267,7 +273,11 @@ export component ManagementLayer inherits Rectangle {
         Management.value = Management.ids[index];
     }
     init => {if !naming {keys.focus();}}
-    changed op => {if op != "" && !naming {keys.focus();}}
+    changed op => {
+        choice = -1;
+        scroll = 0px;
+        if op != "" && !naming {keys.focus();}
+    }
     keys := FocusScope { width: 0px; key-pressed(e) => {root.key(e)} }
     TouchArea {
         clicked => {if !Management.saving {Management.cancel();}}
@@ -319,14 +329,62 @@ export component ManagementLayer inherits Rectangle {
         height:min(parent.height - 24px, root.op=="organize-group" ? 390px : root.op=="make-character" ? 594px : 500px);
         shortcut(e)=>{root.key(e)}
     }
-    if root.op != "menu" && !root.pinning && !root.conversion: Rectangle {
-        width: 420px; height: root.op == "appearance" || root.op == "move" ? 442px : 222px;
+    if root.op == "delete": Rectangle {
+        width: min(404px, root.width - 24px); height: 196px + root.problem-h;
         background: Graphite.panel; border-radius: Graphite.dialog-radius; border-color: Graphite.strong; border-width: 1px;
         TouchArea {scroll-event(_) => {return accept;}}
         Text { x: 20px; y: 14px; height: 30px; text: root.title; color: Graphite.ink; font-size: Graphite.heading; font-weight: 600; vertical-alignment: center; }
         Text { x: 20px; y: 48px; width: parent.width - 40px; height: 24px; text: Management.subject == "" ? "최상위" : Management.name; color: Graphite.muted; overflow: elide; }
+        Text {
+            x: 20px; y: 76px; width: parent.width - 40px; height: 48px; wrap: word-wrap; color: Graphite.secondary;
+            text: Management.album ? "앨범만 삭제됩니다. 에셋은 유지됩니다." : "에셋은 상위 폴더로 옮깁니다. 최상위 폴더는 폴더 지정만 해제합니다.";
+        }
+        if Management.problem != "": Text {
+            x: 20px; y: parent.height - 78px; width: parent.width - 40px; height: 22px; overflow: elide;
+            text: Management.problem; color: Graphite.danger; font-size: Graphite.meta;
+        }
+        Action {
+            x: parent.width - 178px; y: parent.height - 48px; width: 68px; height: 32px;
+            label: "취소"; busy: Management.saving; trigger => {Management.cancel();}
+            shortcut(e) => {root.key(e)}
+        }
+        Rectangle {
+            x: parent.width - 102px; y: parent.height - 48px; width: 82px; height: 32px;
+            border-radius: Graphite.control-radius;
+            background: Graphite.danger.with-alpha(0.14);
+            border-width: 1px; border-color: Graphite.danger.with-alpha(0.45);
+            Action {
+                width: parent.width; height: parent.height;
+                label: save-progress.shown && Management.saving ? "삭제 중…" : "삭제";
+                destructive: true; busy: Management.saving;
+                trigger => {Management.submit();}
+                shortcut(e) => {root.key(e)}
+            }
+        }
+    }
+    if root.op != "menu" && root.op != "delete" && !root.pinning && !root.conversion: ContextPanel {
+        x: clamp(root.has-anchor ? Management.menu-x : 216px, 12px, root.width - self.width - 12px);
+        y: clamp(root.has-anchor ? Management.menu-y : 128px, 12px, root.height - self.height - 12px);
+        width: root.pop-w; height: root.pop-h;
+        TouchArea {scroll-event(_) => {return accept;}}
+        Text {
+            x: 14px; y: 8px; width: parent.width - 46px; height: 26px;
+            text: root.title; color: Graphite.ink; font-size: Graphite.body; font-weight: 600; vertical-alignment: center; overflow: elide;
+        }
+        Action {
+            x: parent.width - 32px; y: 9px; width: 24px; height: 24px;
+            icon-only: true; label: "닫기"; icon: "M4 4L12 12M12 4L4 12";
+            busy: Management.saving; trigger => {Management.cancel();}
+            shortcut(e) => {root.key(e)}
+        }
+        Text {
+            visible: root.op != "appearance";
+            x: 14px; y: 34px; width: parent.width - 28px; height: 20px;
+            text: Management.subject == "" ? "최상위" : Management.name;
+            color: Graphite.muted; font-size: Graphite.meta; overflow: elide; vertical-alignment: center;
+        }
         if root.naming: Rectangle {
-            x: 20px; y: 78px; width: parent.width - 40px; height: 36px;
+            x: 14px; y: 58px; width: parent.width - 28px; height: 34px;
             background: Graphite.bg; border-radius: Graphite.control-radius; border-width: 1px;
             border-color: field.has-focus ? Graphite.focus : Graphite.strong;
             init => {field.focus();field.select-all();}
@@ -336,7 +394,7 @@ export component ManagementLayer inherits Rectangle {
                 field := TextInput {
                     accessible-label: root.noun + " 이름";
                     single-line: true; text <=> Management.value; read-only: Management.saving;
-                    color: Graphite.ink; vertical-alignment: center;
+                    color: Graphite.ink; font-size: Graphite.label; vertical-alignment: center;
                     selection-foreground-color: Graphite.on-accent; selection-background-color: Graphite.accent;
                     accepted => {if !Management.saving && self.preedit-text == "" {Management.submit();}}
                     edited => {Management.problem = "";}
@@ -348,49 +406,54 @@ export component ManagementLayer inherits Rectangle {
             }
         }
         if root.op == "appearance": Appearance {
-            x: 20px; y: 72px; width: parent.width - 40px; height: 280px;
+            x: 14px; y: 42px; width: parent.width - 28px; height: 274px;
             shortcut(e) => {root.key(e)}
         }
         if root.op == "move": choices := Rectangle {
-            x: 20px; y: 76px; width: parent.width - 40px; height: 272px; clip: true;
+            x: 10px; y: 58px; width: parent.width - 20px; height: root.move-list-h; clip: true;
             private property <int> first: floor(root.scroll / 34px);
             TouchArea {
-                scroll-event(e) => {root.scroll = clamp(root.scroll - e.delta-y,0px,max(0px,Management.paths.length * 34px - self.height));return accept;}
+                scroll-event(e) => {root.scroll = clamp(root.scroll - e.delta-y,0px,max(0px,Management.paths.length * 34px - root.move-list-h));return accept;}
             }
-            for i in min(9,Management.paths.length - choices.first): Rectangle {
+            for i in min(ceil(root.move-list-h / 34px) + 1, Management.paths.length - choices.first): Rectangle {
                 private property <int> slot: parent.first + i;
                 y: slot * 34px - root.scroll; height: 32px;
+                width: parent.width - (Management.paths.length * 34px > root.move-list-h ? 5px : 0px);
                 background: slot == root.choice ? Graphite.selected : hit.has-hover ? Graphite.hover : transparent;
                 border-radius: Graphite.control-radius;
                 accessible-role: button; accessible-label: Management.paths[slot];
                 accessible-action-default => {root.choose(slot);}
-                Text {x: 10px; width: parent.width - 20px; text: Management.paths[parent.slot]; color: Graphite.ink; overflow: elide; vertical-alignment: center;}
+                Text {x: 10px; width: parent.width - 20px; text: Management.paths[parent.slot]; color: Graphite.ink; font-size: Graphite.label; overflow: elide; vertical-alignment: center;}
                 hit := TouchArea {
                     mouse-cursor: pointer; clicked => {root.choose(parent.slot);}
-                    scroll-event(e) => {root.scroll = clamp(root.scroll - e.delta-y,0px,max(0px,Management.paths.length * 34px - 272px));return accept;}
+                    scroll-event(e) => {root.scroll = clamp(root.scroll - e.delta-y,0px,max(0px,Management.paths.length * 34px - root.move-list-h));return accept;}
                 }
             }
+            if Management.paths.length * 34px > root.move-list-h: Rectangle {
+                x: parent.width - 3px; width: 3px;
+                height: max(16px, root.move-list-h * root.move-list-h / (Management.paths.length * 34px));
+                y: (root.move-list-h - self.height) * root.scroll / max(1px, Management.paths.length * 34px - root.move-list-h);
+                background: Graphite.border-hover; border-radius: 1px;
+            }
         }
-        if !root.naming && root.op != "move" && root.op != "appearance": Text {
-            x: 20px; y: 76px; width: parent.width - 40px; height: 52px; wrap: word-wrap; color: Graphite.secondary;
-            text: root.op == "delete" ? (Management.album ? "앨범만 삭제됩니다. 에셋은 유지됩니다." : "에셋은 상위 폴더로 옮깁니다. 최상위 폴더는 폴더 지정만 해제합니다.") :
-                root.op == "container" ? "하위 시리즈를 묶는 분류함으로 전환합니다. 이 폴더의 시리즈 등록은 해제됩니다." :
-                root.op == "uncontainer" ? "일반 폴더로 전환" : "";
+        if root.op == "uncontainer": Text {
+            x: 14px; y: 58px; width: parent.width - 28px; height: 22px; wrap: word-wrap;
+            color: Graphite.secondary; font-size: Graphite.label;
+            text: "일반 폴더로 전환합니다.";
         }
-        Text {
-            x: 20px; y: parent.height - 94px; width: parent.width - 40px; height: 36px; wrap: word-wrap;
-            text: Management.problem; color: Graphite.danger; font-size: Graphite.meta;
+        if Management.problem != "": Text {
+            x: 14px; y: parent.height - 66px; width: parent.width - 28px; height: 20px; overflow: elide;
+            text: Management.problem; color: Graphite.danger; font-size: Graphite.meta; vertical-alignment: center;
         }
         Action {
-            x: parent.width - 178px; y: parent.height - 50px; width: 68px; height: 32px;
+            x: parent.width - 144px; y: parent.height - 40px; width: 58px; height: 28px;
             label: "취소"; busy: Management.saving; trigger => {Management.cancel();}
             shortcut(e) => {root.key(e)}
         }
         Action {
-            x: parent.width - 102px; y: parent.height - 50px; width: 82px; height: 32px;
-            icon-only: true; label: save-progress.shown && Management.saving ? "저장 중…" : root.op == "delete" ? "삭제" : root.op == "move" ? "이동" : root.op == "create" || root.op == "new-series" ? "만들기" : "저장";
+            x: parent.width - 80px; y: parent.height - 40px; width: 68px; height: 28px;
+            label: save-progress.shown && Management.saving ? "저장 중…" : root.op == "move" ? "이동" : root.op == "uncontainer" ? "해제" : root.op == "create" || root.op == "new-series" ? "만들기" : "저장";
             active: true; busy: Management.saving; enabled: root.op != "move" || root.choice >= 0;
-            Text { text: parent.label; color: root.op == "delete" ? Graphite.danger : Graphite.ink; vertical-alignment: center; horizontal-alignment: center; }
             trigger => {Management.submit();}
             shortcut(e) => {root.key(e)}
         }

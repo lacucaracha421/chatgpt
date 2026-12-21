@@ -403,23 +403,7 @@ export component Inspector inherits Rectangle {
             text: InspectorData.summary(root.marked-indices, root.masked-index);
             color: Graphite.secondary; font-size: Graphite.label; wrap: word-wrap;
         }
-        play := RelatedButton {
-            x: 0px; y: summary.y + summary.height + 16px; height: Graphite.row-height;
-            width: parent.width - 92px; primary-action: true; label: "선택 감상";
-            activate => { root.open-marked(0); }
-            shortcut(e) => { root.shortcut(e) }
-            Text {
-                text: parent.label; color: Graphite.on-accent; font-weight: 600;
-                vertical-alignment: center; horizontal-alignment: center;
-            }
-        }
-        Action {
-            x: play.width + 8px; y: play.y; width: 84px; height: play.height;
-            busy: Metadata.editing;
-            label: "선택 해제"; trigger => { root.clear-marks(); }
-            shortcut(e) => { root.shortcut(e) }
-        }
-        edge := Rectangle { y: play.y + play.height + 16px; height: 1px; background: Graphite.border; }
+        edge := Rectangle { y: summary.y + summary.height + 12px; height: 1px; background: Graphite.border; }
         list := Flickable {
             x: 0px; y: edge.y + 12px; width: parent.width; height: max(0px, parent.height - self.y);
             content-width: self.width; content-height: max(self.height, root.marked-indices.length * 52px);
@@ -472,20 +456,20 @@ export component Inspector inherits Rectangle {
                     visible: root.viewing; text: root.title; wrap: char-wrap;
                     font-size: Graphite.heading; font-weight: 650; color: Graphite.ink;
                 }
-                primary := RelatedButton {
-                    x: 0px; y: root.viewing ? title-block.y + title-block.height + 12px : 8px;
+                if !root.viewing: RelatedButton {
+                    x: 0px; y: 8px;
                     height: Graphite.row-height; width: parent.width - 44px;
-                    primary-action: true; label: root.viewing ? "목록" : "감상";
+                    primary-action: true; label: "감상";
                     activate => { root.open(); }
                     shortcut(e) => { root.shortcut(e) }
                     reveal(y, h) => { root.reveal(y, h); }
                     Path { x: parent.width/2 - 23px; y: 8px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
                         stroke: Graphite.on-accent; stroke-width: 1.2px; fill: transparent;
-                        commands: root.viewing ? "M2 4H14 M2 8H14 M2 12H14" : root.detail.kind == "영상" ? "M4 2L13 8L4 14Z" : "M1 8Q8 -2 15 8Q8 18 1 8Z M6 8A2 2 0 1 0 10 8A2 2 0 1 0 6 8"; }
-                    Text { x: parent.width/2; text: root.viewing ? "목록" : "감상"; font-weight: 600; vertical-alignment: center; color: Graphite.on-accent; }
+                        commands: root.detail.kind == "영상" ? "M4 2L13 8L4 14Z" : "M1 8Q8 -2 15 8Q8 18 1 8Z M6 8A2 2 0 1 0 10 8A2 2 0 1 0 6 8"; }
+                    Text { x: parent.width/2; text: "감상"; font-weight: 600; vertical-alignment: center; color: Graphite.on-accent; }
                 }
-                RelatedButton {
-                    x: parent.width - 36px; y: primary.y; width: 36px; height: primary.height; chip: true;
+                if !root.viewing: RelatedButton {
+                    x: parent.width - 36px; y: 8px; width: 36px; height: Graphite.row-height; chip: true;
                     label: "좋아요";
                     accessible-checkable: true; accessible-checked: root.liked;
                     activate => { root.toggle-like(); }
@@ -496,7 +480,7 @@ export component Inspector inherits Rectangle {
                         fill: root.liked ? Graphite.heart : transparent; stroke: root.liked ? Graphite.heart : Graphite.ink; stroke-width: 1.2px; }
                 }
                 translation := ViewerTranslationList {
-                    x: 0px; y: primary.y + primary.height; width: parent.width; viewing: root.viewing && !root.masked;
+                    x: 0px; y: root.viewing ? title-block.y + title-block.height + 4px : 8px + Graphite.row-height; width: parent.width; viewing: root.viewing && !root.masked;
                 }
                 assignments := Rectangle {
                     x: 0px; y: translation.y + translation.height + 8px;

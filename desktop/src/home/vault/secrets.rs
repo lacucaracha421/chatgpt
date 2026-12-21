@@ -42,6 +42,8 @@ struct Private {
     backend: RefCell<Option<Backend>>,
     rows: RefCell<Vec<Value>>,
     current: Cell<Option<usize>>,
+    undo: Timer,
+    restore: RefCell<Option<Value>>,
     idle: Timer,
     hide: Timer,
     last: Cell<Option<Instant>>,
@@ -66,6 +68,7 @@ fn erase_editor(ui: &Secrets) {
     ui.set_deleted(false);
     ui.set_read_only_note(true);
     ui.set_can_trash(false);
+    ui.set_can_undo(false);
     ui.set_conflict(Default::default());
 }
 
@@ -167,6 +170,8 @@ impl Private {
         self.touch.set(None);
         self.rows.borrow_mut().clear();
         self.current.set(None);
+        self.undo.stop();
+        self.restore.borrow_mut().take();
         self.idle.stop();
         self.hide.stop();
         ui.set_screen(Default::default());
@@ -224,6 +229,7 @@ impl Private {
         vault.set_busy(true);
         vault.set_notice(Default::default());
         let (tx, rx) = futures_channel::oneshot::channel();
+        let deleted = (op == "trash").then(|| arg["id"].clone());
         let worker = store.clone();
         std::thread::spawn(move || {
             let result = worker.call(op, arg);
@@ -299,6 +305,22 @@ impl Private {
                     this.activity(&app);
                     if result["copied"] == true {
                         vault.set_notice("다른 기기 변경과 충돌 · 사본 저장 완료".into());
+                    } else if let Some(id) = deleted {
+                        vault.set_notice("암호 메모 휴지통 이동 완료".into());
+                        if let Some(row) = this.rows.borrow().iter().find(|r| r["id"] == id && r["deleted"] == true) {
+                            this.restore.replace(Some(json!({"id":id, "revision":row["localRevision"]})));
+                            ui.set_can_undo(true);
+                            let weak = app.as_weak();
+                            let state = Rc::downgrade(&this);
+                            this.undo.start(slint::TimerMode::SingleShot, std::time::Duration::from_secs(8), move || {
+                                if let (Some(app), Some(state)) = (weak.upgrade(), state.upgrade()) {
+                                    state.restore.borrow_mut().take();
+                                    app.global::<Secrets>().set_can_undo(false);
+                                }
+                            });
+                        }
+                    } else if op == "restore" {
+                        vault.set_notice("암호 메모 복원 완료".into());
                     } else if op == "save" {
                         vault.set_notice("암호 메모 저장 완료".into());
                     }
@@ -360,7 +382,12 @@ impl Private {
         let at = index as usize;
         let writable = screen == "edit" && !ui.get_read_only_note();
         match (screen.as_str(), op) {
-            ("ask", "back") => ui.set_screen("edit".into()),
+            ("list", "undo") if ui.get_can_undo() => {
+                ui.set_can_undo(false);
+                if let Some(arg) = self.restore.borrow_mut().take() {
+                    self.request(app, "restore", arg, false);
+                }
+            }
             ("edit", "review") if !ui.get_dirty() && !ui.get_conflict().is_empty() => {
                 let op = if ui.get_conflict() == "resolve" {
                     "resolve"
@@ -410,11 +437,9 @@ impl Private {
             }
             ("list", "new") => self.open(app, None),
             ("list", "open") => self.open(app, Some(at)),
-            ("edit", "ask") if ui.get_can_trash() && !ui.get_dirty() && !ui.get_deleted() => {
+            ("edit", "trash" | "restore") if ui.get_can_trash() && !ui.get_dirty()
+                && ui.get_deleted() == (op == "restore") => {
                 ui.set_exposed(-1);
-                ui.set_screen("ask".into());
-            }
-            ("ask", "trash") | ("edit", "restore") if ui.get_can_trash() && !ui.get_dirty() => {
                 self.request(
                     app,
                     if op == "trash" { "trash" } else { "restore" },

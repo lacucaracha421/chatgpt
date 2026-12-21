@@ -50,73 +50,198 @@ export component VaultText inherits Text {
     color:Graphite.secondary;vertical-alignment:center;wrap:word-wrap;overflow:elide;font-size:Graphite.body;
 }
 export component VaultPanel inherits Rectangle {
-    background:#0008;clip:true;
-    TouchArea {scroll-event(_)=>{return accept;} clicked=>{keys.focus();}}
-    keys := FocusScope {key-pressed(e)=>{return Vault.key(e);}}
-    init=>{keys.focus();}
+    private property <bool> docked: Vault.page == "manage" || Vault.page == "reveal-pin" || Vault.page == "key";
+    background: root.docked ? #00000040 : #0008;
+    clip: true;
+    TouchArea {
+        scroll-event(_) => { return accept; }
+        clicked => {
+            if root.docked && !Vault.busy { Vault.action("back"); }
+            else { keys.focus(); }
+        }
+    }
+    keys := FocusScope { key-pressed(e) => { return Vault.key(e); } }
+    init => { keys.focus(); }
     card := Rectangle {
-        private property <bool> generated:Vault.page=="generated";
-        private property <bool> show-key:generated || Vault.page=="key";
-        private property <bool> setup:Vault.page=="setup";
-        private property <bool> manage:Vault.page=="manage";
-        private property <bool> gate:Vault.page=="reveal-pin";
-        width:min(630px,parent.width - 48px);height:min(parent.height - 36px,self.show-key?476px:self.gate?280px:368px);
-        background:Graphite.panel;border-radius:Graphite.dialog-radius;
-        border-width:1px;border-color:Graphite.strong;
+        private property <bool> generated: Vault.page == "generated";
+        private property <bool> show-key: generated || Vault.page == "key";
+        private property <bool> setup: Vault.page == "setup";
+        private property <bool> manage: Vault.page == "manage";
+        private property <bool> gate: Vault.page == "reveal-pin";
+        width: root.docked ? clamp(parent.width * 0.36, 356px, 420px) : min(560px, parent.width - 48px);
+        height: root.docked ? parent.height : min(parent.height - 36px, self.show-key ? 484px : 356px);
+        x: root.docked ? parent.width - self.width : (parent.width - self.width) / 2;
+        y: root.docked ? 0px : (parent.height - self.height) / 2;
+        background: Graphite.panel;
+        border-radius: root.docked ? 0px : Graphite.dialog-radius;
+        border-width: root.docked ? 0px : 1px;
+        border-color: Graphite.strong;
+        TouchArea { scroll-event(_) => { return accept; } }
+        if root.docked: Rectangle { x: 0px; y: 0px; width: 1px; height: parent.height; background: Graphite.strong; }
+        if root.docked: Rectangle { x: 0px; y: 51px; width: parent.width; height: 1px; background: Graphite.border; }
+        if root.docked && !card.manage: VaultButton {
+            x: 10px; y: 10px; width: 32px; height: 32px; icon-only: true;
+            icon: "M10 3L5 8L10 13"; label: "뒤로"; trigger => { Vault.action("back"); }
+        }
         VaultText {
-            x:26px;y:18px;height:32px;font-size:Graphite.heading;font-weight:600;color:Graphite.ink;
-            text:card.setup?"메모 암호화":card.generated?"새 복구키":card.gate?"복구키 조회":card.manage?"메모 관리":"복구키";
+            x: root.docked ? (card.manage ? 20px : 46px) : 26px;
+            y: root.docked ? 10px : 18px;
+            width: parent.width - self.x - 104px;
+            height: 32px; font-size: Graphite.heading; font-weight: 600; color: Graphite.ink;
+            text: card.setup ? "메모 암호화" : card.generated ? "새 복구키" : card.gate ? "복구키 조회" : card.manage ? "메모 관리" : "복구키";
         }
         VaultButton {
-            x:parent.width - 100px;y:16px;width:78px;
-            label:card.show-key?"숨기기":"닫기";trigger=>{Vault.action("back");}
+            x: parent.width - 96px; y: root.docked ? 10px : 16px; width: 78px;
+            label: card.show-key ? "숨기기" : "닫기"; trigger => { Vault.action("back"); }
         }
         if card.setup: Rectangle {
-            x:26px;y:66px;width:parent.width - 52px;
-            VaultText {y:0px;height:42px;text:"다른 기기에서 쓰던 메모는 같은 복구키로 열 수 있습니다.";}
-            VaultInput {x:0px;y:56px;label:"64자리 복구키";value<=>Vault.recovery;}
-            VaultButton {x:0px;y:112px;width:160px;label:"기존 복구키로 열기";enabled:Vault.recovery!="" ;active:true;trigger=>{Vault.action("submit");}}
-            VaultButton {x:170px;y:112px;width:170px;label:"기기 저장 키로 열기";trigger=>{Vault.action("device");}}
-            Rectangle {y:172px;height:1px;background:Graphite.border;}
-            VaultButton {x:0px;y:198px;width:196px;label:"처음 사용 · 복구키 만들기";trigger=>{Vault.action("new");}}
+            x: 26px; y: 66px; width: parent.width - 52px;
+            VaultText { y: 0px; height: 42px; text: "다른 기기에서 쓰던 메모는 같은 복구키로 열 수 있습니다."; }
+            VaultInput { x: 0px; y: 56px; label: "64자리 복구키"; value <=> Vault.recovery; }
+            VaultButton { x: 0px; y: 112px; width: 160px; label: "기존 복구키로 열기"; enabled: Vault.recovery != ""; active: true; trigger => { Vault.action("submit"); } }
+            VaultButton { x: 170px; y: 112px; width: 170px; label: "기기 저장 키로 열기"; trigger => { Vault.action("device"); } }
+            Rectangle { y: 172px; height: 1px; background: Graphite.border; }
+            VaultButton { x: 0px; y: 194px; width: 204px; label: "처음 사용 · 복구키 만들기"; trigger => { Vault.action("new"); } }
         }
-        if card.manage: Rectangle {
-            x:22px;y:66px;width:parent.width - 44px;
-            VaultButton {x:0px;y:54px;width:204px;label:"암호 메모";trigger=>{Vault.action("secrets");}}
-            VaultText {x:226px;y:54px;height:Graphite.row-height;width:parent.width - 228px;text:"이 PC의 PIN으로 열기";}
-            VaultButton {x:0px;y:0px;width:204px;label:"복구키와 QR 보기";trigger=>{Vault.action("reveal");}}
-            VaultText {x:226px;y:0px;height:Graphite.row-height;width:parent.width - 228px;text:"다른 기기에서 같은 메모 열기";}
-        }
-        if card.manage: Rectangle {
-            x:22px;y:174px;width:parent.width - 44px;
-            VaultButton {x:0px;y:0px;width:204px;label:"암호화 백업 내보내기";trigger=>{Vault.action("export");}}
-            VaultText {x:226px;y:0px;height:Graphite.row-height;width:parent.width - 228px;text:"휴지통 포함 · 최대 64 MiB";}
-            VaultButton {x:0px;y:54px;width:204px;label:"백업에서 사본 추가";trigger=>{Vault.action("import");}}
-            VaultText {x:226px;y:50px;height:46px;width:parent.width - 228px;text:"같은 복구키로 만든 백업만 가능.\n기존 메모를 유지하고 사본을 추가합니다.";}
-        }
-        if card.gate: Rectangle {
-            x:26px;y:65px;width:parent.width - 52px;
-            VaultText {y:0px;height:34px;text:"이 PC의 암호 메모 PIN을 입력해야 복구키를 볼 수 있습니다.";}
-            VaultInput {x:0px;y:52px;label:"숫자 4~8자리";value<=>Vault.pin;width:parent.width - 180px;}
-            VaultButton {x:parent.width - 162px;y:54px;width:162px;active:true;label:"확인 후 복구키 보기";trigger=>{Vault.action("submit");}}
-        }
-        if card.show-key: Rectangle {
-            x:26px;y:62px;width:parent.width - 52px;
-            if Vault.qr.width>0: Image {
-                y:4px;width:188px;height:188px;source:Vault.qr;image-rendering:pixelated;
+        if card.manage: Flickable {
+            x: 20px; y: 64px; width: parent.width - 40px; height: max(0px, parent.height - 124px);
+            content-width: self.width; content-height: max(self.height, manage-list.preferred-height + 8px);
+            manage-list := VerticalLayout {
+                width: parent.width; spacing: 8px;
+                Text { height: 18px; text: "보안 및 연결"; font-size: Graphite.caption; font-weight: 600; color: Graphite.muted; vertical-alignment: center; }
+                for item in [
+                    {op: "reveal", title: "복구키와 QR 보기", desc: "다른 기기에서 같은 메모 열기 · PIN 확인 후 표시", icon: "M2 2H6V6H2Z M10 2H14V6H10Z M2 10H6V14H2Z M10 10H14V14H10Z"},
+                    {op: "secrets", title: "암호 메모", desc: "이 PC의 PIN으로 잠긴 민감 항목 열기", icon: "M4 7V5A4 4 0 0 1 12 5V7 M2 7H14V15H2Z M8 10V12"}
+                ]: Action {
+                    height: 64px; icon-only: true; label: item.title + ", " + item.desc; busy: Vault.busy;
+                    background: self.highlighted ? Graphite.hover : Graphite.surface;
+                    trigger => { Vault.action(item.op); }
+                    shortcut(e) => { Vault.key(e) }
+                    Path {
+                        x: 12px; y: 24px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+                        fill: transparent; stroke: Graphite.secondary; stroke-width: 1.35px; commands: item.icon;
+                    }
+                    Text { x: 38px; y: 12px; height: 20px; width: parent.width - 66px; text: item.title; color: Graphite.ink; font-size: Graphite.body; font-weight: 600; overflow: elide; vertical-alignment: center; }
+                    Text { x: 38px; y: 33px; height: 20px; width: parent.width - 66px; text: item.desc; color: Graphite.muted; font-size: Graphite.meta; overflow: elide; vertical-alignment: center; }
+                    Path { x: parent.width - 22px; y: 25px; width: 14px; height: 14px; viewbox-width: 16; viewbox-height: 16; fill: transparent; stroke: Graphite.muted; stroke-width: 1.4px; commands: "M6 3L11 8L6 13"; }
+                }
+                Rectangle { height: 6px; }
+                Rectangle { height: 1px; background: Graphite.border; }
+                Rectangle { height: 2px; }
+                Text { height: 18px; text: "암호화 백업"; font-size: Graphite.caption; font-weight: 600; color: Graphite.muted; vertical-alignment: center; }
+                Action {
+                    height: 64px; icon-only: true; label: "암호화 백업 내보내기, 휴지통 포함 전체 백업 저장 · 최대 64 MiB"; busy: Vault.busy;
+                    background: self.highlighted ? Graphite.hover : Graphite.surface;
+                    trigger => { Vault.action("export"); }
+                    shortcut(e) => { Vault.key(e) }
+                    Path {
+                        x: 12px; y: 24px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+                        fill: transparent; stroke: Graphite.secondary; stroke-width: 1.35px; commands: "M8 2V10 M5 7L8 10L11 7 M2 11V14H14V11";
+                    }
+                    Text { x: 38px; y: 12px; height: 20px; width: parent.width - 66px; text: "암호화 백업 내보내기"; color: Graphite.ink; font-size: Graphite.body; font-weight: 600; overflow: elide; vertical-alignment: center; }
+                    Text { x: 38px; y: 33px; height: 20px; width: parent.width - 66px; text: "휴지통 포함 전체 백업 저장 · 최대 64 MiB"; color: Graphite.muted; font-size: Graphite.meta; overflow: elide; vertical-alignment: center; }
+                    Path { x: parent.width - 22px; y: 25px; width: 14px; height: 14px; viewbox-width: 16; viewbox-height: 16; fill: transparent; stroke: Graphite.muted; stroke-width: 1.4px; commands: "M6 3L11 8L6 13"; }
+                }
+                Action {
+                    height: 76px; icon-only: true; label: "백업에서 사본 추가, 같은 복구키 백업만 가능 · 기존 메모를 유지하고 사본 추가"; busy: Vault.busy;
+                    background: self.highlighted ? Graphite.hover : Graphite.surface;
+                    trigger => { Vault.action("import"); }
+                    shortcut(e) => { Vault.key(e) }
+                    Path {
+                        x: 12px; y: 30px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+                        fill: transparent; stroke: Graphite.secondary; stroke-width: 1.35px; commands: "M8 10V2 M5 5L8 2L11 5 M2 11V14H14V11";
+                    }
+                    Text { x: 38px; y: 11px; height: 20px; width: parent.width - 66px; text: "백업에서 사본 추가"; color: Graphite.ink; font-size: Graphite.body; font-weight: 600; overflow: elide; vertical-alignment: center; }
+                    Text { x: 38px; y: 32px; height: 34px; width: parent.width - 66px; text: "같은 복구키 백업만 가능.\n기존 메모를 유지하고 사본을 추가합니다."; color: Graphite.muted; font-size: Graphite.meta; wrap: word-wrap; }
+                    Path { x: parent.width - 22px; y: 31px; width: 14px; height: 14px; viewbox-width: 16; viewbox-height: 16; fill: transparent; stroke: Graphite.muted; stroke-width: 1.4px; commands: "M6 3L11 8L6 13"; }
+                }
             }
-            VaultText {y:202px;height:60px;width:parent.width;text:Vault.recovery;color:Graphite.ink;
-                font-family:"Consolas";font-size:16px;wrap:char-wrap;horizontal-alignment:center;}
-            VaultText {y:264px;height:46px;text:card.generated?"복구키 분실 시 서버에서도 복구 불가 · 등록 전 별도 보관 필수":"모바일 메모 복구키 입력 화면에서 QR 스캔 · 다른 사람과 공유 금지";horizontal-alignment:center;}
-            VaultButton {x:0px;y:320px;width:122px;label:"복구키 복사";trigger=>{Vault.action("copy");}}
-            if card.generated: VaultButton {
-                x:144px;y:320px;width:232px;checkable:true;active:Vault.confirmed;
-                label:Vault.confirmed?"✓ 별도 보관 확인":"복구키를 별도로 보관함";
-                trigger=>{Vault.confirmed=!Vault.confirmed;}
-            }
-            if card.generated: VaultButton {x:parent.width - 152px;y:320px;width:152px;label:"등록 후 메모 열기";enabled:Vault.confirmed;active:true;trigger=>{Vault.action("submit");}}
         }
-        VaultText {x:26px;width:parent.width - 52px;y:parent.height - 47px;height:36px;
-            text:Vault.busy?"확인 중":Vault.notice;color:Graphite.secondary;font-size:Graphite.label;}
+        if card.gate: VerticalLayout {
+            x: 20px; y: 68px; width: parent.width - 40px; spacing: 12px; alignment: start;
+            VaultText { text: "이 PC의 암호 메모 PIN을 입력해야 복구키를 볼 수 있습니다."; font-size: Graphite.label; }
+            VaultInput { label: "숫자 4–8자리"; value <=> Vault.pin; }
+            VaultButton { height: 34px; active: true; label: "확인 후 복구키 보기"; trigger => { Vault.action("submit"); } }
+        }
+        if card.show-key && root.docked: Flickable {
+            x: 20px; y: 66px; width: parent.width - 40px; height: max(0px, parent.height - 126px);
+            content-width: self.width; content-height: max(self.height, key-col.preferred-height + 8px);
+            key-col := VerticalLayout {
+                width: parent.width; spacing: 14px; alignment: start;
+                if Vault.qr.width > 0: Rectangle {
+                    height: 196px;
+                    Rectangle {
+                        width: 192px; height: 192px; border-radius: Graphite.frame-radius;
+                        background: white; clip: true;
+                        Image { width: 184px; height: 184px; source: Vault.qr; image-rendering: pixelated; }
+                    }
+                }
+                Rectangle {
+                    height: max(68px, key-copy.preferred-height + 24px);
+                    border-radius: Graphite.control-radius; background: Graphite.surface;
+                    border-width: 1px; border-color: Graphite.border;
+                    key-copy := VaultText {
+                        x: 12px; y: 12px; width: parent.width - 24px;
+                        text: Vault.recovery; color: Graphite.ink;
+                        font-family: "Consolas"; font-size: 14px; wrap: char-wrap; horizontal-alignment: center;
+                    }
+                }
+                VaultText {
+                    text: "모바일 메모 복구키 입력 화면에서 QR 스캔 · 다른 사람과 공유 금지";
+                    font-size: Graphite.label; color: Graphite.muted; horizontal-alignment: center;
+                }
+                VaultButton { height: 34px; active: true; label: "복구키 복사"; trigger => { Vault.action("copy"); } }
+            }
+        }
+        if card.generated: Rectangle {
+            x: 26px; y: 62px; width: parent.width - 52px;
+            if Vault.qr.width > 0: Image {
+                y: 0px; width: 176px; height: 176px; source: Vault.qr; image-rendering: pixelated;
+            }
+            VaultText {
+                y: 184px; height: 52px; width: parent.width; text: Vault.recovery; color: Graphite.ink;
+                font-family: "Consolas"; font-size: 15px; wrap: char-wrap; horizontal-alignment: center;
+            }
+            VaultText {
+                y: 238px; height: 34px; width: parent.width; font-size: Graphite.label;
+                text: "복구키 분실 시 서버에서도 복구 불가 · 등록 전 별도 보관 필수";
+                horizontal-alignment: center;
+            }
+            Rectangle {
+                x: 0px; y: 278px; width: parent.width; height: 34px;
+                border-radius: Graphite.control-radius;
+                background: confirm-hit.has-hover ? Graphite.hover : Graphite.surface;
+                Rectangle {
+                    x: 10px; y: 8px; width: 18px; height: 18px; border-radius: Graphite.mark-radius;
+                    background: Vault.confirmed ? Graphite.accent : Graphite.bg;
+                    border-width: 1.5px; border-color: Vault.confirmed ? Graphite.accent : Graphite.border-hover;
+                    if Vault.confirmed: Path {
+                        width: 12px; height: 12px; viewbox-width: 16; viewbox-height: 16;
+                        commands: "M2 8L6 12L14 4"; fill: transparent; stroke: Graphite.on-accent; stroke-width: 2.2px;
+                    }
+                }
+                Text {
+                    x: 36px; width: parent.width - 46px; height: parent.height;
+                    text: "복구키를 별도로 보관함"; color: Graphite.ink; font-size: Graphite.label;
+                    font-weight: Vault.confirmed ? 600 : 400; vertical-alignment: center; overflow: elide;
+                }
+                confirm-hit := TouchArea {
+                    enabled: !Vault.busy; mouse-cursor: pointer;
+                    accessible-role: checkbox; accessible-checked: Vault.confirmed;
+                    accessible-label: "복구키를 별도로 보관함";
+                    clicked => { Vault.confirmed = !Vault.confirmed; }
+                    accessible-action-default => { Vault.confirmed = !Vault.confirmed; }
+                }
+            }
+            VaultButton { x: 0px; y: 322px; width: 122px; label: "복구키 복사"; trigger => { Vault.action("copy"); } }
+            VaultButton { x: parent.width - 156px; y: 322px; width: 156px; label: "등록 후 메모 열기"; enabled: Vault.confirmed; active: true; trigger => { Vault.action("submit"); } }
+        }
+        if root.docked: Rectangle { x: 0px; y: parent.height - 52px; width: parent.width; height: 1px; background: Graphite.border; }
+        VaultText {
+            x: root.docked ? 20px : 26px; width: parent.width - (root.docked ? 40px : 52px);
+            y: parent.height - 47px; height: 38px;
+            text: Vault.busy ? "확인 중…" : Vault.notice;
+            color: Graphite.secondary; font-size: Graphite.label;
+        }
     }
 }

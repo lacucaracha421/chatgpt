@@ -663,6 +663,9 @@ impl State {
                     }
                     commands.push(json!({"op":"update","id":key,"set":{"workIds":works}}));
                 }
+                if l.target.is_empty() {
+                    return l.change(Value::Array(commands));
+                }
                 l.pending = Value::Array(commands);
                 let name = find(&l.data["targets"], "id", key)
                     .map(|t| text(&t["name"]))
@@ -675,11 +678,7 @@ impl State {
                     vec![row(
                         "",
                         name,
-                        if l.target.is_empty() {
-                            "이 작품의 최애 캐릭터로 등록합니다."
-                        } else {
-                            "직접 등록한 최애 캐릭터와 연결합니다."
-                        },
+                        "직접 등록한 최애 캐릭터와 연결합니다.",
                     )],
                 );
             }

@@ -111,6 +111,8 @@ pub struct Session {
     id: String,
     revision: i64,
     items: Vec<Value>,
+    removed: Option<(String, usize, Value)>,
+    removal: u64,
     writer: Option<Arc<Editor>>,
     epoch: u64,
     worker: bool,
@@ -216,7 +218,21 @@ pub fn saved(app: &Trial, shared: &Shared, id: &str) {
     if session.clear_field {
         ui.set_draft(Default::default());
     }
-    ui.set_deleting(Default::default());
+    if session.message == "링크 삭제됨" {
+        ui.set_can_undo(true);
+        let weak = app.as_weak();
+        let pending = shared.clone();
+        let ticket = (session.epoch, session.removal);
+        slint::Timer::single_shot(std::time::Duration::from_secs(8), move || {
+            if let Some(app) = weak.upgrade() {
+                let mut s = pending.borrow_mut();
+                if ticket == (s.epoch, s.removal) {
+                    s.removed = None;
+                    app.global::<LinkVault>().set_can_undo(false);
+                }
+            }
+        });
+    }
     ui.set_status(std::mem::take(&mut session.message).into());
 }
 
@@ -456,7 +472,7 @@ pub fn attach(app: &Trial, shared: Shared) {
         ui.set_editable(false);
         ui.set_can_import(false);
         ui.set_only_images(false);
-        ui.set_deleting(Default::default());
+        ui.set_can_undo(false);
         ui.set_status(Default::default());
         ui.set_rows(Default::default());
         ui.set_draft(Default::default());
@@ -528,9 +544,28 @@ pub fn attach(app: &Trial, shared: Shared) {
                     "링크 저장 완료",
                 );
             }
-            "delete" if ui.get_deleting() == value && !value.is_empty() => {
-                rows.retain(|r| r["url"] != value.as_str());
-                save(&app, &shared, rows, false, "링크 삭제 완료");
+            "delete" if !value.is_empty() => {
+                if let Some(pos) = rows.iter().position(|r| r["url"] == value.as_str()) {
+                    let mut s = shared.borrow_mut();
+                    s.removal = s.removal.wrapping_add(1);
+                    s.removed = Some((s.id.clone(), pos, rows.remove(pos)));
+                    drop(s);
+                    ui.set_can_undo(false);
+                    save(&app, &shared, rows, false, "링크 삭제됨");
+                }
+            }
+            "undo" if ui.get_can_undo() => {
+                let mut s = shared.borrow_mut();
+                ui.set_can_undo(false);
+                let Some((id, pos, row)) = s.removed.take() else {
+                    return;
+                };
+                if id != s.id || rows.iter().any(|r| r["url"] == row["url"]) {
+                    return;
+                }
+                rows.insert(pos.min(rows.len()), row);
+                drop(s);
+                save(&app, &shared, rows, false, "링크 복원 완료");
             }
             #[cfg(feature = "home-account")]
             "import" => import(&app, &shared, value.to_string()),

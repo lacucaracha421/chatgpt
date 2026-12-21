@@ -164,7 +164,7 @@ export component GroupIndex inherits Rectangle {
         if !root.artists && Management.editable: Action {
             x: parent.width - (root.show-search ? 28px : 58px); width: 26px; height: 26px;
             label: "새 앨범"; icon-only: true; icon: "M2 8H14M8 2V14";
-            trigger => {root.folded = false; Management.open(true,"","","","",false,false,0px,0px);}
+            trigger => {root.folded = false; Management.open(true,"","","","",false,false,self.absolute-position.x,self.absolute-position.y + self.height + 4px);}
             shortcut(e) => {root.handle-key(e)}
         }
         if !root.show-search: Action {

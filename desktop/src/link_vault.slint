@@ -1,5 +1,5 @@
 import { Action } from "controls.slint";
-import { Graphite } from "graphite.slint";
+import { Graphite, SegmentTrack } from "graphite.slint";
 import { Board } from "board_state.slint";
 
 export struct WebLink { url:string, title:string, detail:string, picture:image, importable:bool }
@@ -9,7 +9,7 @@ export global LinkVault {
     in-out property <bool> only-images;
     in-out property <bool> can-import;
     in-out property <string> draft;
-    in-out property <string> deleting;
+    in-out property <bool> can-undo;
     in-out property <string> status;
     in property <int> total;
     in property <int> images;
@@ -20,7 +20,10 @@ export global LinkVault {
     callback drop-zone(length,length,length,length);
     public function key(e:KeyEvent)->EventResult {
         if e.text==Key.F8 { Board.privacy();return accept; }
-        if e.text==Key.Escape { Board.back();return accept; }
+        if e.text==Key.Escape {
+            Board.back();
+            return accept;
+        }
         if e.modifiers.control && (e.text=="v" || e.text=="V") {
             LinkVault.act("paste","");return accept;
         }
@@ -82,12 +85,21 @@ export component LinkShelf inherits Rectangle {
             trigger=>{LinkVault.act("paste","");}}
         Button {x:parent.width - 66px;y:2px;width:66px;label:"저장";active:true;
             enabled:LinkVault.editable && LinkVault.draft!="";trigger=>{LinkVault.act("add",LinkVault.draft);}}
-        for title[i] in ["전체  " + LinkVault.total,"이미지 있음  " + LinkVault.images]: Button {
-            x:i==0 ? 0px:94px;y:50px;width:i==0 ? 88px:134px;label:title;active:LinkVault.only-images==(i==1);
-            trigger=>{LinkVault.act("filter",i==0 ? "all":"images");list.content-y=0px;}
+        SegmentTrack {
+            x: 0px; y: 49px; width: 222px; height: 34px; framed: true;
+            for title[i] in ["전체  " + LinkVault.total, "이미지 있음  " + LinkVault.images]: Button {
+                x: i == 0 ? 3px : 93px; y: 3px; width: i == 0 ? 88px : 126px; height: 28px;
+                label: title; checkable: true; active: LinkVault.only-images == (i == 1);
+                trigger => { LinkVault.act("filter", i == 0 ? "all" : "images"); list.content-y = 0px; }
+            }
+        }
+        if LinkVault.can-undo: Button {
+            x:parent.width - 90px; y:50px; width:90px; label:"되돌리기";
+            enabled:!Board.busy && LinkVault.editable;
+            trigger=>{LinkVault.act("undo","");}
         }
         Caption {
-            x:242px;y:50px;height:32px;width:parent.width - self.x;
+            x:242px;y:50px;height:32px;width:parent.width - self.x - (LinkVault.can-undo ? 98px : 0px);
             horizontal-alignment:right;
             color:Board.error!="" ? Graphite.danger:Graphite.muted;
             text:Board.error!="" ? Board.error:LinkVault.status;
@@ -102,24 +114,20 @@ export component LinkShelf inherits Rectangle {
             for link[i] in LinkVault.rows: Rectangle {
                 y:i*86px;height:86px;width:list.width;
                 Rectangle {y:0px;height:1px;background:Graphite.border;}
-                private property <bool> confirm: LinkVault.deleting==link.url;
                 private property <bool> picture: link.picture.width>0;
                 private property <length> left-pad: picture ? 80px : 4px;
                 if picture: Image {x:0px;width:66px;height:62px;source:link.picture;image-fit:cover;}
                 Rectangle {
-                    x:parent.left-pad;width:parent.width - self.x - (parent.confirm ? 188px : link.importable ? 248px : 122px);
+                    x:parent.left-pad;width:parent.width - self.x - (link.importable ? 248px : 122px);
                     Caption {x:0px;y:10px;width:parent.width;height:22px;text:link.title;font-size:Graphite.body;font-weight:600;color:Graphite.ink;}
                     Caption {x:0px;y:32px;width:parent.width;height:20px;text:link.url;color:Graphite.secondary;}
-                    Caption {x:0px;y:53px;width:parent.width;height:20px;text:LinkVault.deleting==link.url ? "가져온 이미지는 유지됩니다." : link.detail;}
+                    Caption {x:0px;y:53px;width:parent.width;height:20px;text:link.detail;}
                     TouchArea {mouse-cursor:pointer;clicked=>{LinkVault.act("open",link.url);}}
                 }
-                if !confirm && link.importable: Button {x:parent.width - 246px;width:128px;label:"이미지를 에셋으로";
+                if link.importable: Button {x:parent.width - 246px;width:128px;label:"이미지를 에셋으로";
                     enabled:LinkVault.can-import && LinkVault.editable;trigger=>{LinkVault.act("import",link.url);}}
-                if !confirm: Button {x:parent.width - 116px;width:58px;label:"복사";trigger=>{LinkVault.act("copy",link.url);}}
-                if !confirm: Button {x:parent.width - 56px;width:56px;label:"삭제";destructive:true;enabled:LinkVault.editable;
-                    trigger=>{LinkVault.deleting=link.url;}}
-                if confirm: Button {x:parent.width - 176px;width:64px;label:"취소";trigger=>{LinkVault.deleting="";}}
-                if confirm: Button {x:parent.width - 108px;width:108px;label:"링크만 삭제";destructive:true;
+                Button {x:parent.width - 116px;width:58px;label:"복사";trigger=>{LinkVault.act("copy",link.url);}}
+                Button {x:parent.width - 56px;width:56px;label:"삭제";destructive:true;enabled:LinkVault.editable;
                     trigger=>{LinkVault.act("delete",link.url);}}
             }
         }

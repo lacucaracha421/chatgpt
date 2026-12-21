@@ -10,7 +10,7 @@ export struct CardSeries {name:string,count:int}
 export global CardIndex {
     in-out property <int> index:-1;
     in-out property <int> face;
-    in-out property <bool> confirm;
+    in property <bool> can-undo;
     in property <bool> trashed;
     in property <bool> extra;
     in property <string> tier;
@@ -42,7 +42,7 @@ export component AlbumPanel inherits Rectangle {
     callback privacy();
 
     private property <int> selected <=> CardIndex.index;
-    changed selected=>{CardIndex.face=0;CardIndex.confirm=false;}
+    changed selected=>{CardIndex.face=0;}
     private property <int> requested;
     private property <bool> ready: connected && error == "" && rows.length > 0;
     private property <bool> detail: ready && selected >= 0 && selected < rows.length;
@@ -61,7 +61,6 @@ export component AlbumPanel inherits Rectangle {
             else { Packs.reset(); if connected {CardIndex.act("refresh","");} }
         }
         else if choosing {choosing=false;}
-        else if CardIndex.confirm {CardIndex.confirm=false;}
         else if CardIndex.face!=0 {CardIndex.face=0;}
         else if detail { selected = -1; }
         else { dismiss(); }
@@ -83,7 +82,7 @@ export component AlbumPanel inherits Rectangle {
     public function key(e: KeyEvent) -> EventResult {
         if e.text == Key.Escape { back(); }
         else if e.text == Key.F8 { privacy(); }
-        else if Packs.opened || root.choosing || CardIndex.confirm {return accept;}
+        else if Packs.opened || root.choosing {return accept;}
         else if e.text == Key.PageUp || e.text == Key.LeftArrow { move-by(-1); }
         else if e.text == Key.PageDown || e.text == Key.RightArrow { move-by(1); }
         else { return reject; }
@@ -139,7 +138,9 @@ export component AlbumPanel inherits Rectangle {
             trigger=>{CardIndex.act("more","");}shortcut(e)=>{root.key(e)}}
         Action {x:parent.width - 104px;y:0px;width:104px;height:32px;label:"새로고침";busy:root.loading;
             trigger=>{CardIndex.act("refresh","");}shortcut(e)=>{root.key(e)}}
-        Info {x:4px;y:39px;height:20px;width:parent.width;text:CardIndex.status;color:Graphite.muted;}
+        Info {x:4px;y:39px;height:20px;width:parent.width - 104px;text:CardIndex.status;color:Graphite.muted;}
+        if CardIndex.can-undo: Action {x:parent.width - 94px;y:35px;width:94px;height:26px;label:"되돌리기";enabled:root.editable && !root.loading;
+            trigger=>{CardIndex.act("undo","");}shortcut(e)=>{root.key(e)}}
     }
     if !root.ready: Rectangle {
         width: min(parent.width - 48px, 560px); height: 204px;
@@ -225,14 +226,11 @@ export component AlbumPanel inherits Rectangle {
             }
             Rectangle {y:294px;height:1px;background:Graphite.border;}
             Info {x:0px;y:304px;width:parent.width;height:28px;
-                text:CardIndex.confirm ? face.item.tier + " 등급 " + face.item.count + "장 전체" :
-                    CardIndex.status!=""?CardIndex.status:root.editable?"":"읽기 전용";color:Graphite.muted;}
-            Action {x:0px;y:342px;width:164px;height:34px;
-                label:CardIndex.trashed ? (CardIndex.confirm?"복원 확정":"앨범에 복원") : (CardIndex.confirm?"이동 확정":"휴지통 이동");
+                text:CardIndex.status!=""?CardIndex.status:root.editable?"같은 등급 보유분 전체":"읽기 전용";color:Graphite.muted;}
+            Action {x:0px;y:342px;width:238px;height:34px;
+                label:face.item.tier + " 등급 " + face.item.count + (CardIndex.trashed ? "장 앨범에 복원" : "장 휴지통 이동");
                 enabled:root.editable && !root.loading;destructive:!CardIndex.trashed;
-                trigger=>{if CardIndex.confirm {CardIndex.act("move","");}else{CardIndex.confirm=true;}}shortcut(e)=>{root.key(e)}}
-            if CardIndex.confirm: Action {x:176px;y:342px;width:130px;height:34px;label:"취소";
-                trigger=>{CardIndex.confirm=false;}shortcut(e)=>{root.key(e)}}
+                trigger=>{CardIndex.act("move","");}shortcut(e)=>{root.key(e)}}
         }
     }
     if root.ready: Rectangle {

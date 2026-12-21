@@ -360,7 +360,7 @@ export component FolderIndex inherits Rectangle {
         if Management.editable: Action {
             x: root.width - (root.branches.length > 0 && root.listing ? 72px : 40px); width: 28px; height: 28px;
             label: "새 폴더"; icon-only: true; icon: "M2 8H14M8 2V14"; busy: !root.available || root.browsing;
-            trigger => {root.folded = false; Management.open(false,"","","","",false,false,0px,0px);}
+            trigger => {root.folded = false; Management.open(false,"","","","",false,false,self.absolute-position.x,self.absolute-position.y + self.height + 4px);}
             shortcut(e) => {root.handle-key(e)}
         }
         Action {

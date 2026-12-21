@@ -57,6 +57,8 @@ pub fn bind(app: &Trial, items: Images) {
 
 #[derive(Default)]
 struct Picker {
+    undoing: bool,
+    dropped: bool,
     generation: u64,
     session: i32,
     ids: Vec<String>,
@@ -64,6 +66,7 @@ struct Picker {
     entries: Targets,
     visible: Vec<usize>,
     chosen: Vec<usize>,
+    new_album: Option<String>,
     artist: Option<String>,
     characters: picker::Characters,
 }
@@ -75,7 +78,16 @@ impl Picker {
             return;
         }
         let q = query.trim().to_lowercase();
+        self.new_album = None;
         self.artist = None;
+        ui.set_can_create_album(
+            ui.get_op() == "album-add"
+                && !q.is_empty()
+                && !self
+                    .entries
+                    .iter()
+                    .any(|(_, name)| name.to_lowercase() == q),
+        );
         self.visible = self
             .entries
             .iter()
@@ -121,6 +133,7 @@ impl Picker {
         }
         let op = ui.get_op();
         ui.set_problem(Default::default());
+        self.new_album = None;
         self.artist = None;
         if let Some(&i) = self.visible.get(index) {
             if ui.get_characters() {
@@ -128,6 +141,9 @@ impl Picker {
                 return;
             }
             self.chosen = vec![i];
+        } else if op == "album-add" && index == self.visible.len() && ui.get_can_create_album() {
+            self.chosen.clear();
+            self.new_album = Some(ui.get_query().trim().to_owned());
         } else if op == "artist" && !ui.get_query().trim().is_empty() {
             self.chosen.clear();
             self.artist = Some(ui.get_query().trim().to_owned());
@@ -136,6 +152,10 @@ impl Picker {
     }
 
     fn target(&self, op: &mut String) -> Option<String> {
+        if op == "album-add" && self.new_album.is_some() {
+            *op = "album-new".into();
+            return self.new_album.clone();
+        }
         if op == "artist" && self.artist.is_some() {
             *op = "artist-new".into();
             return self.artist.clone();
@@ -162,6 +182,10 @@ fn dismiss(app: &Trial, state: &Shared) {
         generation,
         ..Default::default()
     });
+    ui.set_anchor_x(-1.);
+    ui.set_anchor_y(-1.);
+    ui.set_anchor_source(Default::default());
+    ui.set_can_create_album(false);
     picker::reset(&ui);
     ui.set_op(Default::default());
     ui.set_busy(false);
@@ -210,9 +234,37 @@ fn notice(app: &Trial, message: &str, undo: Vec<String>, group_undo: String) {
 pub(crate) struct Library {
     pub(crate) root: Option<PathBuf>,
     writer: Box<dyn Fn() -> Option<Arc<Editor>>>,
+    // Tied to the notice, not to the current album or the selected rows.
+    membership_undo: Rc<RefCell<Option<(i32, &'static str, String)>>>,
 }
 
 impl Library {
+    fn membership_notice(
+        app: &Trial,
+        undo: &RefCell<Option<(i32, &'static str, String)>>,
+        op: &str,
+        target: String,
+        ids: Vec<String>,
+    ) {
+        let (label, inverse) = match op {
+            "like" => ("좋아요", "unlike"),
+            "unlike" => ("좋아요 해제", "like"),
+            "album-add" => ("앨범에 추가", "album-remove"),
+            "album-remove" => ("앨범에서 제외", "album-add"),
+            _ => return,
+        };
+        if ids.is_empty() {
+            notify(app, "변경된 항목 없음", vec![]);
+        } else if !app.get_private_mode() {
+            notify(app, &format!("{}개 {label}", ids.len()), ids);
+            *undo.borrow_mut() = Some((
+                app.global::<AssetActions>().get_notice_id(),
+                inverse,
+                target,
+            ));
+        }
+    }
+
     #[cfg(feature = "home-account")]
     pub(crate) fn has_writer(&self) -> bool {
         (self.writer)().is_some()
@@ -221,6 +273,7 @@ impl Library {
     fn run(&self, app: &Trial, state: Shared, op: String, change: Option<(Vec<String>, String)>) {
         let ui = app.global::<AssetActions>();
         let saving = change.is_some();
+        let undo = self.membership_undo.clone();
         ui.set_saving(saving);
         ui.set_busy(true);
         ui.set_problem(Default::default());
@@ -245,16 +298,33 @@ impl Library {
                 ui.set_saving(false);
                 ui.set_busy(false);
                 match result {
+                    Err(reason)
+                        if state.borrow().undoing
+                            || state.borrow().dropped
+                            || matches!(
+                                op.as_str(),
+                                "like" | "unlike" | "trash" | "album-remove"
+                            ) =>
+                    {
+                        dismiss(&app, &state);
+                        notify(&app, reason, vec![]);
+                    }
                     Err(reason) if !app.get_private_mode() => ui.set_problem(reason.into()),
                     Err(_) => dismiss(&app, &state),
-                    Ok(entries) if !saving => {
+                    Ok((entries, _, _)) if !saving => {
                         let mut p = state.borrow_mut();
                         p.entries = entries;
                         p.filter(&ui, &ui.get_query());
                     }
-                    Ok(_) => {
+                    Ok((_, changed, target)) => {
+                        let op = if op == "album-new" {
+                            "album-add".to_owned()
+                        } else {
+                            op
+                        };
                         let n = ui.get_count();
-                        let undo = if op == "trash" {
+                        let undoing = state.borrow().undoing;
+                        let trashed = if op == "trash" {
                             state.borrow().ids.clone()
                         } else {
                             Vec::new()
@@ -282,12 +352,25 @@ impl Library {
                         } else {
                             app.invoke_reload_assets();
                         }
+                        if undoing {
+                            notify(&app, "되돌리기 완료", vec![]);
+                            return;
+                        }
+                        if matches!(
+                            op.as_str(),
+                            "like" | "unlike" | "album-add" | "album-remove"
+                        ) {
+                            if n > 1 || op.starts_with("album-") {
+                                Self::membership_notice(&app, &undo, &op, target, changed);
+                            }
+                            return;
+                        }
                         let message = match op.as_str() {
                             "trash" => format!("에셋 {n}개 휴지통으로 이동 완료"),
                             "restore" => format!("에셋 {n}개 복원 완료"),
                             _ => format!("에셋 {n}개 적용 완료"),
                         };
-                        notify(&app, &message, undo);
+                        notify(&app, &message, trashed);
                     }
                 }
             }
@@ -302,13 +385,27 @@ fn execute(
     writer: Option<Arc<Editor>>,
     op: &str,
     change: Option<(Vec<String>, String)>,
-) -> Result<Targets, &'static str> {
+) -> Result<(Targets, Vec<String>, String), &'static str> {
     let editor = editing::editor(root, writer)?;
     if let Some((ids, target)) = change {
+        let (op, target) = if op == "album-new" {
+            ("album-add", editor.inner.create_asset_album(&target)?)
+        } else {
+            (op, target)
+        };
+        if matches!(op, "like" | "unlike" | "album-add" | "album-remove") {
+            return editor
+                .inner
+                .change_album_membership(op, &ids, &target)
+                .map(|changed| (Vec::new(), changed, target));
+        }
         editor.inner.manage_assets(op, &ids, &target)?;
-        Ok(Vec::new())
+        Ok((Vec::new(), Vec::new(), target))
     } else {
-        editor.inner.asset_targets(op)
+        editor
+            .inner
+            .asset_targets(op)
+            .map(|rows| (rows, Vec::new(), String::new()))
     }
 }
 
@@ -318,7 +415,7 @@ fn execute(
     _: Option<Arc<Editor>>,
     _: &str,
     _: Option<(Vec<String>, String)>,
-) -> Result<Targets, &'static str> {
+) -> Result<(Targets, Vec<String>, String), &'static str> {
     Err("읽기 전용")
 }
 
@@ -408,6 +505,7 @@ pub fn attach(
     let get = writer.clone();
     crate::artists::attach(app, root.clone(), move || get());
     let library = Rc::new(Library {
+        membership_undo: Default::default(),
         root,
         writer: Box::new(move || writer()),
     });
@@ -484,8 +582,8 @@ pub fn attach(
     editing::attach(app, library.clone());
     management::attach(app, library.clone());
     series::attach(app, library.clone(), references);
-    transfer::attach(app, library.clone());
     let state = Shared::default();
+    transfer::attach(app, library.clone(), state.clone());
     picker::attach(app, state.clone(), library.clone());
     let ui = app.global::<AssetActions>();
     let (weak, p) = (app.as_weak(), state.clone());
@@ -559,13 +657,13 @@ pub fn attach(
             ..Default::default()
         });
         ui.set_op(op.clone());
-        if app.get_current() >= 0 && matches!(op.as_str(), "like" | "unlike") {
+        if matches!(op.as_str(), "like" | "unlike" | "trash" | "album-remove") {
             ui.invoke_submit();
         } else if ui.get_picking() {
             db.run(&app, p.clone(), op.to_string(), None);
         }
     });
-    let (weak, p) = (app.as_weak(), state.clone());
+    let (weak, p, db) = (app.as_weak(), state.clone(), library.clone());
     ui.on_undo(move || {
         let app = weak.unwrap();
         let ui = app.global::<AssetActions>();
@@ -602,14 +700,30 @@ pub fn attach(
         }
         let generation = p.borrow().generation + 1;
         ui.set_count(ids.len() as i32);
+        let inverse = db
+            .membership_undo
+            .borrow_mut()
+            .take()
+            .filter(|(ticket, _, _)| *ticket == ui.get_notice_id());
+        ui.set_undo_ids(Default::default());
+        ui.set_message(Default::default());
+        if let Some((_, op, target)) = inverse {
+            p.replace(Picker {
+                generation,
+                session: app.get_session(),
+                undoing: true,
+                ..Default::default()
+            });
+            ui.set_op(op.into());
+            db.run(&app, p.clone(), op.to_owned(), Some((ids, target)));
+            return;
+        }
         p.replace(Picker {
             generation,
             session: app.get_session(),
             ids,
             ..Default::default()
         });
-        ui.set_undo_ids(Default::default());
-        ui.set_message(Default::default());
         ui.set_op("restore".into());
         ui.invoke_submit();
     });

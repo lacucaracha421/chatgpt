@@ -25,15 +25,24 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
         }
         let mut batch = batch.borrow_mut();
         if !batch.paths.iter().any(|p| p == path.as_str()) {
+            let source = std::path::Path::new(path.as_str());
+            let archive = source.is_file() && source.extension().and_then(|s| s.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("zip") || ext.eq_ignore_ascii_case("cbz"));
+            if batch.paths.is_empty() {
+                ui.set_import_folders(0);
+                ui.set_import_title(Default::default());
+            }
+            if !archive {
+                ui.set_import_folders(ui.get_import_folders() + 1);
+            }
+            let mut paths = ui.get_import_title().to_string();
+            if !paths.is_empty() {
+                paths.push('\n');
+            }
+            paths.push_str(path.as_str());
+            ui.set_import_title(paths.into());
             batch.paths.push(path.to_string());
             ui.set_import_count(batch.paths.len() as i32);
-            ui.set_import_title(
-                std::path::Path::new(&batch.paths[0])
-                    .file_name()
-                    .and_then(|p| p.to_str())
-                    .unwrap_or_default()
-                    .into(),
-            );
         }
     });
     let weak = app.as_weak();

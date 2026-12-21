@@ -754,16 +754,11 @@ async fn recovery(app: &Trial, folder: &Path, db: &rusqlite::Connection) {
     ui.invoke_recover_manga("preview".into(), -1);
     wait_for(app, "refreshed preview", || !ui.get_local_busy()).await;
     delay(75).await;
-    click(
-        app.get_view_width() / 2. + 310.,
-        app.get_view_height() / 2. - 205.,
-    );
-    delay(75).await;
-    capture(app, &folder.join("recovery-confirm.jpg"));
+    capture(app, &folder.join("recovery-preview.jpg"));
     assert_eq!(count("SELECT COUNT(*) FROM manga_series"), 4);
     click(
-        app.get_view_width() / 2. + 216.,
-        app.get_view_height() / 2. + 98.,
+        app.get_view_width() / 2. + 310.,
+        app.get_view_height() / 2. - (app.get_view_height() - 48.).min(660.) / 2. + 139.,
     );
     wait_for(app, "apply exact", || {
         !ui.get_local_busy() && !ui.get_loading()

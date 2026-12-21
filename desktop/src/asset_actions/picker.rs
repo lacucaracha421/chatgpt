@@ -55,6 +55,7 @@ pub(super) fn reset(ui: &AssetActions) {
     ui.set_container(false);
     ui.set_child_name(Default::default());
     ui.set_context(Default::default());
+    ui.set_series_count(0);
     ui.set_confirming(false);
     ui.set_character_rows(Default::default());
     ui.set_portraits(Default::default());
@@ -311,6 +312,10 @@ impl Picker {
             .iter()
             .map(|&i| display(&self.characters.rows[i]))
             .collect::<Vec<_>>();
+        let series = self.chosen.iter()
+            .map(|&i| text(&self.characters.rows[i], "seriesId"))
+            .collect::<std::collections::HashSet<_>>();
+        ui.set_series_count(series.len() as i32);
         ui.set_choice(titles.join(", ").into());
     }
     pub(super) fn toggle_character(&mut self, ui: &AssetActions, i: usize) {
@@ -401,13 +406,6 @@ pub(super) fn submit(app: &Trial, db: &Library, state: Shared) {
             return;
         }
         let rows = p.chosen.iter().map(|&i| &c.rows[i]).collect::<Vec<_>>();
-        if !ui.get_confirming()
-            && (ui.get_op() == "character-correct"
-                || rows.iter().any(|v| v["seriesId"] != rows[0]["seriesId"]))
-        {
-            ui.set_confirming(true);
-            return;
-        }
         if !c.source.is_null() {
             data["source"] = target(&c.source);
         }
@@ -637,6 +635,10 @@ pub(super) fn attach(app: &Trial, state: Shared, db: Rc<Library>) {
                     }
                     p.chosen = vec![idx];
                     p.present_character(&ui);
+                    if ui.get_op() == "character-correct" {
+                        ui.set_confirming(true);
+                        return;
+                    }
                     drop(p);
                     ui.invoke_submit();
                 }

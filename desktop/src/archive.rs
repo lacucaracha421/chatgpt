@@ -863,6 +863,17 @@ fn tags(app: &Trial, session: Rc<RefCell<Session>>) {
         ui.set_tag_mode(if index >= 0 { "edit-tags".into() } else { mode });
     });
     let weak = app.as_weak();
+    app.global::<Archive>().on_filter_tags(move |query| {
+        let app = weak.unwrap();
+        let ui = app.global::<Archive>();
+        let q = query.trim().to_lowercase();
+        let matches = ui.get_tags().iter().enumerate()
+            .filter(|(_, tag)| tag.name.to_lowercase().contains(&q))
+            .map(|(i, _)| i as i32).collect::<Vec<_>>();
+        ui.set_tag_matches(ModelRc::new(VecModel::from(matches)));
+        ui.set_tag_filtered(!q.is_empty());
+    });
+    let weak = app.as_weak();
     app.global::<Archive>().on_choose_tag(move |index| {
         let app = weak.unwrap();
         let ui = app.global::<Archive>();

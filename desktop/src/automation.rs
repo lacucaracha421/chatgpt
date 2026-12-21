@@ -46,7 +46,10 @@ fn rows(ui: &Automation, list: &Value) {
             }
         })
         .collect::<Vec<_>>();
-    ui.set_learning(learning);
+    let count: u64 = list.as_array().into_iter().flatten()
+        .filter_map(|row| row["undoable"].as_u64()).sum();
+    ui.set_undoable(count.min(i32::MAX as u64) as i32);
+    ui.set_learning(learning || count > 0);
     ui.set_rows(ModelRc::new(VecModel::from(rows)));
 }
 
@@ -391,6 +394,7 @@ pub fn attach(
                 Ok(data) if op == "progress" => progress(&ui, &data),
                 Ok(data) if op == "clear" => {
                     ui.set_learning(false);
+                    ui.set_undoable(0);
                     ui.set_note(format!("확인 전 학습 인식 분류 {data}건 해제 완료").into());
                 }
                 Ok(data) => present(&ui, &data),

@@ -1681,7 +1681,11 @@ pub fn run(app: &Trial, folder: PathBuf) {
             delay(60).await;
             capture(app,&folder.join("note-sections.jpg"));
             section("choose",1);
-            n.set_delete_section(true);
+            let before_deletion=n.get_body();
+            section("delete",0);
+            assert!(n.get_section_undo() && !n.get_body().contains("## 준비"));
+            section("undo",0);
+            assert_eq!(n.get_body(),before_deletion);
             section("delete",0);
             section("close",0);
             let edited=n.get_body();
@@ -2687,14 +2691,14 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     delay(80).await;
     assert!(ui.get_tags().iter().any(|t| t.name == "산책" && t.chosen));
     capture(app, &folder.join("archive-tags.jpg"));
-    let center = app.get_view_width() / 2.;
-    let middle = app.get_view_height() / 2.;
-    click(app, center - 110., middle - 66., PointerEventButton::Left);
+    let right = app.get_view_width();
+    click(app, right - 266., 187., PointerEventButton::Left);
     assert!(ui.get_tag_changed());
     app.window().dispatch_event(WindowEvent::KeyPressed {
         text: "풍경".into(),
     });
-    click(app, center + 170., middle + 220., PointerEventButton::Left);
+    delay(80).await;
+    click(app, right - 50., 266., PointerEventButton::Left);
     wait("archive tag replacement", || {
         !ui.get_busy() && ui.get_tiles().row_data(0).unwrap().tags == "풍경"
     })
@@ -2729,12 +2733,8 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     viewer(242., 25.);
     viewer(310., 73.);
     assert_eq!(ui.get_viewer_menu(), "import");
-    click(
-        app,
-        app.get_view_width() / 2. + 146.,
-        app.get_view_height() / 2. + 60.,
-        PointerEventButton::Left,
-    );
+    delay(80).await;
+    viewer(294., 207.);
     wait("archive copy", || !ui.get_busy()).await;
     assert_eq!(
         assets
@@ -2841,13 +2841,13 @@ async fn check_links(
     links.invoke_act("filter".into(), "all".into());
     delay(90).await;
     capture(app, &folder.join("links.jpg"));
-    links.set_deleting(url.clone());
-    board.invoke_back();
-    assert!(links.get_deleting().is_empty() && links.get_total() == 1);
-    links.set_deleting(url.clone());
     links.invoke_act("delete".into(), url);
     wait("delete link", || !board.get_busy()).await;
     assert_eq!(links.get_total(), 0);
+    assert!(links.get_can_undo());
+    links.invoke_act("undo".into(), "".into());
+    wait("undo link deletion", || !board.get_busy()).await;
+    assert_eq!(links.get_total(), 1);
     board.invoke_back();
     delay(60).await;
     println!("Link notebook, drop, normalized duplicate, restore, copy, filter and delete passed");
@@ -3033,7 +3033,6 @@ async fn check_album(app: &Trial, folder: &std::path::Path) {
     assert!(ui.get_original().size().width > 0);
     ui.set_face(0);
     app.set_allow_asset_edit(true);
-    ui.set_confirm(true);
     delay(340).await;
     capture(app, &folder.join("card-detail.jpg"));
     act("move", "");
@@ -3046,10 +3045,16 @@ async fn check_album(app: &Trial, folder: &std::path::Path) {
     capture(app, &folder.join("card-trash.jpg"));
     ui.set_index(0);
     delay(80).await;
-    ui.set_confirm(true);
     act("move", "");
     wait("restore card", idle).await;
     assert_eq!(app.get_album_rows().row_count(), 0);
+    assert!(ui.get_can_undo());
+    act("undo", "");
+    wait("undo card restore", idle).await;
+    assert_eq!(app.get_album_rows().row_count(), 1);
+    ui.set_index(0);
+    act("move", "");
+    wait("restore after undo", idle).await;
     act("switch", "");
     wait("restored listing", idle).await;
     assert!(app.get_album_rows().iter().any(|r| r.tier == "UR"));

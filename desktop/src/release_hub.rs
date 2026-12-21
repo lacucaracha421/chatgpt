@@ -173,7 +173,23 @@ fn project(ui: &ReleaseHub, data: &Data) {
             .into(),
     );
     ui.set_cards(ModelRc::new(VecModel::from(cards)));
+    if ui.get_can_undo() {
+        preview_read(ui, data);
+    }
     ui.set_revision(ui.get_revision().wrapping_add(1));
+}
+
+fn preview_read(ui: &ReleaseHub, data: &Data) {
+    ui.set_unread(0);
+    let cards = ui.get_cards();
+    for (i, mut card) in cards.iter().enumerate() {
+        if card.unread > 0 {
+            card.unread = 0;
+            card.note = Default::default();
+            card.detail = data.items[card.source_index as usize].detail.as_str().into();
+            cards.set_row_data(i, card);
+        }
+    }
 }
 
 type Events = BTreeMap<String, Vec<String>>;
@@ -328,10 +344,50 @@ pub fn attach(
     });
     bind_art(app, root.clone(), state.clone());
     let weak = app.as_weak();
+    // Keep exactly the events visible at the time of the bulk action. The
+    // authority only supports acknowledgements, so defer that write until expiry.
+    let pending = RefCell::new(None::<Request>);
+    let timer = slint::Timer::default();
     ui.on_request(move |op, id| {
         let app = weak.unwrap();
         let ui = app.global::<ReleaseHub>();
+        let commit = op == "commit";
+        if op == "undo" && pending.borrow_mut().take().is_some() {
+            timer.stop();
+            ui.set_can_undo(false);
+            project(&ui, &state.borrow());
+            ui.set_message("읽음 처리 취소".into());
+            return;
+        }
         if op == "close" {
+            timer.stop();
+            ui.set_can_undo(false);
+            if let Some(original) = pending.borrow_mut().take() {
+                #[cfg(feature = "home-account")]
+                {
+                    let editor = writer();
+                    let path = root.clone();
+                    let weak = app.as_weak();
+                    let (tx, rx) = futures_channel::oneshot::channel();
+                    std::thread::spawn(move || {
+                        let result =
+                            crate::asset_actions::editing::editor(path, editor).and_then(|ed| {
+                                ed.inner
+                                    .pc_release_read(original.books, original.events)
+                                    .map_err(|_| "알림 확인 실패")
+                            });
+                        let _ = tx.send(result);
+                    });
+                    slint::spawn_local(async move {
+                        if !matches!(rx.await, Ok(Ok(()))) {
+                            if let Some(app) = weak.upgrade() {
+                                app.set_notes_status("신간 알림 읽음 처리 실패".into());
+                            }
+                        }
+                    })
+                    .unwrap();
+                }
+            }
             epoch.fetch_add(1, Ordering::Relaxed);
             ui.set_cards(Default::default());
             ui.set_busy(false);
@@ -340,7 +396,12 @@ pub fn attach(
             *state.borrow_mut() = Default::default();
             return;
         }
-        if !ui.get_opened() || app.get_private_mode() || ui.get_busy() {
+        if !commit
+            && (!ui.get_opened()
+                || app.get_private_mode()
+                || ui.get_busy()
+                || pending.borrow().is_some())
+        {
             return;
         }
         let mut req = Request {
@@ -371,6 +432,14 @@ pub fn attach(
                 }
             }
         }
+        if commit {
+            let Some(original) = pending.borrow_mut().take() else {
+                return;
+            };
+            timer.stop();
+            ui.set_can_undo(false);
+            req = original;
+        }
         ui.set_message(Default::default());
         if root.is_none() {
             if req.books && !req.events.is_empty() {
@@ -386,6 +455,24 @@ pub fn attach(
         }
         if !app.get_allow_asset_edit() {
             ui.set_message("읽기 전용 · 일정 목록에서 저장된 날짜 확인 가능".into());
+            return;
+        }
+        if op == "all" {
+            pending.replace(Some(req));
+            ui.set_can_undo(true);
+            ui.set_message("모두 읽음 처리".into());
+            preview_read(&ui, &state.borrow());
+            let weak = app.as_weak();
+            timer.start(
+                slint::TimerMode::SingleShot,
+                std::time::Duration::from_secs(8),
+                move || {
+                    if let Some(app) = weak.upgrade() {
+                        app.global::<ReleaseHub>()
+                            .invoke_request("commit".into(), Default::default());
+                    }
+                },
+            );
             return;
         }
         let ticket = epoch.fetch_add(1, Ordering::Relaxed) + 1;
@@ -434,7 +521,7 @@ pub fn attach(
             match result {
                 Ok(Update::BooksRead(events)) => books_read(&ui, &mut state.borrow_mut(), &events),
                 Ok(Update::Snapshot(mut data, msg)) => {
-                    if op == "read" || op == "all" {
+                    if op == "read" || commit {
                         let old = state.borrow();
                         let order: HashMap<_, _> = old
                             .items
@@ -464,6 +551,9 @@ pub fn attach(
                     }
                 }
                 Err(e) => {
+                    if commit {
+                        project(&ui, &state.borrow());
+                    }
                     ui.set_message(e.into());
                 }
             }

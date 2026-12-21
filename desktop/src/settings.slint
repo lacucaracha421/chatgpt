@@ -65,6 +65,7 @@ export global Automation {
     in property <bool> inbox;
     in property <bool> apply;
     in property <bool> learning;
+    in property <int> undoable;
     in property <string> folder;
     in property <string> latest;
     in property <string> tag-model;
@@ -294,11 +295,11 @@ component AutomationPanel inherits Rectangle {
         }
         if Automation.learning && root.series!="": Rectangle {
             y:parent.height - 84px;height:84px;
-            if !root.confirm: Action {x:0px;y:40px;width:208px;height:34px;label:"학습 인식 분류 되돌리기";enabled:root.ready;trigger=>{root.confirm=true;}}
+            if !root.confirm: Action {x:0px;y:40px;width:208px;height:34px;label:"학습 인식 분류 되돌리기";enabled:root.ready && Automation.undoable>0;trigger=>{root.confirm=true;}}
             if root.confirm: Rectangle {
-                Hint {y:0px;text:"이 시리즈에서 학습 인식으로 분류한 미확인 항목만 해제합니다. 직접 판정한 항목은 유지됩니다.";}
+                Hint {y:0px;text:root.name + " · 학습 인식 미확인 " + Automation.undoable + "건만 해제 · 직접 판정 유지";}
                 Action {x:0px;y:40px;width:88px;height:34px;label:"취소";trigger=>{root.confirm=false;}}
-                Action {x:96px;y:40px;width:112px;height:34px;label:"분류 해제";destructive:true;enabled:root.ready;trigger=>{root.confirm=false;Automation.run("clear",root.series);}}
+                Action {x:96px;y:40px;width:198px;height:34px;label:"미확인 " + Automation.undoable + "건 해제";destructive:true;enabled:root.ready && Automation.undoable>0;trigger=>{root.confirm=false;Automation.run("clear",root.series);}}
             }
         }
     }
@@ -306,33 +307,128 @@ component AutomationPanel inherits Rectangle {
 }
 
 component CatalogTools inherits Rectangle {
+    private property <string> replacement;
     callback back();
-    private property <int> confirm:-1;
+    in-out property <int> confirm: -1;
+    private property <length> row0-h: root.confirm == 0 ? 238px : 116px;
+    private property <length> row1-y: 4px + root.row0-h + 8px;
+    private property <length> row1-h: root.confirm == 1 ? 196px : 116px;
+    private property <length> row2-y: root.row1-y + root.row1-h + 8px;
+    private property <length> row2-h: 116px;
     Heading {y:0px; label:"카탈로그 관리";}
-    Action {x:parent.width - 100px;y:0px;width:100px;height:32px;label:"망가 설정";icon:"M10 3L5 8L10 13";trigger=>{root.back();}}
-    for name[i] in ["VCK 폴더","일본어 체크포인트","원격 망가 이미지 캐시"]: Rectangle {
-        y:52px + i*124px;height:120px;
-        Text {x:0px; y:0px; height:36px; text:name; font-size:Graphite.body;font-weight:600;color:Graphite.ink;vertical-alignment:center;}
-        Text {x:0px; y:44px; height:58px; wrap:word-wrap;color:Graphite.muted;font-size:Graphite.label;
-            text:i==0 ? (Comics.catalog-missing ? "VCK 데이터와 한국어 태그를 이 라이브러리로 복사합니다." :
-                "선택한 VCK 폴더의 데이터로 현재 카탈로그를 교체합니다. 북마크는 유지됩니다.") :
-                i==1 ? "다음 갱신에서 일본어 수집을 다시 시작합니다. 기존 작품과 한국어 진행 기록은 유지됩니다." :
-                "저장된 원격 표지와 페이지를 삭제합니다. 다시 열면 이미지를 내려받습니다.";}
-        if root.confirm!=i: Action {
-            x:parent.width - 114px;y:0px;width:114px;height:32px;
-            label:i==0 ? (Comics.catalog-missing ? "가져오기" : "교체") : i==1 ? "재설정" : "캐시 삭제";
-            enabled:Comics.tools-ready && !(i==1 && Comics.catalog-missing);
-            trigger=>{if i==0 && Comics.catalog-missing {Comics.maintain-catalog("install","");} else {root.confirm=i;}}
+    Action {x:parent.width - 100px;y:0px;width:100px;height:32px;label:"망가 설정";icon:"M10 3L5 8L10 13";trigger=>{root.confirm=-1;root.back();}}
+    Flickable {
+        x:0px; y:44px; width:parent.width; height:max(0px, parent.height - 88px);
+        content-width:self.width;
+        content-height:max(self.height, root.row2-y + root.row2-h + 8px);
+
+        // Row 0: VCK Folder
+        Rectangle {
+            x:0px; y:4px; width:parent.width; height:root.row0-h;
+            Text {x:0px; y:0px; height:36px; text:"VCK 폴더"; font-size:Graphite.body; font-weight:600; color:Graphite.ink; vertical-alignment:center;}
+            Text {
+                x:0px; y:42px; width:parent.width; height:52px; wrap:word-wrap; color:Graphite.muted; font-size:Graphite.label;
+                text:Comics.catalog-missing ? "VCK 데이터와 한국어 태그를 이 라이브러리로 복사합니다."
+                    : "선택한 VCK 폴더의 데이터로 현재 카탈로그를 교체합니다. 북마크는 유지됩니다.";
+            }
+            if root.confirm != 0: Action {
+                x:parent.width - 114px; y:2px; width:114px; height:32px;
+                label:Comics.catalog-missing ? "가져오기" : "교체";
+                enabled:Comics.tools-ready; busy:Comics.tools-busy;
+                trigger=>{
+                    if Comics.catalog-missing {Comics.maintain-catalog("install","");}
+                    else {root.replacement = Comics.choose-catalog(); if root.replacement != "" {root.confirm = 0;}}
+                }
+            }
+            if root.confirm == 0: Rectangle {
+                x:0px; y:96px; width:parent.width; height:130px;
+                border-radius:Graphite.control-radius; background:Graphite.surface;
+                border-width:1px; border-color:Graphite.ochre.with-alpha(0.55);
+                Text {
+                    x:12px; y:10px; width:parent.width - 24px; height:19px;
+                    text:"현재 DB  " + Comics.current-catalog;
+                    font-size:Graphite.meta; color:Graphite.ink; overflow:elide;
+                }
+                Text {
+                    x:12px; y:29px; width:parent.width - 24px; height:19px;
+                    text:"새 VCK 폴더  " + root.replacement;
+                    font-size:Graphite.meta; color:Graphite.secondary; overflow:elide;
+                }
+                Text {x:12px;y:55px;width:parent.width - 24px;height:22px;
+                    text:"기존 북마크와 개인 설정 유지";color:Graphite.secondary;font-size:Graphite.label;}
+                Action {
+                    x:parent.width - 230px; y:88px; width:80px; height:30px;
+                    label:"취소"; trigger=>{root.confirm = -1;}
+                }
+                Action {
+                    x:parent.width - 144px; y:88px; width:132px; height:30px;
+                    label:"카탈로그 교체"; enabled:Comics.tools-ready; destructive:true; active:true;
+                    trigger=>{root.confirm = -1; Comics.maintain-catalog("replace",root.replacement);}
+                }
+            }
+            Rectangle {y:parent.height - 1px; height:1px; background:Graphite.border;}
         }
-        if root.confirm==i: Rectangle {
-            x:parent.width - 220px;y:0px;width:220px;height:34px;
-            Action {x:0px;width:84px;height:32px;label:"취소";trigger=>{root.confirm=-1;}}
-            Action {x:88px;width:132px;height:32px;label:["교체할 폴더 선택","재설정 확인","삭제 확인"][i];
-                enabled:Comics.tools-ready;destructive:true;trigger=>{root.confirm=-1;Comics.maintain-catalog(["replace","reset","clear"][i],"");}}
+
+        // Row 1: Japanese Checkpoint (inline reset + effects)
+        Rectangle {
+            x:0px; y:root.row1-y; width:parent.width; height:root.row1-h;
+            Text {x:0px; y:0px; height:36px; text:"일본어 체크포인트"; font-size:Graphite.body; font-weight:600; color:Graphite.ink; vertical-alignment:center;}
+            Text {
+                x:0px; y:42px; width:parent.width; height:52px; wrap:word-wrap; color:Graphite.muted; font-size:Graphite.label;
+                text:"다음 갱신에서 일본어 수집을 다시 시작합니다. 기존 작품과 한국어 진행 기록은 유지됩니다.";
+            }
+            if root.confirm != 1: Action {
+                x:parent.width - 114px; y:2px; width:114px; height:32px;
+                label:"재설정"; enabled:Comics.tools-ready && !Comics.catalog-missing; busy:Comics.tools-busy;
+                trigger=>{root.confirm = 1;}
+            }
+            if root.confirm == 1: Rectangle {
+                x:0px; y:96px; width:parent.width; height:88px;
+                border-radius:Graphite.control-radius; background:Graphite.surface;
+                border-width:1px; border-color:Graphite.ochre.with-alpha(0.55);
+                Text {
+                    x:12px; y:10px; width:parent.width - 24px; height:19px;
+                    text:"• 초기화: 일본어 수집 체크포인트 (다음 갱신에서 처음부터 다시 수집)";
+                    font-size:Graphite.meta; color:Graphite.ink; overflow:elide;
+                }
+                Text {
+                    x:12px; y:30px; width:parent.width - 24px; height:19px;
+                    text:"• 유지됨: 기존 작품 목록, 북마크, 한국어 수집 체크포인트";
+                    font-size:Graphite.meta; color:Graphite.secondary; overflow:elide;
+                }
+                Action {
+                    x:parent.width - 216px; y:50px; width:80px; height:30px;
+                    label:"취소"; trigger=>{root.confirm = -1;}
+                }
+                Action {
+                    x:parent.width - 130px; y:50px; width:118px; height:30px;
+                    label:"재설정 확인"; enabled:Comics.tools-ready; destructive:true; active:true;
+                    trigger=>{root.confirm = -1; Comics.maintain-catalog("reset","");}
+                }
+            }
+            Rectangle {y:parent.height - 1px; height:1px; background:Graphite.border;}
         }
-        Rectangle {y:112px;height:1px; background:Graphite.border;}
+
+        // Row 2: Remote Manga Image Cache (direct 1-click clear)
+        Rectangle {
+            x:0px; y:root.row2-y; width:parent.width; height:root.row2-h;
+            Text {x:0px; y:0px; height:36px; text:"원격 망가 이미지 캐시"; font-size:Graphite.body; font-weight:600; color:Graphite.ink; vertical-alignment:center;}
+            Text {
+                x:0px; y:42px; width:parent.width; height:52px; wrap:word-wrap; color:Graphite.muted; font-size:Graphite.label;
+                text:"저장된 원격 표지와 페이지 캐시를 즉시 삭제합니다. 다시 열면 자동으로 내려받으며 작품·북마크는 유지됩니다.";
+            }
+            Action {
+                x:parent.width - 114px; y:2px; width:114px; height:32px;
+                label:"캐시 삭제"; enabled:Comics.tools-ready; busy:Comics.tools-busy;
+                trigger=>{root.confirm = -1; Comics.maintain-catalog("clear","");}
+            }
+            Rectangle {y:parent.height - 1px; height:1px; background:Graphite.border;}
+        }
     }
-    Hint {y:438px; text:Comics.tools-busy ? "카탈로그 작업 중" : Comics.tools-ready ? Comics.tools-message : "진행 중인 작업이나 망가 상세를 닫은 뒤 사용 가능";}
+    Hint {
+        y:parent.height - 36px; height:32px;
+        text:Comics.tools-busy ? "카탈로그 작업 중" : Comics.tools-ready ? Comics.tools-message : "진행 중인 작업이나 망가 상세를 닫은 뒤 사용 가능";
+    }
 }
 
 export component SettingsPage inherits Rectangle {
@@ -382,7 +478,8 @@ export component SettingsPage inherits Rectangle {
     private property <int> section:initial-section;
     private property <bool> policy;
     private property <bool> catalog-tools;
-    changed section => {policy=false;catalog-tools=false;Connection.close();PcTools.close();}
+    private property <int> catalog-confirm: -1;
+    changed section => {policy=false;catalog-tools=false;catalog-confirm=-1;Connection.close();PcTools.close();}
     private property <[string]> sections: ["자주 쓰는 것", "자동 작업", "화면", "라이브러리", "연결", "망가", "정보", "시스템"];
     private property <[string]> icons: [
         "M8 1L10 5.5L15 6L11 9.5L12.5 14.5L8 12L3.5 14.5L5 9.5L1 6L6 5.5Z",
@@ -405,7 +502,8 @@ export component SettingsPage inherits Rectangle {
         key-pressed(e) => {
             if e.text == Key.Escape && PcTools.page!="" {PcTools.back();}
             else if e.text == Key.Escape && Connection.page!=0 {Connection.back();}
-            else if e.text == Key.Escape && root.catalog-tools {root.catalog-tools=false;}
+            else if e.text == Key.Escape && root.catalog-tools && root.catalog-confirm >= 0 {root.catalog-confirm = -1;}
+            else if e.text == Key.Escape && root.catalog-tools {root.catalog-tools=false; root.catalog-confirm=-1;}
             else if e.text == Key.Escape && root.policy {root.policy=false;}
             else if e.text == Key.Escape {root.back();}
             else if e.text == Key.F8 {root.privacy();}
@@ -659,7 +757,8 @@ export component SettingsPage inherits Rectangle {
                     privacy=>{root.privacy();}
                 }
                 if root.section == 5 && root.catalog-tools: CatalogTools {
-                    back=>{root.catalog-tools=false;keys.focus();}
+                    confirm <=> root.catalog-confirm;
+                    back=>{root.catalog-tools=false;root.catalog-confirm=-1;keys.focus();}
                 }
                 if root.section == 5 && !root.policy && !root.catalog-tools: Rectangle {
                     init => {if Comics.editable {Comics.schedule(false,0);}}

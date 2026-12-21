@@ -16,7 +16,6 @@ struct Batch {
     files: Vec<PathBuf>,
     report: results::Report,
     target: String,
-    album: bool,
 }
 type Pending = Rc<RefCell<Batch>>;
 
@@ -151,7 +150,7 @@ fn drag_out(app: &Trial, pending: &Pending, library: &Library) {
     );
 }
 
-pub(super) fn attach(app: &Trial, library: Rc<Library>) {
+pub(super) fn attach(app: &Trial, library: Rc<Library>, picker: super::Shared) {
     let ui = app.global::<Transfer>();
     let pending = Pending::default();
     #[cfg(all(windows, feature = "home-account"))]
@@ -235,8 +234,10 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
         ui.set_dragging(true);
     });
     let (weak, state) = (app.as_weak(), pending.clone());
+    let drop_db = library.clone();
     ui.on_release(move || {
         // Let Slint deliver the final pointer move to the target binding.
+        let (db, picker) = (drop_db.clone(), picker.clone());
         let (view, state) = (weak.clone(), state.clone());
         Timer::single_shot(Duration::from_millis(12), move || {
             let Some(app) = view.upgrade() else {
@@ -262,10 +263,29 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
                 );
                 return;
             }
+            if ui.get_album() {
+                let actions = app.global::<AssetActions>();
+                let ids = std::mem::take(&mut state.borrow_mut().ids);
+                let target = ui.get_key().to_string();
+                clear(&app, &state);
+                if !actions.get_op().is_empty() || ids.is_empty() {
+                    return;
+                }
+                let generation = picker.borrow().generation + 1;
+                picker.replace(super::Picker {
+                    generation,
+                    session: app.get_session(),
+                    dropped: true,
+                    ..Default::default()
+                });
+                actions.set_count(ids.len() as i32);
+                actions.set_op("album-add".into());
+                db.run(&app, picker, "album-add".into(), Some((ids, target)));
+                return;
+            }
             {
                 let mut batch = state.borrow_mut();
                 batch.target = ui.get_key().to_string();
-                batch.album = ui.get_album();
             }
             ui.set_dragging(false);
             ui.set_open(true);

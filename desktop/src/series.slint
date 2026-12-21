@@ -25,6 +25,7 @@ export global SeriesHub {
     in property <int> member-count;
     in property <bool> has-extras;
     in property <string> group-name;
+    in-out property <bool> series-crumb-visible;
     out property <bool> at-root: current.id == "" || filter == "extras";
     out property <bool> popover: dialog == "series-add" || dialog == "series-organize" || dialog == "series-help";
     out property <length> anchor-x;
@@ -119,6 +120,8 @@ export global SeriesHub {
         dialog = "";
         destination = "";
         problem = "";
+        anchor-x = 0px;
+        anchor-y = 0px;
     }
     public function ask(action:string) {
         if saving {return;}
@@ -164,7 +167,9 @@ export component SeriesToolbar inherits Rectangle {
     in property <[int]> selection;
     private property <bool> compact: self.width < 540px;
     private property <bool> detail: !SeriesHub.at-root;
-    private property <bool> promote: SeriesHub.current.kind == "extras" && SeriesHub.editable;
+    private property <bool> crumb-shown: root.detail && !root.compact;
+    init => { SeriesHub.series-crumb-visible = root.crumb-shown; }
+    changed crumb-shown => { SeriesHub.series-crumb-visible = root.crumb-shown; }
     private property <string> name: detail ? (SeriesHub.current.kind == "extras" ? "미지정" : SeriesHub.current.name) : SeriesHub.name;
     private property <int> count: detail ? matching : SeriesHub.total;
     clip:true;
@@ -203,7 +208,7 @@ export component SeriesToolbar inherits Rectangle {
     }
     Action {
         x:count.x + count.width + 4px; y:12px; width:28px; height:Graphite.tool-height;
-        label:!root.detail || root.promote ? "시리즈 더보기" : SeriesHub.current.kind == "group" ? "그룹 더보기" : "캐릭터 더보기";
+        label:!root.detail || SeriesHub.current.kind == "extras" ? "시리즈 더보기" : SeriesHub.current.kind == "group" ? "그룹 더보기" : "캐릭터 더보기";
         icon:"M2 8H4 M7 8H9 M12 8H14"; icon-only:true; busy:!root.available;
         trigger=>{if !root.detail || SeriesHub.current.kind=="extras" {SeriesHub.ask("series");} else {SeriesHub.edit(SeriesHub.current);}}
     }
@@ -227,18 +232,12 @@ export component SeriesToolbar inherits Rectangle {
     }
     add := Action {
         visible:SeriesHub.editable;
-        width:!SeriesHub.editable ? 0px : root.compact ? 32px : 80px; x:root.width - self.width - (root.promote ? (root.compact ? 38px : 90px) : 0px);
+        width:!SeriesHub.editable ? 0px : root.compact ? 32px : 80px; x:root.width - self.width;
         y:10px; height:32px; label:"추가"; icon-only:root.compact;
         icon:"M8 2V14 M2 8H14"; active:SeriesHub.dialog=="series-add"; busy:!root.available;
         if !root.compact: Path {x:parent.width - 13px; width:11px; height:11px; viewbox-width:16; viewbox-height:16;
             commands:"M2 5L8 11L14 5"; fill:transparent; stroke:Graphite.secondary; stroke-width:1.6px;}
         trigger=>{SeriesHub.popup("series-add",self.absolute-position.x+self.width,self.absolute-position.y+self.height);}
-    }
-    if root.promote: Action {
-        x:add.x + add.width + 4px; width:root.compact ? 32px : 86px; height:32px; y:10px;
-        label:"캐릭터로"; icon:"M8 2V14 M2 8H14"; icon-only:root.compact;
-        active:true; enabled:root.available && root.selection.length>0 && root.selection.length<=200;
-        trigger=>{SeriesHub.promote(root.selection);}
     }
 }
 
@@ -440,10 +439,10 @@ export component SeriesShelf inherits Rectangle {
         private property <length> left-limit: max(0px, parent.width - root.switch-w - (root.switch-w > 0px ? 10px : 0px));
         private property <bool> review: SeriesHub.at-root && SeriesHub.editable && SeriesHub.filter == "unclassified";
 
-        // Inside a group: quick back + 그룹 전체
+        // Inside a group: quick back (only when series crumb is hidden) + 그룹 전체
         if root.in-group: HorizontalLayout {
             x: 0px; y: 6px; width: parent.left-limit; height: 32px; spacing: 6px; alignment: start;
-            Action {
+            if !SeriesHub.series-crumb-visible: Action {
                 width: 76px; height: 32px; label: "전체로"; icon: "M10 3L5 8L10 13"; busy: !root.ready;
                 trigger => { SeriesHub.select("all", ""); }
                 shortcut(e) => { root.shortcut(e) }
@@ -861,6 +860,7 @@ export component SeriesDialog inherits Rectangle {
     private property <bool> selection:op == "selection";
     private property <bool> adding:op == "create" || op == "manual" || op == "group-create";
     private property <bool> settings:character || group;
+    private property <bool> inspector:character || op == "tags" || op == "description";
     private property <bool> confirm:op == "register" || op == "move" || op == "convert" || op == "unregister" ||
         op == "group-delete" || op == "group-remove" || op == "reference-remove";
     private property <bool> choosing:op == "choose-series" || op == "group-add" || op == "reference-add" || op == "thumbnail";
@@ -870,7 +870,10 @@ export component SeriesDialog inherits Rectangle {
     private property <length> scroll;
     private property <length> ref-offset;
     private property <int> cursor:-1;
+    private property <int> menu-cursor:-1;
     private property <int> ref-index:-1;
+    private property <string> pending-reference;
+    private property <string> pending-character;
     private property <string> destination-name;
     private property <string> draft-name;
     private property <string> edited-name;
@@ -890,10 +893,44 @@ export component SeriesDialog inherits Rectangle {
         op == "convert" ? field.text == item.name && field.text != "" : confirm ||
         ((adding || settings) && field.text != "" && (!settings || field.text != item.name || (group && SeriesHub.group-changed))));
     private property <bool> show-submit:authorized && (confirm || adding || settings || op == "description");
-    background:#00000080;
+    private property <length> selection-menu-height: 42px + 9px + 8px +
+        (selection-ok(0) ? 32px : 46px) + (selection-ok(1) ? 32px : 46px) +
+        (selection-ok(2) ? 32px : 46px) + (selection-ok(3) ? 32px : 46px) +
+        (selection-ok(4) ? 32px : 46px) + 8px;
+    background:root.selection ? transparent : root.inspector || root.group-editor ? #00000040 : #00000080;
+    pure function selection-ok(i:int) -> bool {
+        if !SeriesHub.editable || safe-only || !root.has-selection { return false; }
+        if i == 0 { return SeriesHub.selection-count <= 200; }
+        if i == 1 { return SeriesHub.members.length > 0; }
+        if i == 2 { return SeriesHub.selection-count == 1 && SeriesHub.members.length > 0; }
+        if i == 3 { return SeriesHub.selection-count == 1; }
+        return true;
+    }
+    pure function selection-reason(i:int) -> string {
+        if safe-only { return "NSFW 필터 해제 필요"; }
+        if !SeriesHub.editable { return "읽기 전용"; }
+        if !root.has-selection { return "이미지 선택 필요"; }
+        if i == 0 && SeriesHub.selection-count > 200 { return "최대 200장까지 가능"; }
+        if i == 1 && SeriesHub.members.length == 0 { return "등록된 캐릭터 없음"; }
+        if i == 2 {
+            if SeriesHub.members.length == 0 { return "등록된 캐릭터 없음"; }
+            if SeriesHub.selection-count != 1 { return "1장 선택 시 가능"; }
+        }
+        if i == 3 && SeriesHub.selection-count != 1 { return "1장 선택 시 가능"; }
+        return "";
+    }
+    function selection-run(i:int) {
+        if !selection-ok(i) { return; }
+        if i == 0 { SeriesHub.compose(true); }
+        else if i == 1 { SeriesHub.ask("reference-add"); }
+        else if i == 2 { SeriesHub.ask("thumbnail"); }
+        else if i == 3 { root.send("hero", "", "selected"); }
+        else { root.send(SeriesHub.filter == "excluded" ? "include" : "exclude", "", ""); }
+    }
     function dismiss() {
         if SeriesHub.saving {return;}
         if op=="tags" {SeriesHub.tag-action(SeriesHub.confirm-tag>=0?"cancel":"close",-1);return;}
+        if op=="description" {tag-return=true;SeriesHub.ask("character");return;}
         if checking {SeriesHub.clear-preview(); SeriesHub.ask(SeriesHub.origin);return;}
         SeriesHub.close();root.finished();
     }
@@ -941,6 +978,14 @@ export component SeriesDialog inherits Rectangle {
     function handle(e:KeyEvent) -> EventResult {
         if e.text == Key.Escape {dismiss();}
         else if e.text == Key.F8 {root.privacy();}
+        else if root.selection {
+            if e.text == Key.UpArrow || e.text == Key.DownArrow {
+                menu-cursor = menu-cursor < 0 ? (e.text == Key.UpArrow ? 4 : 0) :
+                    mod(menu-cursor + (e.text == Key.UpArrow ? 4 : 1), 5);
+            } else if (e.text == Key.Return || e.text == Key.Space) && menu-cursor >= 0 {
+                selection-run(menu-cursor);
+            } else { return reject; }
+        }
         else if e.text == Key.Return {if choosing {pick(cursor);} else if input {apply();}}
         else if choosing && results.length > 0 && (e.text == Key.UpArrow || e.text == Key.DownArrow) {
             cursor = clamp(cursor + (e.text == Key.UpArrow ? -1 : 1),0,results.length - 1);
@@ -951,7 +996,7 @@ export component SeriesDialog inherits Rectangle {
     function reset() {
         field.text = character && tag-return ? edited-name : settings ? item.name : op == "description" ? item.description : op=="manual" ? draft-name : "";
         if character {tag-return=false;}
-        scroll = 0px; cursor = -1;
+        scroll = 0px; cursor = -1; menu-cursor = -1;
         if input && writable {field.focus();} else {keys.focus();}
     }
     init=>{reset();}
@@ -966,17 +1011,72 @@ export component SeriesDialog inherits Rectangle {
     }
     panel := Rectangle {
         visible:!root.checking;
-        width:min(550px,root.width - 32px);
-        height:min(root.height - 24px,root.op=="tags" ? 408px : root.op=="proposal" ? 370px : root.choosing ? 494px : root.character ? 452px :
-            root.selection ? 328px : root.series ? 354px : root.group-editor ? 496px :
-            root.op == "convert" ? 306px : root.confirm ? 256px : 230px);
-        border-radius:Graphite.dialog-radius; border-width:1px; border-color:Graphite.strong;
+        width:root.selection ? min(296px,root.width - 24px) :
+            root.inspector ? clamp(root.width * 0.35,344px,420px) :
+            root.group-editor ? min(404px,root.width - 28px) :
+            min(550px,root.width - 32px);
+        height:root.selection ? min(root.height - 24px,root.selection-menu-height) :
+            root.inspector ? root.height :
+            root.group-editor ? min(root.height - 76px,456px) :
+            min(root.height - 24px,root.op=="proposal" ? 370px : root.choosing ? 494px :
+            root.series ? 354px : root.op == "convert" ? 306px : root.confirm ? 256px : 230px);
+        x:root.selection ? (SeriesHub.anchor-y > 0px ? clamp(SeriesHub.anchor-x,12px,root.width - self.width - 12px) : clamp((root.width - self.width)/2,12px,root.width - self.width - 12px)) :
+            root.inspector ? root.width - self.width :
+            root.group-editor ? clamp(root.width - self.width - 18px,14px,root.width - self.width - 14px) :
+            (root.width - self.width)/2;
+        y:root.selection ? (SeriesHub.anchor-y > 0px ? clamp(SeriesHub.anchor-y,12px,root.height - self.height - 12px) : max(56px,root.height - self.height - 96px)) :
+            root.inspector ? 0px :
+            root.group-editor ? 56px :
+            (root.height - self.height)/2;
+        border-radius:root.inspector ? 0px : Graphite.dialog-radius;
+        border-width:root.inspector ? 0px : 1px;
+        border-color:Graphite.strong;
         background:Graphite.panel;
+        drop-shadow-blur:root.selection || root.group-editor ? 16px : 0px;
+        drop-shadow-offset-y:root.selection || root.group-editor ? 5px : 0px;
+        drop-shadow-color:#00000040;
         TouchArea {scroll-event(_)=>{return accept;}}
-        Text {x:20px; y:14px; height:32px; width:parent.width - 40px; text:root.title; color:Graphite.ink;
-            font-size:Graphite.heading; font-weight:600; vertical-alignment:center; overflow:elide;}
+        if root.inspector: Rectangle {x:0px;y:0px;width:1px;height:parent.height;background:Graphite.strong;}
+        if root.inspector: Rectangle {x:0px;y:51px;width:parent.width;height:1px;background:Graphite.border;}
+        if root.inspector && (root.op=="tags" || root.op=="description"): Action {
+            x:10px;y:10px;width:32px;height:32px;icon-only:true;icon:"M10 3L5 8L10 13";label:"뒤로";
+            busy:SeriesHub.saving;trigger=>{root.dismiss();}shortcut(e)=>{root.handle(e)}
+        }
+        if root.inspector: Action {
+            x:parent.width - 42px;y:10px;width:32px;height:32px;icon-only:true;icon:"M3 3L13 13M13 3L3 13";label:"닫기";
+            busy:SeriesHub.saving;trigger=>{if !SeriesHub.saving {SeriesHub.close();root.finished();}}shortcut(e)=>{root.handle(e)}
+        }
+            if root.group-editor && SeriesHub.name != "": Rectangle {
+            x:20px;y:10px;width:parent.width - (root.group ? 126px : 40px);height:16px;
+            Path {
+                x:0px;y:2px;width:12px;height:12px;viewbox-width:16;viewbox-height:16;fill:transparent;
+                stroke:Graphite.muted;stroke-width:1.4px;commands:"M1 3H6L8 5H15V13H1Z";
+            }
+            Text {x:17px;width:max(0px,parent.width - 17px);height:parent.height;text:SeriesHub.name;font-size:Graphite.caption;color:Graphite.muted;vertical-alignment:center;overflow:elide;}
+        }
+        if root.group: SeriesButton {
+            x:parent.width - 104px;y:16px;width:84px;height:30px;label:"그룹 해제";destructive:true;enabled:root.writable;
+            trigger=>{SeriesHub.ask("group-delete");} shortcut(e)=>{root.handle(e)}
+        }
+        if !root.selection: Text {
+            x:root.inspector && (root.op=="tags" || root.op=="description") ? 46px : 20px;
+            y:root.inspector ? 10px : root.group-editor ? 26px : 14px;
+            height:root.group-editor ? 26px : 32px;
+            width:parent.width - self.x - (root.inspector ? 50px : root.group ? 112px : 20px);
+            text:root.title;color:Graphite.ink;
+            font-size:Graphite.heading;font-weight:600;vertical-alignment:center;overflow:elide;
+        }
+        if root.selection: Rectangle {
+            x:0px;y:0px;width:parent.width;height:36px;
+            Text {x:14px;width:parent.width - 28px;text:"선택한 이미지 " + SeriesHub.selection-count + "장";
+                color:Graphite.muted;font-size:Graphite.meta;font-weight:600;vertical-alignment:center;overflow:elide;}
+            Rectangle {x:0px;y:35px;width:parent.width;height:1px;background:Graphite.border;}
+        }
         Rectangle {
-            visible:root.input; x:20px; y:root.op == "convert" ? 160px : 54px; width:parent.width - 40px; height:34px;
+            visible:root.input;
+            x:20px;
+            y:root.op == "convert" ? 160px : root.inspector ? 64px : root.group-editor ? 60px : 54px;
+            width:parent.width - 40px; height:34px;
             border-radius:Graphite.control-radius; background:Graphite.bg; border-width:1px;
             border-color:field.has-focus ? Graphite.focus : Graphite.strong;
             private property <string> hint:root.choosing ? "이름 검색" : root.op == "convert" ? "확인할 캐릭터 이름 입력" :
@@ -992,6 +1092,11 @@ export component SeriesDialog inherits Rectangle {
                 }
                 edited=>{root.scroll = 0px;root.cursor = -1;}
             }
+        }
+        if root.op=="description": Text {
+            x:20px;y:108px;width:parent.width - 40px;height:40px;wrap:word-wrap;
+            font-size:Graphite.label;color:Graphite.muted;vertical-alignment:top;
+            text:"캐릭터 설정 화면에 표시되는 간단한 메모입니다.";
         }
         if root.series: Rectangle {
             x:20px; y:54px; width:parent.width - 40px; height:205px;
@@ -1022,68 +1127,117 @@ export component SeriesDialog inherits Rectangle {
             SeriesButton {x:138px; y:164px; width:116px; label:"미등록 추가"; enabled:SeriesHub.editable;
                 trigger=>{root.send("extras",root.group-id,"");} shortcut(e)=>{root.handle(e)}}
         }
-        if root.selection: Rectangle {
-            x:20px; y:56px; width:parent.width - 40px; height:180px;
-            for item[i] in [
-                {op:"manual",label:"캐릭터 만들기",ok:SeriesHub.selection-count<=200},
-                {op:"reference-add",label:"레퍼런스에 추가",ok:SeriesHub.members.length>0},
-                {op:"thumbnail",label:"캐릭터 대표 이미지로",ok:SeriesHub.selection-count==1 && SeriesHub.members.length>0},
-                {op:"hero",label:"시리즈 히어로 이미지로",ok:SeriesHub.selection-count==1},
-                {op:SeriesHub.filter == "excluded" ? "include" : "exclude",label:SeriesHub.filter == "excluded" ? "분류 제외 해제" : "분류에서 제외",ok:true}
-            ]: SeriesButton {
-                x:0px; y:i*34px; width:parent.width; enabled:SeriesHub.editable && root.has-selection && item.ok;
-                label:item.label;
-                trigger=>{
-                    if item.op == "include" || item.op == "exclude" {root.send(item.op,"","");}
-                    else if item.op == "hero" {root.send("hero","","selected");}
-                    else if item.op == "manual" {SeriesHub.compose(true);}
-                    else {SeriesHub.ask(item.op);}
+        if root.selection: VerticalLayout {
+            x:6px; y:42px; width:parent.width - 12px; spacing:2px;
+            for entry[i] in [
+                {label:"캐릭터 만들기",icon:"M5 5A3 3 0 1 1 11 5A3 3 0 1 1 5 5 M2 14Q3 9 8 9Q13 9 14 14"},
+                {label:"레퍼런스에 추가",icon:"M2 3H14V13H2Z M5 8H11 M8 5V11"},
+                {label:"캐릭터 대표 이미지로",icon:"M2 3H14V13H2Z M5 6A1 1 0 1 0 7 6A1 1 0 1 0 5 6 M3 12L7 8L10 11L12 9L14 12"},
+                {label:"시리즈 히어로 이미지로",icon:"M8 1L10 6L15 6.5L11 10L12.5 15L8 12L3.5 15L5 10L1 6.5L6 6Z"},
+                {label:SeriesHub.filter == "excluded" ? "분류 제외 해제" : "분류에서 제외",icon:"M8 2A6 6 0 1 0 8 14A6 6 0 1 0 8 2 M4 4L12 12"}
+            ]: VerticalLayout {
+                spacing:0px;
+                if i == 4: Rectangle {
+                    height:9px;
+                    Rectangle {x:4px;y:4px;width:parent.width - 8px;height:1px;background:Graphite.border;}
                 }
-                shortcut(e)=>{root.handle(e)}
+                Rectangle {
+                    private property <bool> ok: root.selection-ok(i);
+                    private property <string> reason: root.selection-reason(i);
+                    height:ok ? 32px : 46px;
+                    border-radius:Graphite.control-radius;
+                    border-width:root.menu-cursor == i ? 1px : 0px;
+                    border-color:Graphite.focus;
+                    background:!ok ? transparent :
+                        row-hit.pressed ? Graphite.pressed :
+                        row-hit.has-hover || root.menu-cursor == i ? Graphite.hover : transparent;
+                    opacity:ok ? 1 : 0.62;
+                    Path {
+                        x:10px; y:ok ? 8px : 7px; width:15px; height:15px; viewbox-width:16; viewbox-height:16;
+                        fill:transparent; stroke:i == 4 && ok && SeriesHub.filter != "excluded" ? Graphite.ochre : Graphite.secondary;
+                        stroke-width:1.4px; commands:entry.icon;
+                    }
+                    Text {
+                        x:33px; y:ok ? 0px : 5px; height:ok ? parent.height : 20px; width:parent.width - 42px;
+                        text:entry.label; color:Graphite.ink; font-size:Graphite.label; font-weight:500;
+                        vertical-alignment:center; overflow:elide;
+                    }
+                    if !ok && reason != "": Text {
+                        x:33px; y:25px; height:16px; width:parent.width - 42px;
+                        text:reason; color:Graphite.faint; font-size:Graphite.caption;
+                        vertical-alignment:center; overflow:elide;
+                    }
+                    row-hit := TouchArea {
+                        enabled:ok; mouse-cursor:pointer;
+                        accessible-role:button; accessible-enabled:ok;
+                        accessible-label:entry.label + (!ok && reason != "" ? ", " + reason : "");
+                        accessible-action-default=>{root.selection-run(i);}
+                        moved=>{root.menu-cursor = i;}
+                        clicked=>{root.selection-run(i);}
+                    }
+                }
             }
         }
         if root.group-editor: Rectangle {
-            x:20px;y:98px;width:parent.width - 40px;height:parent.height - 200px;
-            Text {x:0px;y:0px;height:32px;color:Graphite.secondary;vertical-alignment:center;
-                font-size:Graphite.label;text:"구성원    "+SeriesHub.group-count+"명 선택";}
-            if root.group: SeriesButton {
-                x:parent.width - 96px;y:0px;width:96px;height:32px;label:"그룹 해제";enabled:root.writable;
-                trigger=>{SeriesHub.ask("group-delete");} shortcut(e)=>{root.handle(e)}
+            x:20px;y:104px;width:parent.width - 40px;height:parent.height - 196px;
+            Rectangle {
+                x:0px;y:0px;width:parent.width;height:28px;
+                Text {x:0px;width:self.preferred-width;text:"구성원";font-size:Graphite.caption;font-weight:600;color:Graphite.muted;vertical-alignment:center;}
+                Text {
+                    x:44px;width:self.preferred-width;
+                    text:SeriesHub.group-count + " / " + SeriesHub.group-choices.length + "명 선택";
+                    font-size:Graphite.meta;font-weight:600;color:Graphite.ink;vertical-alignment:center;
+                }
+                if SeriesHub.members.length > SeriesHub.group-choices.length: Text {
+                    x:0px;width:parent.width;horizontal-alignment:right;vertical-alignment:center;
+                    font-size:Graphite.caption;color:Graphite.faint;
+                    text:"타 그룹 " + (SeriesHub.members.length - SeriesHub.group-choices.length) + "명 제외";
+                }
             }
             if SeriesHub.group-choices.length==0: Text {
-                x:0px;y:36px;height:parent.height - self.y;vertical-alignment:center;horizontal-alignment:center;
+                x:0px;y:32px;height:parent.height - self.y;vertical-alignment:center;horizontal-alignment:center;
                 color:Graphite.muted;text:"추가할 수 있는 캐릭터 없음";
             }
             ListView {
-                x:0px;y:36px;width:parent.width;height:parent.height - self.y;
+                x:0px;y:32px;width:parent.width;height:max(0px,parent.height - self.y);
                 for member[i] in SeriesHub.group-choices: Rectangle {
-                    height:40px;width:parent.width;border-radius:Graphite.control-radius;
-                    background:member-hit.has-hover ? Graphite.surface : transparent;
+                    height:38px;width:parent.width;border-radius:Graphite.control-radius;
+                    background:member.checked ? Graphite.selected.with-alpha(0.55) : member-hit.has-hover ? Graphite.hover : transparent;
                     Rectangle {
-                        x:8px;y:11px;width:18px;height:18px;border-radius:4px;
+                        x:8px;y:10px;width:18px;height:18px;border-radius:Graphite.mark-radius;
                         background:member.checked ? Graphite.accent : Graphite.bg;
-                        border-width:1px;border-color:member.checked ? Graphite.accent : Graphite.strong;
+                        border-width:1.5px;border-color:member.checked ? Graphite.accent : Graphite.border-hover;
                         if member.checked:Path {
-                            width:14px;height:14px;viewbox-width:16;viewbox-height:16;
-                            commands:"M2 8L6 12L14 4";fill:transparent;stroke:Graphite.on-accent;stroke-width:2px;
+                            width:12px;height:12px;viewbox-width:16;viewbox-height:16;
+                            commands:"M2 8L6 12L14 4";fill:transparent;stroke:Graphite.on-accent;stroke-width:2.2px;
+                        }
+                    }
+                    Rectangle {
+                        x:34px;y:7px;width:24px;height:24px;border-radius:12px;background:Graphite.surface;clip:true;
+                        if member.cover.width > 0: Image {source:member.cover;width:100%;height:100%;image-fit:cover;}
+                        if member.cover.width <= 0: Path {
+                            width:13px;height:13px;viewbox-width:16;viewbox-height:16;fill:transparent;
+                            stroke:Graphite.muted;stroke-width:1.4px;
+                            commands:"M5 5A3 3 0 1 1 11 5A3 3 0 1 1 5 5 M2 14C2 9 14 9 14 14";
                         }
                     }
                     Text {
-                        x:38px;width:parent.width - 46px;text:member.name;vertical-alignment:center;
-                        color:Graphite.ink;font-size:Graphite.body;overflow:elide;
+                        x:66px;width:max(0px,parent.width - 134px);text:member.name;vertical-alignment:center;
+                        color:Graphite.ink;font-size:Graphite.label;font-weight:member.checked ? 600 : 400;overflow:elide;
+                    }
+                    Text {
+                        x:parent.width - 64px;width:56px;horizontal-alignment:right;vertical-alignment:center;
+                        font-size:Graphite.caption;color:member.checked ? Graphite.ink : Graphite.faint;
+                        text:root.group ? (member.checked ? "이 그룹" : "미소속") : (member.checked ? "포함 예정" : "미소속");
                     }
                     member-hit := TouchArea {
                         enabled:root.writable;mouse-cursor:pointer;accessible-role:checkbox;
-                        accessible-checked:member.checked;accessible-label:member.name;
+                        accessible-checked:member.checked;
+                        accessible-label:member.name + (member.checked ? (root.group ? ", 이 그룹" : ", 포함 예정") : ", 미소속");
                         clicked=>{SeriesHub.toggle-member(i);} accessible-action-default=>{SeriesHub.toggle-member(i);}
                     }
                 }
             }
-        }
-        if root.character && SeriesHub.editable: SeriesButton {
-            x:20px; y:parent.height - 52px; width:min(160px,parent.width - 250px); height:34px;
-            label:"자동 태그 이름";
-            trigger=>{root.edited-name=field.text;root.tag-return=true;SeriesHub.tag-action("open",-1);} shortcut(e)=>{root.handle(e)}
         }
         if root.op=="proposal": Rectangle {
             x:20px; y:54px;width:parent.width - 40px; height:212px;
@@ -1101,18 +1255,22 @@ export component SeriesDialog inherits Rectangle {
             }
         }
         if root.op=="tags": tag-panel := Rectangle {
-            x:20px; y:54px;width:parent.width - 40px; height:parent.height - 154px;
+            x:20px; y:66px;width:parent.width - 40px; height:max(0px,parent.height - (SeriesHub.problem != "" ? 156px : 132px));
             private property <bool> excluded;
             private property <bool> confirm:SeriesHub.confirm-tag>=0 && SeriesHub.confirm-tag<SeriesHub.linked-tags.length;
             private property <int> total:excluded?SeriesHub.excluded-tags.length:SeriesHub.linked-tags.length;
             private property <length> offset;
             if !confirm:Rectangle {
-                for option[i] in ["연결됨  "+SeriesHub.linked-tags.length,"연결을 끊은 태그  "+SeriesHub.excluded-tags.length]:SeriesButton {
-                    x:i*parent.width/2; y:0px;width:parent.width/2 - 4px;label:option;checkable:true; active:tag-panel.excluded==(i==1);
-                    trigger=>{tag-panel.excluded=i==1;tag-panel.offset=0px;}shortcut(e)=>{root.handle(e)}
+                SegmentTrack {
+                    x:0px;y:0px;width:parent.width;height:34px;framed:true;
+                    for option[i] in ["연결됨  "+SeriesHub.linked-tags.length,"연결 끊음  "+SeriesHub.excluded-tags.length]: Action {
+                        x:3px + i*(parent.width - 6px)/2; y:3px; width:(parent.width - 6px)/2; height:28px;
+                        label:option;checkable:true;active:tag-panel.excluded==(i==1);busy:SeriesHub.saving;
+                        trigger=>{tag-panel.excluded=i==1;tag-panel.offset=0px;}shortcut(e)=>{root.handle(e)}
+                    }
                 }
                 area:=Rectangle {
-                    x:0px;y:38px;height:parent.height - 38px;clip:true;
+                    x:0px;y:44px;height:max(0px,parent.height - 44px);clip:true;
                     private property <bool> removed:tag-panel.excluded;
                     private property <int> count:tag-panel.total;
 
@@ -1127,87 +1285,192 @@ export component SeriesDialog inherits Rectangle {
                         enabled:SeriesHub.problem=="";
                         scroll-event(e)=>{tag-panel.offset=clamp(tag-panel.offset - e.delta-y,0px,max(0px,area.count*38px - area.height));return accept;}
                         for i in area.count:Rectangle {
-                            x:0px;y:i*38px - tag-panel.offset;height:38px;
-                            Text {x:6px;width:parent.width - 112px; text:area.removed?SeriesHub.excluded-tags[i]:SeriesHub.linked-tags[i].name; color:Graphite.ink;vertical-alignment:center;overflow:elide;}
-                            SeriesButton {x:parent.width - 100px;width:100px;label:area.removed?"다시 연결":"연결 끊기";enabled:!SeriesHub.tag-loading;
+                            x:0px;y:i*38px - tag-panel.offset;height:34px;
+                            border-radius:Graphite.control-radius;
+                            background:Graphite.surface;
+                            Text {x:10px;width:parent.width - 110px; text:area.removed?SeriesHub.excluded-tags[i]:SeriesHub.linked-tags[i].name; color:Graphite.ink;font-size:Graphite.label;vertical-alignment:center;overflow:elide;}
+                            SeriesButton {x:parent.width - 96px;y:2px;width:90px;height:30px;label:area.removed?"다시 연결":"연결 끊기";enabled:!SeriesHub.tag-loading;
                                 trigger=>{tag-panel.offset=0px;SeriesHub.tag-action(area.removed?"relink":"unlink",i);}shortcut(e)=>{root.handle(e)}}
                         }
                     }
                 }
             }
             if confirm:Rectangle {
-                private property <SeriesOption> tag:SeriesHub.linked-tags[SeriesHub.confirm-tag];
-                Text {x:0px;y:24px;height:38px;width:parent.width;text:parent.tag.name;color:Graphite.ink;overflow:elide;}
-                Text {x:0px;y:72px;height:62px;width:parent.width;wrap:word-wrap;text:"연결을 끊으면 대기 중인 추천 "+parent.tag.id+"장이 사라집니다.\n확정된 분류는 유지됩니다.";color:Graphite.secondary;}
-                SeriesButton {x:parent.width - 206px;y:142px;width:90px;label:"취소";trigger=>{SeriesHub.tag-action("cancel",-1);}shortcut(e)=>{root.handle(e)}}
-                SeriesButton {x:parent.width - 110px;y:142px;width:110px;label:"연결 끊기";active:true;trigger=>{SeriesHub.tag-action("confirm",SeriesHub.confirm-tag);}shortcut(e)=>{root.handle(e)}}
+                Rectangle {
+                    x:0px;y:12px;width:parent.width;height:142px;border-radius:Graphite.control-radius;
+                    background:Graphite.danger.with-alpha(0.08);border-width:1px;border-color:Graphite.danger.with-alpha(0.45);
+                    Text {x:14px;y:14px;height:26px;width:parent.width - 28px;text:SeriesHub.linked-tags[SeriesHub.confirm-tag].name;color:Graphite.ink;font-weight:600;overflow:elide;vertical-alignment:center;}
+                    Text {x:14px;y:44px;height:46px;width:parent.width - 28px;wrap:word-wrap;font-size:Graphite.label;
+                        text:"연결을 끊으면 대기 중인 추천 "+SeriesHub.linked-tags[SeriesHub.confirm-tag].id+"장이 사라집니다.\n확정된 분류는 유지됩니다.";color:Graphite.secondary;}
+                    SeriesButton {x:parent.width - 194px;y:98px;width:82px;label:"취소";trigger=>{SeriesHub.tag-action("cancel",-1);}shortcut(e)=>{root.handle(e)}}
+                    SeriesButton {x:parent.width - 104px;y:98px;width:90px;label:"연결 끊기";destructive:true;active:true;trigger=>{SeriesHub.tag-action("confirm",SeriesHub.confirm-tag);}shortcut(e)=>{root.handle(e)}}
+                }
             }
         }
-        if root.character: Rectangle {
-            x:20px; y:100px; width:parent.width - 40px; height:256px;
-            Text {x:0px; y:0px; height:28px; width:parent.width - 125px; text:root.item.description != "" ? root.item.description : "설명 없음";
-                color:Graphite.secondary; overflow:elide; vertical-alignment:center;}
-            SeriesButton {x:parent.width - 100px; y:0px; width:100px; label:"설명 편집"; enabled:SeriesHub.editable;
-                trigger=>{SeriesHub.ask("description");} shortcut(e)=>{root.handle(e)}}
-            Text {x:0px; y:38px; height:32px; color:Graphite.ink; font-weight:600; vertical-alignment:center;
-                text:(root.item.manual ? "수동   ·   " : "") + "레퍼런스  " + root.item.references + " / 25";}
-            SeriesButton {x:parent.width - 240px; y:38px; width:116px; label:root.item.manual || root.item.references<5 ? "추천으로 보강" : "추천 확인";
-                enabled:SeriesHub.editable;
-                trigger=>{root.send("recommend-preview",root.item.id,"");} shortcut(e)=>{root.handle(e)}}
-            SeriesButton {x:parent.width - 120px; y:38px; width:120px; checkable:true;
-                enabled:SeriesHub.editable && !root.item.manual; active:root.item.enabled && !root.item.manual;
-                label:root.item.manual ? "수동 분류" : self.active ? "자동 인식 켜짐" : "자동 인식 꺼짐";
-                trigger=>{root.send(root.item.enabled ? "disable" : "enable", root.item.id,"");} shortcut(e)=>{root.handle(e)}}
-            Rectangle {
-                x:0px; y:76px; width:parent.width; height:82px; clip:true;
-                TouchArea {
-                    scroll-event(e)=>{
-                        root.ref-offset=clamp(root.ref-offset - (e.delta-x != 0px ? e.delta-x : e.delta-y),0px,max(0px,SeriesHub.refs.length*68px - self.width));
-                        return accept;
+        if root.character: Flickable {
+            x:20px; y:108px; width:parent.width - 40px;
+            height:max(0px,parent.height - self.y - (SeriesHub.problem != "" ? 96px : 64px));
+            content-width:self.width; content-height:max(self.height,char-body.preferred-height + 8px);
+            char-body := VerticalLayout {
+                width:parent.width; spacing:10px;
+                // 1. Description summary
+                Rectangle {
+                    height:38px; border-radius:Graphite.control-radius; background:Graphite.surface;
+                    Text {x:10px; width:parent.width - 104px; text:root.item.description != "" ? root.item.description : "설명 없음";
+                        color:root.item.description != "" ? Graphite.secondary : Graphite.faint;
+                        font-size:Graphite.label; overflow:elide; vertical-alignment:center;}
+                    SeriesButton {x:parent.width - 88px; y:4px; width:82px; height:30px; label:"설명 편집"; enabled:SeriesHub.editable;
+                        trigger=>{root.edited-name=field.text;root.tag-return=true;SeriesHub.ask("description");} shortcut(e)=>{root.handle(e)}}
+                }
+                // 2. Recognition, References & Auto-tags grouped together
+                Rectangle {height:1px; background:Graphite.border;}
+                Text {height:18px; text:"인식 · 레퍼런스 · 자동 태그"; font-size:Graphite.caption; font-weight:600; color:Graphite.muted; vertical-alignment:center;}
+                Text {
+                    height:20px;
+                    text:(root.item.manual ? "수동   ·   " : "") + "레퍼런스  " + root.item.references + " / 25";
+                    color:Graphite.ink; font-size:Graphite.label; font-weight:600; vertical-alignment:center; overflow:elide;
+                }
+                HorizontalLayout {
+                    height:30px; spacing:6px;
+                    SeriesButton {
+                        label:root.item.manual || root.item.references<5 ? "추천으로 보강" : "추천 확인";
+                        enabled:SeriesHub.editable;
+                        trigger=>{root.send("recommend-preview",root.item.id,"");} shortcut(e)=>{root.handle(e)}
                     }
-                    if SeriesHub.refs.length == 0: Text {
-                        color:Graphite.muted; vertical-alignment:center; font-size:Graphite.label;
-                        text:root.item.manual ? "이미지를 직접 지정하는 캐릭터입니다." : "이미지를 선택한 뒤 레퍼런스에 추가할 수 있습니다.";
+                    SeriesButton {
+                        checkable:true;
+                        enabled:SeriesHub.editable && !root.item.manual; active:root.item.enabled && !root.item.manual;
+                        label:root.item.manual ? "수동 분류" : self.active ? "자동 인식 켬" : "자동 인식 끔";
+                        trigger=>{root.send(root.item.enabled ? "disable" : "enable", root.item.id,"");} shortcut(e)=>{root.handle(e)}
                     }
-                    for ref[i] in SeriesHub.refs: Rectangle {
-                        x:i*68px - root.ref-offset; y:0px; width:60px; height:80px; clip:true;
-                        border-radius:Graphite.mark-radius; background:Graphite.surface;
-                        if ref.cover.width>0: Image {source:ref.cover; width:100%; height:100%; image-fit:cover;}
-                        Text {visible:ref.cover.width<=0; text:(i+1) + ""; color:Graphite.secondary;
-                            horizontal-alignment:center; vertical-alignment:center;}
-                        TouchArea {
-                            accessible-role:button; accessible-label:(i+1) + (root.inspectable ? "번째 레퍼런스 크롭 확인" : "번째 레퍼런스 원본 보기");
-                            enabled:!SeriesHub.saving; mouse-cursor:pointer;
-                            function show() {
-                                if root.inspectable {root.send("reference-preview",root.item.id,""+i);}
-                                else {SeriesHub.view-reference(i);}
+                }
+                Rectangle {
+                    height:84px; clip:true;
+                    TouchArea {
+                        scroll-event(e)=>{
+                            root.ref-offset=clamp(root.ref-offset - (e.delta-x != 0px ? e.delta-x : e.delta-y),0px,max(0px,SeriesHub.refs.length*68px - self.width));
+                            return accept;
+                        }
+                        if SeriesHub.refs.length == 0: Rectangle {
+                            width:parent.width; height:parent.height;
+                            border-radius:Graphite.control-radius; background:Graphite.surface;
+                            Text {
+                                x:12px; width:parent.width - 24px; color:Graphite.muted; vertical-alignment:center;
+                                font-size:Graphite.label; wrap:word-wrap;
+                                text:root.item.manual ? "이미지를 직접 지정하는 캐릭터입니다." : "이미지를 선택한 뒤 레퍼런스에 추가할 수 있습니다.";
                             }
-                            clicked=>{show();}
-                            accessible-action-default=>{show();}
                         }
-                        Rectangle {
-                            visible:SeriesHub.editable; x:34px; y:2px; width:24px; height:24px;
-                            background:Graphite.bg.with-alpha(0.82); border-radius:Graphite.mark-radius;
-                            Action {label:(i+1) + "번째 레퍼런스 제거"; icon-only:true; icon:"M4 4L12 12M12 4L4 12"; busy:SeriesHub.saving;
-                                trigger=>{root.ref-index=i;SeriesHub.ask("reference-remove");} shortcut(e)=>{root.handle(e)}}
+                        for ref[i] in SeriesHub.refs: Rectangle {
+                            x:i*68px - root.ref-offset; y:2px; width:60px; height:80px; clip:true;
+                            border-radius:Graphite.mark-radius; background:Graphite.surface;
+                            if ref.cover.width>0: Image {source:ref.cover; width:100%; height:100%; image-fit:cover;}
+                            Text {visible:ref.cover.width<=0; text:(i+1) + ""; color:Graphite.secondary;
+                                horizontal-alignment:center; vertical-alignment:center;}
+                            TouchArea {
+                                accessible-role:button; accessible-label:(i+1) + (root.inspectable ? "번째 레퍼런스 크롭 확인" : "번째 레퍼런스 원본 보기");
+                                enabled:!SeriesHub.saving; mouse-cursor:pointer;
+                                function show() {
+                                    if root.inspectable {root.send("reference-preview",root.item.id,""+i);}
+                                    else {SeriesHub.view-reference(i);}
+                                }
+                                clicked=>{show();}
+                                accessible-action-default=>{show();}
+                            }
+                            Rectangle {
+                                visible:SeriesHub.editable; x:34px; y:2px; width:24px; height:24px;
+                                background:Graphite.bg.with-alpha(0.82); border-radius:Graphite.mark-radius;
+                                Action {label:(i+1) + "번째 레퍼런스 제거"; icon-only:true; icon:"M4 4L12 12M12 4L4 12"; busy:SeriesHub.saving;enabled:root.pending-reference=="";
+                                    trigger=>{root.ref-index=i;root.pending-character=root.item.id;root.pending-reference=ref.id;} shortcut(e)=>{root.handle(e)}}
+                            }
                         }
                     }
                 }
-            }
-            Rectangle {y:172px; height:1px; background:Graphite.border;}
-            for item[i] in [
-                {op:root.item.group-id == "" ? "group-add" : "group-remove",label:root.item.group-id == "" ? "그룹에 넣기" : "그룹에서 빼기",ok:root.item.group-id != "" || SeriesHub.groups.length>0},
-                {op:"choose-series",label:"다른 시리즈로 이동",ok:SeriesHub.destinations.length>0},
-                {op:"thumbnail",label:"대표 이미지 해제",ok:root.item.thumbnail-id != ""},
-                {op:"convert-preview",label:"일반 폴더로 전환",ok:true}
-            ]: SeriesButton {
-                x:mod(i,2)*parent.width/2; y:184px + floor(i/2)*34px; width:parent.width/2;
-                label:item.label; enabled:SeriesHub.editable && item.ok;
-                trigger=>{
-                    if item.op == "convert-preview" || item.op == "thumbnail" {root.send(item.op,root.item.id,"");}
-                    else {SeriesHub.ask(item.op);}
+                if root.pending-reference!="" && root.pending-character==root.item.id: Rectangle {
+                    height:38px; background:Graphite.surface; border-radius:Graphite.control-radius;
+                    Text { x:10px; width:parent.width - 112px; vertical-alignment:center; overflow:elide;
+                        color:Graphite.secondary; text:(root.ref-index+1) + "번째 레퍼런스 · 8초 후 제거"; }
+                    Action {x:parent.width - 92px; y:3px; width:88px; height:32px; label:"되돌리기";
+                        trigger=>{root.pending-reference="";}}
+                    Timer {interval:8s;running:root.writable && root.character; triggered=>{
+                        let id=root.pending-reference;
+                        root.pending-reference="";
+                        if root.ref-index>=0 && root.ref-index<SeriesHub.refs.length && SeriesHub.refs[root.ref-index].id==id {
+                            root.send("reference-remove",root.item.id,id);
+                        }
+                    }}
                 }
-                shortcut(e)=>{root.handle(e)}
+                if SeriesHub.editable: Action {
+                    height:44px; icon-only:true; label:"자동 태그 이름"; busy:SeriesHub.saving;
+                    background:self.highlighted ? Graphite.hover : Graphite.surface;
+                    trigger=>{root.edited-name=field.text;root.tag-return=true;SeriesHub.tag-action("open",-1);}
+                    shortcut(e)=>{root.handle(e)}
+                    Path {
+                        x:10px; y:14px; width:16px; height:16px; viewbox-width:16; viewbox-height:16;
+                        fill:transparent; stroke:Graphite.secondary; stroke-width:1.3px;
+                        commands:"M2 2H8L15 9L9 15L2 8Z M5 5H6V6H5Z";
+                    }
+                    Text {x:34px; y:5px; height:18px; width:parent.width - 60px; text:"자동 태그 이름"; color:Graphite.ink; font-size:Graphite.label; font-weight:600; vertical-alignment:center;}
+                    Text {x:34px; y:23px; height:16px; width:parent.width - 60px; text:"연결된 태그 확인 · 연결 끊기"; color:Graphite.muted; font-size:Graphite.caption; vertical-alignment:center;}
+                    Path {
+                        x:parent.width - 22px; y:15px; width:14px; height:14px; viewbox-width:16; viewbox-height:16;
+                        fill:transparent; stroke:Graphite.muted; stroke-width:1.4px; commands:"M6 3L11 8L6 13";
+                    }
+                }
+                // 3. Management separated clearly
+                Rectangle {height:1px; background:Graphite.border;}
+                Text {height:18px; text:"관리"; font-size:Graphite.caption; font-weight:600; color:Graphite.muted; vertical-alignment:center;}
+                VerticalLayout {
+                    spacing:2px;
+                    for mgmt[i] in [
+                        {op:root.item.group-id == "" ? "group-add" : "group-remove",
+                            label:root.item.group-id == "" ? "그룹에 넣기" : "그룹에서 빼기",
+                            ok:root.item.group-id != "" || SeriesHub.groups.length>0,
+                            reason:root.item.group-id == "" && SeriesHub.groups.length==0 ? "만든 그룹 없음" : "",
+                            icon:"M2 5A2.5 2.5 0 1 1 7 5A2.5 2.5 0 1 1 2 5 M9 5A2.5 2.5 0 1 1 14 5A2.5 2.5 0 1 1 9 5 M1 14C1 8 8 8 8 14 M8 14C8 8 15 8 15 14",
+                            danger:false},
+                        {op:"choose-series",
+                            label:"다른 시리즈로 이동",
+                            ok:SeriesHub.destinations.length>0,
+                            reason:SeriesHub.destinations.length==0 ? "다른 시리즈 없음" : "",
+                            icon:"M2 8H14 M10 4L14 8L10 12",
+                            danger:false},
+                        {op:"thumbnail",
+                            label:"대표 이미지 해제",
+                            ok:root.item.thumbnail-id != "",
+                            reason:root.item.thumbnail-id == "" ? "지정된 대표 이미지 없음" : "",
+                            icon:"M2 3H14V13H2Z M4 4L12 12",
+                            danger:false},
+                        {op:"convert-preview",
+                            label:"일반 폴더로 전환",
+                            ok:true,
+                            reason:"",
+                            icon:"M1 3H6L8 5H15V13H1Z",
+                            danger:true}
+                    ]: Action {
+                        height:32px; icon-only:true; label:mgmt.label + (!mgmt.ok && mgmt.reason != "" ? ", " + mgmt.reason : "");
+                        enabled:SeriesHub.editable && mgmt.ok; busy:SeriesHub.saving; destructive:mgmt.danger;
+                        trigger=>{
+                            if mgmt.op == "group-remove" {root.send(mgmt.op,root.item.id,root.item.group-id);}
+                            else if mgmt.op == "convert-preview" || mgmt.op == "thumbnail" {root.send(mgmt.op,root.item.id,"");}
+                            else {SeriesHub.ask(mgmt.op);}
+                        }
+                        shortcut(e)=>{root.handle(e)}
+                        Path {
+                            x:10px; y:9px; width:14px; height:14px; viewbox-width:16; viewbox-height:16;
+                            fill:transparent; stroke:mgmt.danger ? Graphite.danger : Graphite.secondary;
+                            stroke-width:1.3px; commands:mgmt.icon;
+                        }
+                        Text {
+                            x:32px; width:max(0px,parent.width - (mgmt.reason != "" ? 156px : 44px));
+                            text:mgmt.label; color:mgmt.danger ? Graphite.danger : Graphite.ink;
+                            font-size:Graphite.label; vertical-alignment:center; overflow:elide;
+                        }
+                        if !mgmt.ok && mgmt.reason != "": Text {
+                            x:parent.width - 122px; width:114px; horizontal-alignment:right;
+                            text:mgmt.reason; color:Graphite.faint; font-size:Graphite.caption; vertical-alignment:center; overflow:elide;
+                        }
+                    }
+                }
             }
         }
         if root.confirm: Text {
@@ -1241,8 +1504,8 @@ export component SeriesDialog inherits Rectangle {
                 }
             }
         }
-        Text {
-            x:20px; y:parent.height - 96px; width:parent.width - 40px; height:38px; vertical-alignment:center;
+        if !root.selection && (SeriesHub.problem != "" || (!root.inspector && (root.group-editor || root.op == "manual" || root.op == "create" || root.op == "convert"))): Text {
+            x:20px; y:parent.height - (root.inspector ? 90px : 96px); width:parent.width - 40px; height:34px; vertical-alignment:center;
             wrap:word-wrap; overflow:elide; font-size:Graphite.label; color:SeriesHub.problem != "" ? Graphite.danger : Graphite.muted;
             text:SeriesHub.problem != "" ? SeriesHub.problem :
                 root.group-editor ? (SeriesHub.group-count>0 ? "다른 그룹에 속한 캐릭터는 목록에서 제외됩니다." :
@@ -1251,8 +1514,9 @@ export component SeriesDialog inherits Rectangle {
                 root.op == "create" ? (root.group-id != "" ? SeriesHub.current.name : SeriesHub.name) + "에 캐릭터를 만듭니다." :
                 root.op == "convert" ? "캐릭터 이름   " + root.item.name : "";
         }
-        SeriesButton {
-            x:parent.width - (root.show-submit ? 222px : 108px); y:parent.height - 52px; width:88px; height:34px;
+        if root.inspector: Rectangle {x:0px;y:parent.height - 56px;width:parent.width;height:1px;background:Graphite.border;}
+        if !root.selection: SeriesButton {
+            x:parent.width - (root.show-submit ? 222px : 108px); y:parent.height - (root.inspector ? 45px : 52px); width:88px; height:34px;
             label:root.op=="tags" ? "뒤로" : root.show-submit ? "취소" : "닫기"; trigger=>{root.dismiss();} shortcut(e)=>{root.handle(e)}
         }
         if root.op=="manual" && SeriesHub.selection-count<=25: SeriesButton {
@@ -1261,8 +1525,9 @@ export component SeriesDialog inherits Rectangle {
             trigger=>{root.draft-name=field.text;root.send("reference-new-preview",root.group-id,field.text);} shortcut(e)=>{root.handle(e)}
         }
         if root.show-submit: SeriesButton {
-            x:parent.width - 130px; y:parent.height - 52px; width:110px; height:34px;
+            x:parent.width - 130px; y:parent.height - (root.inspector ? 45px : 52px); width:110px; height:34px;
             enabled:root.can-apply; active:root.can-apply;
+            destructive:root.op == "convert" || root.op == "unregister" || root.op == "group-delete" || root.op == "reference-remove";
             label:save-progress.shown && SeriesHub.saving ? "저장 중…" : root.op=="manual" ? "수동 생성" : root.adding ? "만들기" : root.op == "register" ? "등록" :
                 root.op == "unregister" ? "등록 해제" : root.op == "group-delete" ? "해제" : root.op == "group-remove" ? "빼기" :
                 root.op == "reference-remove" ? "제거" : root.op == "move" ? "이동" : root.op == "convert" ? "전환" : "저장";

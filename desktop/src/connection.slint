@@ -10,6 +10,7 @@ export global Connection {
     in-out property <string> edit-key;
     in-out property <string> notice;
     in-out property <string> confirm;
+    in-out property <string> inline-op;
     in-out property <bool> loaded;
     in-out property <bool> busy;
     in property <bool> has-api;
@@ -29,10 +30,11 @@ export global Connection {
     callback execute(string);
 
     public function close(){
-        page=0;secret="";edit-key="";address="";saved="";loaded=false;notice="";confirm="";
+        page=0;secret="";edit-key="";address="";saved="";loaded=false;notice="";confirm="";inline-op="";
     }
     public function back(){
         if confirm!="" {confirm="";}
+        else if inline-op!="" {inline-op="";}
         else if edit-key!="" {secret="";edit-key="";}
         else {close();}
     }
@@ -41,7 +43,7 @@ export global Connection {
         close();page=next;execute("load");
     }
     public function key-input(kind:string){
-        secret="";edit-key=kind;notice="";
+        secret="";edit-key=kind;notice="";inline-op="";
     }
     public function accept(){
         let op=confirm;
@@ -85,6 +87,7 @@ export component ConnectionPanel inherits Rectangle {
     private property <string> op:Connection.confirm;
     private property <bool> removing:op=="delete-api" || op=="delete-publisher";
     private property <bool> configured:Connection.ready && Connection.saved!="";
+    private property <bool> first-address:Connection.saved=="" && Connection.address!="" && !Connection.has-api && !Connection.has-publisher;
     private property <string> question:op=="verify"?"컬렉션을 동기화하고 서버 이전 점검":
         op=="characters"?"모바일 캐릭터 자료 게시":op=="catalog"?"모바일 카탈로그 게시":op=="address" ? "기존 키를 사용할 서버 주소 변경" :
         op=="release"?"다음 실행부터 이 PC의 송신 재개":
@@ -112,9 +115,13 @@ export component ConnectionPanel inherits Rectangle {
     if root.address && Connection.loaded:Rectangle {
         x:0px;y:88px;
         Field {x:0px;y:0px;width:parent.width - 124px;hint:"서버 주소";value<=>Connection.address;shortcut(e)=>{root.shortcut(e)}}
-        Button {x:parent.width - 116px;y:2px;width:116px;label:"주소 저장";enabled:Connection.ready && Connection.changed-address && !root.key-edit;
-            trigger=>{Connection.confirm="address";}}
-        Line {x:0px;y:54px;height:32px;width:parent.width - 132px;text:Connection.changed-address?"주소 변경 중 · 저장 후 연결 확인 가능":Connection.saved==""?"저장된 서버 없음":"저장된 주소와 연결 키로 확인";}
+        Button {x:parent.width - 116px;y:2px;width:116px;label:"주소 저장";active:root.first-address;
+            enabled:Connection.ready && Connection.changed-address && !root.key-edit;
+            trigger=>{
+                if root.first-address { Connection.execute("address"); }
+                else { Connection.confirm = "address"; }
+            }}
+        Line {x:0px;y:54px;height:32px;width:parent.width - 132px;text:Connection.changed-address?(root.first-address?"첫 서버 주소 · 바로 저장됩니다":"주소 변경 중 · 저장 후 연결 확인 가능"):Connection.saved==""?"저장된 서버 없음":"저장된 주소와 연결 키로 확인";}
         Button {x:parent.width - 116px;y:54px;width:116px;label:"연결 확인";
             enabled:root.configured && !Connection.changed-address && Connection.has-api && !root.key-edit;
             trigger=>{Connection.execute("test");}}
@@ -127,7 +134,7 @@ export component ConnectionPanel inherits Rectangle {
             Line {x:130px;width:parent.width - 354px;text:parent.stored?"저장됨":"미저장";}
             Button {x:parent.width - 214px;width:122px;label:parent.stored?"키 변경":"키 입력";
                 enabled:Connection.ready && !Connection.changed-address;trigger=>{Connection.key-input(parent.target);}}
-            Button {x:parent.width - 84px;width:84px;label:"삭제";enabled:Connection.ready && parent.stored && !root.key-edit && !Connection.changed-address;
+            Button {x:parent.width - 84px;width:84px;label:"삭제";destructive:true;enabled:Connection.ready && parent.stored && !root.key-edit && !Connection.changed-address;
                 trigger=>{Connection.confirm="delete-"+parent.target;}}
         }
         if root.key-edit: Rectangle {
@@ -147,41 +154,122 @@ export component ConnectionPanel inherits Rectangle {
         Toggle {y:54px;label:"라이브러리 복제";hint:"변경된 자료 동기화";active:Connection.replicate;
             enabled:root.configured || (Connection.ready && Connection.replicate);flip=>{Connection.execute("replicate");}}
         Rectangle {y:118px;height:1px;background:Graphite.border;}
-        Line {x:0px;y:144px;height:34px;width:parent.width - 184px;color:Graphite.ink;font-size:Graphite.body;
+        Line {x:0px;y:138px;height:34px;width:parent.width - 188px;color:Graphite.ink;font-size:Graphite.body;
             text:Connection.saved==""?"서버 주소 필요":Connection.restart?"송신 보류 · 다음 실행부터 해제":Connection.held?"이 PC의 송신 보류 중":"이 PC의 송신 허용";}
-        Button {x:parent.width - 176px;y:144px;width:176px;
+        Button {x:parent.width - 176px;y:138px;width:176px;
+            active:Connection.inline-op=="release";
             label:Connection.restart?"해제 예약 취소":Connection.held?"송신 보류 해제":"이 PC 송신 보류";
-            enabled:root.configured;trigger=>{Connection.confirm=Connection.held && !Connection.restart?"release":"hold";}}
-        Line {x:0px;y:202px;height:32px;text:"수신은 유지됩니다. 송신 보류는 즉시 적용되며 해제는 앱을 다시 시작한 뒤 적용됩니다.";}
-        if Connection.held:Line {x:0px;y:240px;height:32px;text:"태블릿 변경 대기  "+Connection.waiting+"건";}
-    }
-    if root.tools && Connection.loaded:Rectangle {
-        x:0px;y:94px;
-        Line {x:0px;y:0px;width:parent.width;height:32px;color:Graphite.ink;
-            text:Connection.held?"송신 보류 중 · 보고서 열기만 가능":
-                Connection.saved==""?"서버 주소 필요":
-                !Connection.has-api && !Connection.has-publisher?"연결 키와 송신 키 필요":
-                !Connection.has-api?"연결 키 필요":!Connection.has-publisher?"점검과 카탈로그 게시에 송신 키 필요":
-                "수동 게시 후에도 자동 게시 일정은 유지됩니다.";}
-        for name[i] in ["컬렉션 서버 이전 점검","모바일 캐릭터","모바일 카탈로그"]:Rectangle {
-            x:0px;y:46px+i*74px;height:70px;
-            Line {x:0px;y:0px;width:parent.width - 190px;height:28px;
-                text:name;color:Graphite.ink;font-size:Graphite.body;}
-            Line {x:0px;y:27px;width:parent.width - 190px;height:24px;
-                text:i==0?"변경 사항을 받은 뒤 컬렉션을 게시하고 누락 여부 확인":
-                    i==1?"현재 캐릭터 보기를 모바일에 반영":"목록과 사용자 설정을 모바일에 반영";}
-            Button {x:parent.width - 172px;y:9px;width:172px;
-                label:i==0?"점검하기":i==1?"캐릭터 자료 게시":"카탈로그 게시";
-                enabled:root.publish && (i==2 || Connection.has-api) && (i==1 || Connection.has-publisher);
-                trigger=>{Connection.confirm=i==0?"verify":i==1?"characters":"catalog";}}
+            enabled:root.configured;
+            trigger=>{
+                if !Connection.held || Connection.restart {
+                    Connection.inline-op = "";
+                    Connection.execute("hold");
+                } else {
+                    Connection.inline-op = Connection.inline-op == "release" ? "" : "release";
+                }
+            }}
+        if Connection.held && !Connection.restart && Connection.inline-op == "release": Rectangle {
+            x:0px; y:180px; width:parent.width; height:78px;
+            border-radius:Graphite.control-radius;
+            background:Graphite.surface;
+            border-width:1px; border-color:Graphite.ochre.with-alpha(0.6);
+            Text {
+                x:12px; y:10px; width:parent.width - 24px; height:20px;
+                text:"대상 서버 · " + Connection.saved;
+                color:Graphite.ink; font-size:Graphite.label; font-weight:600; overflow:elide; vertical-alignment:center;
+            }
+            Text {
+                x:12px; y:32px; width:parent.width - 226px; height:36px;
+                text:"다음 실행부터 이 PC의 송신을 재개합니다.";
+                color:Graphite.secondary; font-size:Graphite.meta; wrap:word-wrap; vertical-alignment:center;
+            }
+            Button { x:parent.width - 216px; y:36px; width:64px; height:30px; label:"취소";
+                trigger=>{Connection.inline-op = "";}}
+            Button { x:parent.width - 144px; y:36px; width:132px; height:30px; active:true; label:"다음 실행부터 해제";
+                trigger=>{Connection.inline-op = ""; Connection.execute("release");}}
         }
-        Rectangle {x:0px;y:270px;height:1px;background:Graphite.border;}
-        Line {x:0px;y:281px;width:parent.width - 156px;height:48px;wrap:word-wrap;
-            text:Connection.job-server==Connection.saved && Connection.job-note!=""?Connection.job-note:"대기 중";
-            color:Connection.running?Graphite.ink:Graphite.secondary;}
-        if Connection.report-server!="" && Connection.report-server==Connection.saved:Button {
-            x:parent.width - 148px;y:288px;width:148px;label:"점검 보고서 열기";
-            trigger=>{Connection.job("open");}}
+        Line {
+            x:0px; y:Connection.held && !Connection.restart && Connection.inline-op == "release" ? 268px : 188px;
+            height:32px; width:parent.width;
+            text:"수신은 유지됩니다. 송신 보류는 즉시 적용되며 해제는 앱을 다시 시작한 뒤 적용됩니다.";
+        }
+        if Connection.held: Line {
+            x:0px; y:Connection.held && !Connection.restart && Connection.inline-op == "release" ? 302px : 222px;
+            height:32px; width:parent.width;
+            text:"태블릿 변경 대기  " + Connection.waiting + "건";
+        }
+    }
+    if root.tools && Connection.loaded: Flickable {
+        x:0px; y:86px; width:parent.width; height:max(0px, parent.height - 96px);
+        content-width:self.width; content-height:max(self.height, tools-col.preferred-height + 8px);
+        tools-col := VerticalLayout {
+            width:parent.width; spacing:8px;
+            // Target server banner
+            Rectangle {
+                height:54px; border-radius:Graphite.control-radius;
+                background:Graphite.surface; border-width:1px; border-color:Graphite.border;
+                Text {x:12px; y:8px; width:parent.width - 24px; height:20px;
+                    text:Connection.saved == "" ? "게시 대상 서버 없음" : "게시 대상 서버 · " + Connection.saved;
+                    color:Graphite.ink; font-size:Graphite.label; font-weight:600; overflow:elide; vertical-alignment:center;}
+                Text {x:12px; y:29px; width:parent.width - 24px; height:18px;
+                    text:Connection.held?"송신 보류 중 · 보고서 열기만 가능":
+                        Connection.saved==""?"서버 주소 필요":
+                        !Connection.has-api && !Connection.has-publisher?"연결 키와 송신 키 필요":
+                        !Connection.has-api?"연결 키 필요":!Connection.has-publisher?"점검과 카탈로그 게시에 송신 키 필요":
+                        "수동 게시 후에도 자동 게시 일정은 유지됩니다.";
+                    color:Connection.held || Connection.saved=="" || !Connection.has-api || !Connection.has-publisher ? Graphite.ochre : Graphite.muted;
+                    font-size:Graphite.caption; overflow:elide; vertical-alignment:center;}
+            }
+            // Row 0: Migration check (retains modal approval because it publishes)
+            Rectangle {
+                height:68px; border-radius:Graphite.control-radius; background:Graphite.surface;
+                Line {x:12px; y:12px; width:parent.width - 196px; height:22px; text:"컬렉션 서버 이전 점검"; color:Graphite.ink; font-size:Graphite.body; font-weight:600;}
+                Line {x:12px; y:36px; width:parent.width - 196px; height:20px; text:"변경 사항을 받은 뒤 컬렉션을 게시하고 누락 여부 확인"; color:Graphite.muted; font-size:Graphite.meta;}
+                Button {x:parent.width - 172px; y:18px; width:160px; label:"점검하기";
+                    enabled:root.publish && Connection.has-api && Connection.has-publisher;
+                    trigger=>{Connection.inline-op = ""; Connection.confirm = "verify";}}
+            }
+            // Rows 1 & 2: Manual publications with explicit target server + inline action
+            for pub in [
+                {op:"characters", title:"모바일 캐릭터", desc:"현재 캐릭터 보기를 모바일에 반영", cta:"캐릭터 자료 게시", confirm-cta:"지금 캐릭터 게시", need-api:true, need-pub:false},
+                {op:"catalog", title:"모바일 카탈로그", desc:"목록과 사용자 설정을 모바일에 반영", cta:"카탈로그 게시", confirm-cta:"지금 카탈로그 게시", need-api:false, need-pub:true}
+            ]: Rectangle {
+                private property <bool> expanded: Connection.inline-op == pub.op;
+                private property <bool> allowed: root.publish && (!pub.need-api || Connection.has-api) && (!pub.need-pub || Connection.has-publisher);
+                height: self.expanded ? 128px : 68px;
+                border-radius: Graphite.control-radius;
+                background: Graphite.surface;
+                border-width: self.expanded ? 1px : 0px;
+                border-color: Graphite.accent.with-alpha(0.55);
+                Line {x:12px; y:12px; width:parent.width - 196px; height:22px; text:pub.title; color:Graphite.ink; font-size:Graphite.body; font-weight:600;}
+                Line {x:12px; y:36px; width:parent.width - 196px; height:20px; text:pub.desc; color:Graphite.muted; font-size:Graphite.meta;}
+                Button {x:parent.width - 172px; y:18px; width:160px; label:pub.cta; active:parent.expanded;
+                    enabled:parent.allowed;
+                    trigger=>{Connection.inline-op = Connection.inline-op == pub.op ? "" : pub.op;}}
+                if Connection.inline-op == pub.op: Rectangle {
+                    x:12px; y:68px; width:parent.width - 24px; height:50px;
+                    Rectangle {x:0px; y:0px; width:parent.width; height:1px; background:Graphite.border;}
+                    Text {x:0px; y:8px; width:parent.width - 220px; height:36px;
+                        text:"대상 서버: " + Connection.saved + "\n현재 자료를 즉시 게시합니다.";
+                        color:Graphite.secondary; font-size:Graphite.caption; wrap:word-wrap; vertical-alignment:center;}
+                    Button {x:parent.width - 210px; y:11px; width:64px; height:30px; label:"취소";
+                        trigger=>{Connection.inline-op = "";}}
+                    Button {x:parent.width - 138px; y:11px; width:138px; height:30px; active:true;
+                        label:pub.confirm-cta; enabled:root.publish && (!pub.need-api || Connection.has-api) && (!pub.need-pub || Connection.has-publisher);
+                        trigger=>{Connection.inline-op = ""; Connection.job(pub.op);}}
+                }
+            }
+            Rectangle {height:1px; background:Graphite.border;}
+            Rectangle {
+                height:48px;
+                Line {x:0px; y:0px; width:parent.width - 156px; height:48px; wrap:word-wrap;
+                    text:Connection.job-server==Connection.saved && Connection.job-note!=""?Connection.job-note:"대기 중";
+                    color:Connection.running?Graphite.ink:Graphite.secondary;}
+                if Connection.report-server!="" && Connection.report-server==Connection.saved:Button {
+                    x:parent.width - 148px; y:8px; width:148px; label:"점검 보고서 열기";
+                    trigger=>{Connection.job("open");}}
+            }
+        }
     }
     if root.op!="": Rectangle {
         background:#0009;
@@ -192,9 +280,11 @@ export component ConnectionPanel inherits Rectangle {
             TouchArea {}
             Line {x:22px;y:18px;height:36px;width:parent.width - 44px;font-size:Graphite.heading;text:root.question;color:Graphite.ink;}
             Line {x:22px;y:62px;height:72px;width:parent.width - 44px;wrap:word-wrap;
-                text:root.op=="address"?(Connection.address==""?"저장된 서버 주소를 삭제합니다.":Connection.address):Connection.saved;}
+                text:root.op=="address"?(Connection.address==""?"저장된 서버 주소를 삭제합니다.":Connection.address):
+                    root.op=="verify"?Connection.saved + "\n변경 사항을 받은 뒤 컬렉션을 게시하고 누락 여부를 점검합니다.":
+                    Connection.saved;}
             Button {x:parent.width - 210px;y:156px;width:84px;label:"취소";trigger=>{Connection.confirm="";}}
-            Button {x:parent.width - 118px;y:156px;width:94px;active:true;
+            Button {x:parent.width - 118px;y:156px;width:94px;active:true;destructive:root.removing;
                 label:root.removing?"삭제":root.op=="address"?"변경":root.op=="verify"?"점검 시작":root.tools?"게시":"확인";trigger=>{Connection.accept();}}
         }
     }

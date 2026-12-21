@@ -346,14 +346,28 @@ component Editor inherits Rectangle {
     background:#00000092;
     TouchArea {scroll-event(e)=>{return accept;}}
     private property <bool> photo: Av.modal=="crop" || Av.modal=="use-photo" || Av.modal=="use-commons";
-    private property <bool> list: Av.modal=="photos" || Av.modal=="merge-list" || Av.modal=="provider" || Av.modal=="links";
+    private property <bool> removal: Av.modal=="unlink" || Av.modal=="remove-photo";
+    private property <bool> list: removal || Av.modal=="photos" || Av.modal=="merge-list" || Av.modal=="provider" || Av.modal=="links";
     private property <bool> fields: Av.modal=="fields";
-    private property <string> title: fields ? "프로필 편집" : Av.modal=="memo" ? "메모" : Av.modal=="provider" ? "StashDB" :
+    private property <string> title: fields ? "프로필 편집" : Av.modal=="memo" ? "메모" : Av.modal=="provider" || Av.modal=="unlink" ? "StashDB" :
         Av.modal=="merge" || Av.modal=="merge-list" ? "다른 배우와 합치기" : Av.modal=="links" ? "관련 링크" : "프로필 사진";
     Rectangle {
         width:min(536px,parent.width - 40px);
-        height:min(parent.height - 42px, Av.modal=="memo" ? 360px : Av.modal=="merge" || Av.modal=="unlink" || Av.modal=="remove-photo" ? 258px : 650px);
-        background:Graphite.panel; border-color:Graphite.strong; border-width:1px; border-radius:Graphite.control-radius;
+        height:min(parent.height - 42px, Av.modal=="memo" ? 360px : Av.modal=="merge" ? 308px : 650px);
+        background:Graphite.panel; border-color:Graphite.strong; border-width:1px; border-radius:Graphite.dialog-radius;
+        if Av.modal=="merge": Rectangle {
+            x:16px; y:55px; width:parent.width - 32px; height:114px;
+            background:Graphite.surface; border-radius:Graphite.control-radius;
+            Caption {x:14px;y:10px;height:22px;text:"남길 배우";color:Graphite.teal;}
+            Caption {x:parent.width / 2 + 10px;y:10px;height:22px;text:"합친 뒤 삭제";color:Graphite.danger;}
+            Name {x:14px;y:36px;height:26px;width:parent.width / 2 - 24px;text:Av.profile.title;}
+            Caption {x:14px;y:68px;height:22px;width:parent.width / 2 - 24px;text:Av.profile.sub;}
+            for option in Av.options: Rectangle {
+                visible:option.id==Av.target; x:parent.width / 2 + 10px; width:parent.width / 2 - 24px;
+                Name {y:36px;height:26px;width:parent.width;text:option.title;}
+                Caption {y:68px;height:22px;width:parent.width;text:option.sub;}
+            }
+        }
         Name {x:20px;y:12px;height:32px;text:root.title;font-size:Graphite.heading;}
         if Av.modal=="memo": Input {
             x:20px;y:58px;width:parent.width - 40px;height:parent.height - 152px;
@@ -389,7 +403,7 @@ component Editor inherits Rectangle {
                     y:0px - parent.shift;
                     for option[i] in Av.options: Action {
                         y:i*48px;height:46px;x:0px;width:parent.width - 15px;
-                        label:option.title;icon-only:true;
+                        label:option.title;icon-only:true; enabled:!root.removal && !Av.busy;
                         trigger=>{Av.act(option.info,option.id);}
                         if option.art.width>0: Portrait {x:4px; width:38px; height:38px;photo:option.art;}
                         Name {x:option.art.width>0 ? 52px : 6px; y:option.sub=="" ? 10px : 2px; height:24px;
@@ -409,11 +423,13 @@ component Editor inherits Rectangle {
             height:root.list || root.fields || Av.modal=="memo" ? 40px : 66px;wrap:char-wrap;vertical-alignment:center;
             text:Av.error!="" ? Av.error : progress.shown ? "처리 중…" : Av.notice; color:Av.error!="" ? Graphite.danger : Graphite.secondary; font-size:Graphite.label;
         }
-        Action {x:parent.width - (root.list ? 104px : 200px); y:parent.height - 50px; width:88px; height:34px;
-            label:root.list ? "닫기" : "취소";trigger=>{Av.back();}}
-        if !root.list: Action {
-            x:parent.width - 104px; y:parent.height - 50px;width:88px;height:34px;
-            label:Av.modal=="merge" ? "합치기" : Av.modal=="unlink" ? "연결 해제" : Av.modal=="remove-photo" ? "삭제" : "저장";
+        Action {x:parent.width - (root.list && !root.removal ? 104px : 248px); y:parent.height - 50px; width:88px; height:34px;
+            label:root.list && !root.removal ? "닫기" : "취소";
+            trigger=>{if root.removal {Av.modal=Av.modal=="unlink" ? "provider" : "photos";Av.notice="";}else{Av.back();}}}
+        if !root.list || root.removal: Action {
+            x:parent.width - 152px; y:parent.height - 50px;width:136px;height:34px;
+            label:Av.modal=="merge" ? "배우 합치기" : Av.modal=="unlink" ? "StashDB 연결 해제" : Av.modal=="remove-photo" ? "지정 사진 삭제" : "저장";
+            destructive:root.removal || Av.modal=="merge";
             active:true; busy:Av.busy;
             trigger=>{Av.act(Av.modal,Av.modal=="memo" ? Av.draft : Av.target);}
         }

@@ -1,7 +1,10 @@
 //! Section tools edit the same Markdown body as the original client.
 //! No sidecar metadata or access to the contents of a dropped file.
 use super::{model, task, task_line, tasks, Board, NoteTask, NoteUI, Trial};
-use slint::{ComponentHandle};
+use slint::ComponentHandle;
+use std::{cell::RefCell, rc::Rc};
+
+type Deleted = Rc<RefCell<Option<(usize, Section)>>>;
 
 #[derive(Default)]
 struct Section {
@@ -130,7 +133,6 @@ fn present(ui: &NoteUI, groups: &[Section], index: usize) {
             .collect(),
     ));
     ui.set_move_line(-1);
-    ui.set_delete_section(false);
 }
 
 pub(super) fn close(ui: &NoteUI) {
@@ -139,11 +141,11 @@ pub(super) fn close(ui: &NoteUI) {
     ui.set_section_notice(Default::default());
     ui.set_section_rows(Default::default());
     ui.set_section_names(Default::default());
-    ui.set_delete_section(false);
+    ui.set_section_undo(false);
     ui.set_move_line(-1);
 }
 
-fn apply(app: &Trial, op: &str, index: i32, files: Vec<String>) {
+fn apply(app: &Trial, op: &str, index: i32, files: Vec<String>, removed: &Deleted) {
     let ui = app.global::<NoteUI>();
     if op == "close" {
         close(&ui);
@@ -288,8 +290,30 @@ fn apply(app: &Trial, op: &str, index: i32, files: Vec<String>) {
             groups.swap(at, at + 1);
             at += 1;
         }
-        "delete" if at > 0 && ui.get_delete_section() => {
-            groups.remove(at);
+        "undo" if ui.get_section_undo() => {
+            if let Some((pos, section)) = removed.borrow_mut().take() {
+                at = pos.min(groups.len());
+                groups.insert(at, section);
+                ui.set_section_undo(false);
+                ui.set_section_notice("섹션 복원 완료".into());
+            }
+        }
+        "delete" if at > 0 => {
+            removed.replace(Some((at, groups.remove(at))));
+            ui.set_section_undo(true);
+            let ticket = ui.get_section_ticket().wrapping_add(1);
+            ui.set_section_ticket(ticket);
+            let weak = app.as_weak();
+            let pending = removed.clone();
+            slint::Timer::single_shot(std::time::Duration::from_secs(8), move || {
+                if let Some(app) = weak.upgrade() {
+                    let ui = app.global::<NoteUI>();
+                    if ui.get_section_ticket() == ticket {
+                        pending.borrow_mut().take();
+                        ui.set_section_undo(false);
+                    }
+                }
+            });
             at = at.min(groups.len() - 1);
         }
         _ => return,
@@ -307,12 +331,13 @@ fn apply(app: &Trial, op: &str, index: i32, files: Vec<String>) {
 
 pub(crate) fn drop_path(app: &Trial, path: &std::path::Path) {
     if let Some(path) = path.to_str() {
-        apply(app, "file", 0, vec![path.into()]);
+        apply(app, "file", 0, vec![path.into()], &Deleted::default());
     }
 }
 
 pub(super) fn attach(app: &Trial) {
     let weak = app.as_weak();
+    let removed = Deleted::default();
     app.global::<NoteUI>().on_section(move |op, i| {
         let Some(app) = weak.upgrade() else {
             return;
@@ -331,10 +356,11 @@ pub(super) fn attach(app: &Trial) {
                         .into_iter()
                         .filter_map(|p| p.to_str().map(String::from))
                         .collect(),
+                    &removed,
                 );
             }
             return;
         }
-        apply(&app, &op, i, vec![]);
+        apply(&app, &op, i, vec![], &removed);
     });
 }

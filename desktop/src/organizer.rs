@@ -661,7 +661,7 @@ impl State {
                 self.options = rows.collect::<rusqlite::Result<_>>().map_err(|_| STALE)?;
                 self.mode = "children".into();
             }
-            "merge" | "register" | "approve" => {
+            "merge" | "register" | "approve" | "current-only" => {
                 let p = &self.preview;
                 let request = if op == "merge" {
                     let target = current(p["targets"].as_array().ok_or(STALE)?)?;
@@ -679,6 +679,7 @@ impl State {
                         }
                     } else if self.mode == "scope" {
                         request["confirmedScope"] = self.check.clone();
+                        request["includeNested"] = json!(op == "approve");
                     } else {
                         return Err(STALE);
                     }
@@ -1021,6 +1022,7 @@ impl State {
         ui.set_moves_series(row["outside"] == true);
         ui.set_recheck(self.check["imageCount"].as_i64().unwrap_or(0) as i32);
         ui.set_nested(self.check["otherSeries"] == true);
+        ui.set_nested_count(self.check["nestedCount"].as_i64().unwrap_or(0) as i32);
         ui.set_series_name(self.series_name.as_str().into());
         ui.set_selected(self.selected());
         if !images.reuse_main {
@@ -1358,6 +1360,7 @@ impl Controller {
                 | "rejected"
                 | "register"
                 | "approve"
+                | "current-only"
                 | "merge"
                 | "ignore"
                 | "restore"

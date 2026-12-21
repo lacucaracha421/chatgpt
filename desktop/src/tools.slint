@@ -1,4 +1,4 @@
-import { ListView } from "std-widgets.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 import { Field } from "connection.slint";
@@ -29,6 +29,7 @@ export global PcTools {
     in property <bool> inbox-only;
     in-out property <bool> exchange-return;
     in-out property <string> pending;
+    in property <bool> inline-review;
     in property <string> question;
     in property <string> approve;
     in-out property <string> recent-folder;
@@ -69,6 +70,7 @@ export global PcTools {
 }
 
 export component ToolPanel inherits Rectangle {
+    private property <bool> reviewing: PcTools.pending != "" && PcTools.inline-review;
     background: Graphite.bg;
     TouchArea {scroll-event(_) => {return accept;}}
     Text {
@@ -138,7 +140,7 @@ export component ToolPanel inherits Rectangle {
         }
     }
     ListView {
-        x: 0px; y: PcTools.page == "pet" ? 190px : PcTools.input-action != "" ? 140px : 92px; height: parent.height - self.y - 16px;
+        x: 0px; y: PcTools.page == "pet" ? 190px : PcTools.input-action != "" ? 140px : 92px; height: max(0px, parent.height - self.y - (root.reviewing ? 160px : 16px));
         for row in PcTools.rows: Rectangle {
             width: parent.width; height: 68px;
             private property <length> limit: self.width - (row.action == "" ? 12px : row.alternate == "" ? 154px : 282px);
@@ -164,22 +166,35 @@ export component ToolPanel inherits Rectangle {
         }
     }
     if PcTools.pending != "": Rectangle {
-        background: #0008;
-        TouchArea {clicked => {PcTools.back();} scroll-event(_) => {return accept;}}
+        x:0px; y:root.reviewing ? parent.height - self.height : 0px;
+        width:parent.width; height:root.reviewing ? 150px : parent.height;
+        background:root.reviewing ? transparent : #0008;
+        if !root.reviewing: TouchArea {clicked => {PcTools.back();} scroll-event(_) => {return accept;}}
         Rectangle {
-            width: min(470px,parent.width - 24px); height: 202px; background: Graphite.panel;
-            border-radius: Graphite.dialog-radius; border-color: Graphite.strong; border-width: 1px;
+            width: root.reviewing ? parent.width : min(544px,parent.width - 24px);
+            height: root.reviewing ? parent.height : min(parent.height - 24px, 140px + min(260px,max(62px,info.preferred-height)));
+            background: Graphite.panel; border-radius: root.reviewing ? Graphite.control-radius : Graphite.dialog-radius;
+            border-color: Graphite.strong; border-width: 1px;
             TouchArea {}
             Text {
-                x: 20px; y: 14px; width: parent.width - 40px; height: 116px; text: PcTools.question;
-                wrap: word-wrap; font-size: Graphite.body; color: Graphite.ink; vertical-alignment: center;
+                x:18px; y:12px; height:24px; width:parent.width - 36px; font-size:Graphite.heading; font-weight:600;
+                color:Graphite.ink; overflow:elide;
+                text: PcTools.pending == "send" ? PcTools.peer-name + "에 보내기" : PcTools.heading;
+            }
+            ScrollView {
+                x:18px; y:42px; width:parent.width - 36px; height:parent.height - self.y - 54px;
+                content-width:self.width; content-height:max(self.height,info.preferred-height);
+                info := Text {
+                    x:0px; y:0px; width:parent.width - 16px; height:self.preferred-height;
+                    text:PcTools.question; wrap:char-wrap; font-size:Graphite.body; color:Graphite.secondary;
+                }
             }
             Action {
-                x: parent.width - 264px; y: 148px; width: 80px; height: 34px; label: "취소";
+                x:parent.width - 264px; y:parent.height - 46px; width:80px; height:32px; label:"취소";
                 init => {self.focus();} trigger => {PcTools.back();}
             }
             Action {
-                x: parent.width - 180px; y: 148px; width: 160px; height: 34px; label: PcTools.approve;
+                x:parent.width - 180px; y:parent.height - 46px; width:162px; height:32px; label:PcTools.approve;
                 active: true; trigger => {PcTools.submit();}
             }
         }

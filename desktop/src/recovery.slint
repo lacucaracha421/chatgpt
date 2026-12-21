@@ -97,12 +97,16 @@ component VideoPairs inherits Rectangle {
         text:Recovery.error!="" ? Recovery.error:Recovery.status;color:Recovery.error!="" ? Graphite.danger:Graphite.secondary;
         vertical-alignment:center;overflow:elide;}
     if !Recovery.running && !Recovery.loading && Recovery.rows.length==0 && Recovery.error=="":Text {
-        text:"검토할 유사 영상 없음\n보관함에서 영상 2~100개 선택";
+        text:"검토할 유사 영상 없음\n보관함에서 영상 2–100개 선택";
         color:Graphite.muted;horizontal-alignment:center;vertical-alignment:center;
     }
     for item[i] in Recovery.rows:Rectangle {
         x:16px+i*(parent.width - 22px)/2;y:86px;width:(parent.width - 42px)/2;height:parent.height - 186px - root.evidence-height;
         background:Graphite.surface;
+        border-radius:Graphite.frame-radius;
+        clip:true;
+        private property <bool> pending-confirm: Recovery.confirm != "";
+        private property <bool> is-trashed: (Recovery.confirm == "keep_left" && i == 1) || (Recovery.confirm == "keep_right" && i == 0);
         private property <int> playing:i==0 ? Recovery.left-play:Recovery.right-play;
         private property <image> frame:i==0 ? Recovery.left-frame:Recovery.right-frame;
         private property <string> clock:i==0 ? Recovery.left-clock:Recovery.right-clock;
@@ -113,9 +117,37 @@ component VideoPairs inherits Rectangle {
             active:parent.playing==1;enabled:!Recovery.running && !Recovery.loading;
             trigger=>{Recovery.toggle-side(i);}
         }
-        Text {x:12px;y:parent.height - 60px;width:parent.width - 24px;height:26px;text:item.title;color:Graphite.ink;overflow:elide;vertical-alignment:center;}
+        if Recovery.confirm != "": Rectangle {
+            x:(parent.width - self.width)/2; y:10px; height:26px; width:state-label.preferred-width + 20px;
+            border-radius:Graphite.mark-radius;
+            background:parent.is-trashed ? Graphite.danger.with-alpha(0.92) : Graphite.success.with-alpha(0.92);
+            state-label := Text {
+                text:((Recovery.confirm == "keep_left" && i == 1) || (Recovery.confirm == "keep_right" && i == 0)) ? "휴지통 이동" : "보관 유지";
+                color:Graphite.on-accent; font-size:Graphite.meta; font-weight:650;
+                horizontal-alignment:center; vertical-alignment:center;
+            }
+        }
+        Rectangle {
+            x:12px; y:parent.height - 56px; width:side-tag.preferred-width + 12px; height:20px;
+            border-radius:Graphite.mark-radius;
+            background:parent.pending-confirm
+                ? (parent.is-trashed ? Graphite.danger.with-alpha(0.18) : Graphite.success.with-alpha(0.18))
+                : Graphite.control;
+            side-tag := Text {
+                text:i == 0 ? "왼쪽" : "오른쪽";
+                color:Recovery.confirm != "" ? (((Recovery.confirm == "keep_left" && i == 1) || (Recovery.confirm == "keep_right" && i == 0)) ? Graphite.danger : Graphite.success) : Graphite.secondary;
+                font-size:Graphite.caption; font-weight:600;
+                horizontal-alignment:center; vertical-alignment:center;
+            }
+        }
+        Text {x:56px;y:parent.height - 60px;width:parent.width - 68px;height:26px;text:item.title;color:Graphite.ink;font-weight:550;overflow:elide;vertical-alignment:center;}
         Text {x:12px;y:parent.height - 32px;width:parent.width - 24px;height:24px;text:item.detail;color:Graphite.secondary;overflow:elide;vertical-alignment:center;}
         Action {x:parent.width - 94px;y:10px;width:84px;height:32px;label:"확대";icon:"M1 6V1H6 M10 1H15V6 M1 10V15H6 M10 15H15V10";trigger=>{root.play(item.key);}}
+        Rectangle {
+            border-radius:Graphite.frame-radius;
+            border-width:parent.pending-confirm ? 2px : 1px;
+            border-color:Recovery.confirm != "" ? (((Recovery.confirm == "keep_left" && i == 1) || (Recovery.confirm == "keep_right" && i == 0)) ? Graphite.danger : Graphite.success) : Graphite.border;
+        }
     }
     if root.evidence-height>0px: Rectangle {
         x:16px; width:parent.width - 32px; height:root.evidence-height; y:parent.height - self.height - 96px;
@@ -146,14 +178,18 @@ component VideoPairs inherits Rectangle {
             trigger=>{if i<2 {Recovery.confirm=option.key;}else {Recovery.run(option.key,-1);}}
         }
     }
-    if Recovery.confirm!="":Rectangle {
-        background:#0007;TouchArea {clicked=>{if !Recovery.busy {Recovery.confirm="";}}}
-        Rectangle {width:min(390px,parent.width - 24px);height:130px;background:Graphite.panel;border-color:Graphite.strong;border-width:1px;border-radius:Graphite.dialog-radius;
-            TouchArea {}
-            Text {x:18px;y:18px;height:38px;text:(Recovery.confirm=="keep_left"?"오른쪽":"왼쪽")+" 영상을 휴지통으로 옮깁니다.";color:Graphite.ink;vertical-alignment:center;}
-            Action {x:parent.width - 200px;y:76px;width:80px;height:34px;label:"취소";enabled:!Recovery.busy;trigger=>{Recovery.confirm="";}}
-            Action {x:parent.width - 116px;y:76px;width:100px;height:34px;label:"휴지통으로";active:true;enabled:!Recovery.busy;trigger=>{Recovery.run(Recovery.confirm,-1);}}
-        }
+    // Commit both the verdict and the file move together after the grace period.
+    if Recovery.confirm!="" && Recovery.rows.length==2:Rectangle {
+        x:12px; y:parent.height - 86px; height:76px; width:parent.width - 24px;
+        border-radius:Graphite.control-radius; background:Graphite.surface;
+        TouchArea {}
+        Text { x:16px; height:parent.height; width:parent.width - 148px;
+            vertical-alignment:center; color:Graphite.ink; overflow:elide;
+            text:(Recovery.confirm=="keep_left" ? "왼쪽 보관 · 오른쪽 휴지통" : "오른쪽 보관 · 왼쪽 휴지통") + (Recovery.busy ? " · 적용 중" : " · 8초 후 적용"); }
+        Action {x:parent.width - 114px; y:21px; width:100px; height:34px;
+            label:"되돌리기"; enabled:!Recovery.busy; trigger=>{Recovery.confirm="";}}
+        Timer {interval:8s; running:!Recovery.busy && !Recovery.loading && root.writable;
+            triggered=>{Recovery.run(Recovery.confirm,-1);}}
     }
 }
 

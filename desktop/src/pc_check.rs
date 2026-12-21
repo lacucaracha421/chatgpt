@@ -496,7 +496,6 @@ async fn release_latency(app: &Trial, folder: &std::path::Path) {
     delay(120).await;
     let click =
         |x, y| super::desktop_check::click(app, x, y, slint::platform::PointerEventButton::Left);
-    let revision = hub.get_revision();
     for row in 0..3 {
         let start = Instant::now();
         click(690., 132. + 188. * row as f32);
@@ -515,7 +514,12 @@ async fn release_latency(app: &Trial, folder: &std::path::Path) {
     click(1155., 81.);
     delay(45).await;
     let start = Instant::now();
-    click(890., 454.);
+    assert!(hub.get_can_undo() && hub.get_unread() == 0);
+    click(1155., 81.);
+    assert_eq!(hub.get_unread(), 8);
+    let revision = hub.get_revision();
+    click(1155., 81.);
+    delay(8100).await;
     wait_for(app, "all notices", || {
         !hub.get_busy() && hub.get_unread() == 0
     })
@@ -1000,8 +1004,6 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     delay(80).await;
     assert_eq!(actions.get_names().row_count(), 1);
     press(app, Key::DownArrow);
-    press(app, Key::Return);
-    assert!(!actions.get_choice().is_empty());
     capture(app, &folder.join("album-picker.jpg"));
     press(app, Key::Return);
     wait_for(app, "album membership", || {
@@ -1017,22 +1019,30 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         )
         .unwrap();
     assert_eq!(count, 2);
+    let before_likes = app.get_likes().iter().collect::<Vec<_>>();
+    assert_eq!(before_likes.iter().filter(|v| **v).count(), 1);
+    actions.invoke_begin(
+        "like".into(),
+        slint::ModelRc::new(slint::VecModel::from(vec![0, 1])),
+    );
+    wait_for(app, "mixed favorites without confirmation", || {
+        !actions.get_busy() && !app.get_loading() && actions.get_op().is_empty()
+            && app.get_likes().iter().all(|v| v)
+    }).await;
+    assert_eq!(actions.get_undo_ids().row_count(), 1);
+    actions.invoke_undo();
+    wait_for(app, "restore original mixed favorites", || {
+        !actions.get_busy() && !app.get_loading() && app.get_likes().iter().eq(before_likes.iter().copied())
+    }).await;
     app.invoke_select_page();
     press(app, Key::Delete);
-    delay(70).await;
-    assert_eq!(actions.get_op(), "trash");
-    capture(app, &folder.join("confirm-trash.jpg"));
-    press(app, Key::Escape);
-    assert!(actions.get_op().is_empty() && app.get_marked_count() == 2);
-    press(app, Key::Delete);
-    delay(60).await;
-    press(app, Key::Return);
     wait_for(app, "moving both items to trash", || {
         !actions.get_busy() && !app.get_loading()
     })
     .await;
     assert_eq!(app.get_total(), 0, "{}", actions.get_problem());
     assert_eq!(actions.get_undo_ids().row_count(), 2);
+    capture(app, &folder.join("undo-trash.jpg"));
     actions.invoke_undo();
     wait_for(app, "undo trash", || {
         !actions.get_busy() && !app.get_loading()
@@ -1063,8 +1073,6 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     wait_for(app, "gallery after review", || !app.get_loading()).await;
     app.invoke_select_page();
     press(app, Key::Delete);
-    delay(60).await;
-    press(app, Key::Return);
     wait_for(app, "trash for recovery", || {
         !actions.get_busy() && !app.get_loading()
     })

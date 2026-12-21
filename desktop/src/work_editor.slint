@@ -1,6 +1,6 @@
 import { WorkNavigation } from "work_navigation.slint";
 import { ListView, ScrollView, Slider } from "std-widgets.slint";
-import { Graphite } from "graphite.slint";
+import { Graphite, SegmentTrack } from "graphite.slint";
 import { Action } from "controls.slint";
 import { BusyDelay } from "busy.slint";
 import { JacketDialog } from "av_jacket.slint";
@@ -44,12 +44,595 @@ export global WorkEdit {
     public function back() {
         if busy {return;}
         if discard {discard=false;return;}
+        if page=="av-inbox" {
+            if AvInbox.lightbox-open {AvInbox.lightbox-open=false;return;}
+            if AvInbox.confirm-open {AvInbox.confirm-open=false;return;}
+            if AvInbox.discard-open {AvInbox.discard-open=false;return;}
+            if AvInbox.editing-actor>=0 {AvInbox.editing-actor=-1;return;}
+        }
         act("back","");
     }
 }
 
 component Label inherits Text {
     color:Graphite.ink; font-size:Graphite.body; overflow:elide; vertical-alignment:center;
+}
+component PrimaryAction inherits Action {
+    icon-only:true;
+    background:!self.enabled ? Graphite.control : self.highlighted ? Graphite.accent-hover : Graphite.accent;
+    Text {
+        width:parent.width - 12px;
+        text:parent.label;
+        color:parent.enabled ? Graphite.on-accent : Graphite.muted;
+        font-size:Graphite.label;
+        font-weight:600;
+        horizontal-alignment:center;
+        vertical-alignment:center;
+        overflow:elide;
+    }
+}
+component AvQuickRegister inherits Rectangle {
+    background:Graphite.panel;
+    border-radius:Graphite.dialog-radius;
+    border-width:1px;
+    border-color:Graphite.strong;
+    drop-shadow-color:#00000066;
+    drop-shadow-blur:22px;
+    drop-shadow-offset-y:8px;
+    private property <bool> ready:!WorkEdit.busy && !WorkEdit.discard;
+    TouchArea { scroll-event(_) => { return accept; } }
+    init => { quick-name.focus(); }
+
+    // Header
+    Rectangle {
+        x:0px; y:0px; width:parent.width; height:38px;
+        Label { x:16px; y:0px; height:38px; width:title-measure.preferred-width; text:WorkEdit.title != "" ? WorkEdit.title : "새 AV 작품"; font-size:Graphite.body; font-weight:650; }
+        title-measure := Text { visible:false; text:WorkEdit.title != "" ? WorkEdit.title : "새 AV 작품"; font-size:Graphite.body; font-weight:650; }
+        Label {
+            x:24px + title-measure.preferred-width; y:0px; height:38px;
+            width:max(0px, parent.width - self.x - 46px);
+            text:"외부 검색 없이 빠르게 등록"; font-size:Graphite.meta; color:Graphite.muted;
+        }
+        Action {
+            x:parent.width - 36px; y:5px; width:28px; height:28px;
+            icon-only:true; icon:"M3 3L13 13 M13 3L3 13"; label:"닫기";
+            enabled:!WorkEdit.busy; trigger=>{WorkEdit.back();}
+        }
+        Rectangle { y:37px; height:1px; background:Graphite.border; }
+    }
+
+    // Row 1: Title with permanent label
+    Label { x:16px; y:48px; width:82px; height:34px; text:"작품명"; font-size:Graphite.label; font-weight:600; color:Graphite.ink; }
+    Rectangle {
+        x:102px; y:48px; width:parent.width - 118px; height:34px;
+        border-radius:Graphite.control-radius; background:Graphite.surface;
+        border-width:1px; border-color:quick-name.has-focus ? Graphite.focus : Graphite.strong;
+        if WorkEdit.draft-name == "" && quick-name.preedit-text == "": Label {
+            x:10px; y:0px; width:parent.width - 20px; height:parent.height;
+            text:"작품명 입력 (필수)"; font-size:Graphite.label; color:Graphite.faint;
+        }
+        quick-name := TextInput {
+            x:10px; y:0px; width:parent.width - 20px; height:parent.height;
+            accessible-label:"작품명"; font-size:Graphite.label; color:Graphite.ink;
+            single-line:true; vertical-alignment:center;
+            text <=> WorkEdit.draft-name;
+            selection-background-color:Graphite.accent; selection-foreground-color:Graphite.on-accent;
+            enabled:root.ready;
+            edited => { WorkEdit.act("typed", ""); }
+            accepted => {
+                if !WorkEdit.busy && !WorkEdit.discard && self.preedit-text == "" && WorkEdit.draft-name != "" {
+                    WorkEdit.act("submit", "");
+                }
+            }
+        }
+    }
+
+    // Row 2: Memo with permanent label
+    Label { x:16px; y:90px; width:82px; height:32px; text:"메모 (선택)"; font-size:Graphite.label; font-weight:500; color:Graphite.secondary; }
+    Rectangle {
+        x:102px; y:90px; width:parent.width - 118px; height:52px;
+        border-radius:Graphite.control-radius; background:Graphite.surface;
+        border-width:1px; border-color:quick-memo.has-focus ? Graphite.focus : Graphite.strong; clip:true;
+        if WorkEdit.draft-note == "" && quick-memo.preedit-text == "": Label {
+            x:10px; y:7px; width:parent.width - 20px; height:20px;
+            text:"개인 메모 입력"; font-size:Graphite.label; color:Graphite.faint;
+        }
+        quick-memo := TextInput {
+            x:10px; y:7px; width:parent.width - 20px; height:parent.height - 14px;
+            accessible-label:"메모"; font-size:Graphite.label; color:Graphite.ink;
+            wrap:char-wrap; vertical-alignment:top;
+            text <=> WorkEdit.draft-note;
+            selection-background-color:Graphite.accent; selection-foreground-color:Graphite.on-accent;
+            enabled:root.ready;
+        }
+    }
+
+    // Footer
+    Rectangle { x:0px; y:149px; width:parent.width; height:1px; background:Graphite.border; }
+    quick-delay := BusyDelay { active:WorkEdit.busy; label:"등록 중…"; }
+    Label {
+        x:16px; y:154px; width:max(0px, parent.width - 214px); height:36px;
+        wrap:word-wrap; font-size:Graphite.meta;
+        color:WorkEdit.discard ? Graphite.orange : Graphite.secondary;
+        text:WorkEdit.discard ? "입력 중인 내용을 버리시겠습니까?" : WorkEdit.busy ? quick-delay.message : WorkEdit.notice;
+    }
+    Action {
+        x:parent.width - 190px; y:156px; width:82px; height:32px;
+        label:WorkEdit.discard ? "계속 편집" : "취소";
+        enabled:!WorkEdit.busy; trigger=>{WorkEdit.back();}
+    }
+    if !WorkEdit.discard: PrimaryAction {
+        x:parent.width - 100px; y:156px; width:84px; height:32px;
+        label:"등록"; enabled:!WorkEdit.busy && WorkEdit.draft-name != "";
+        trigger=>{WorkEdit.act("submit", "");}
+    }
+    if WorkEdit.discard: Action {
+        x:parent.width - 100px; y:156px; width:84px; height:32px;
+        label:"변경 버리기"; destructive:true; active:true; enabled:!WorkEdit.busy;
+        trigger=>{WorkEdit.act("discard", "");}
+    }
+}
+component FavoriteAddPicker inherits Rectangle {
+    background:Graphite.panel;
+    border-radius:Graphite.dialog-radius;
+    border-width:1px;
+    border-color:Graphite.strong;
+    drop-shadow-color:#00000066;
+    drop-shadow-blur:24px;
+    drop-shadow-offset-y:10px;
+    clip:true;
+    private property <bool> batch: WorkEdit.items.length >= 2 && (WorkEdit.items[1].key == "add-picked" || WorkEdit.items[1].key == "");
+    private property <bool> has-picked: root.batch && WorkEdit.items.length >= 2 && WorkEdit.items[1].key == "add-picked";
+    private property <int> skip: root.batch ? 2 : 1;
+    private property <int> candidate-count: max(0, WorkEdit.items.length - root.skip);
+    changed candidate-count => { list.content-y = 0px; }
+    TouchArea { scroll-event(_) => { return accept; } }
+
+    // Header (46px)
+    Rectangle {
+        x:0px; y:0px; width:parent.width; height:46px;
+        Label { x:16px; y:0px; height:46px; width:fp-title.preferred-width; text:"에셋 캐릭터 선택"; font-size:Graphite.heading; font-weight:650; }
+        fp-title := Text { visible:false; text:"에셋 캐릭터 선택"; font-size:Graphite.heading; font-weight:650; }
+        Label {
+            x:24px + fp-title.preferred-width; y:0px; height:46px;
+            width:max(0px, parent.width - self.x - 52px);
+            text:"검색 결과 " + root.candidate-count + "명"; font-size:Graphite.meta; color:Graphite.muted;
+        }
+        Action {
+            x:parent.width - 40px; y:9px; width:28px; height:28px;
+            icon-only:true; icon:"M3 3L13 13 M13 3L3 13"; label:"닫기";
+            enabled:!WorkEdit.busy; trigger=>{WorkEdit.back();}
+        }
+        Rectangle { y:45px; height:1px; background:Graphite.border; }
+    }
+
+    // Pinned search bar (does not duplicate query in the candidate list)
+    Rectangle {
+        x:14px; y:54px; width:parent.width - 28px; height:34px;
+        for f[i] in WorkEdit.items: Rectangle {
+            visible: i == 0 && f.key == "query";
+            x:0px; y:0px; width:i == 0 ? parent.width : 0px; height:i == 0 ? parent.height : 0px;
+            if i == 0 && f.key == "query": HorizontalLayout {
+                spacing:6px;
+                Rectangle {
+                    horizontal-stretch:1; height:34px;
+                    border-radius:Graphite.control-radius; background:Graphite.surface;
+                    border-width:1px; border-color:q-in.has-focus ? Graphite.focus : Graphite.strong;
+                    Path {
+                        x:10px; y:9px; width:15px; height:15px; viewbox-width:16; viewbox-height:16;
+                        stroke:Graphite.muted; stroke-width:1.3px; fill:transparent;
+                        commands:"M11 11L15 15 M12 7A5 5 0 1 1 2 7A5 5 0 1 1 12 7";
+                    }
+                    if f.value == "" && q-in.preedit-text == "": Label {
+                        x:32px; y:0px; width:parent.width - 62px; height:parent.height;
+                        text:f.hint != "" ? f.hint : "캐릭터 또는 시리즈 이름";
+                        font-size:Graphite.label; color:Graphite.faint;
+                    }
+                    q-in := TextInput {
+                        x:32px; y:0px; width:parent.width - 62px; height:parent.height;
+                        text:f.value; single-line:true; vertical-alignment:center;
+                        accessible-label:"캐릭터 검색"; font-size:Graphite.label; color:Graphite.ink;
+                        selection-background-color:Graphite.accent; selection-foreground-color:Graphite.on-accent;
+                        enabled:!WorkEdit.busy;
+                        edited => { f.value = self.text; }
+                        accepted => {
+                            if !WorkEdit.busy && self.preedit-text == "" {
+                                WorkEdit.act("submit", "");
+                            }
+                        }
+                    }
+                    if f.value != "": Action {
+                        x:parent.width - 28px; y:3px; width:26px; height:28px;
+                        icon-only:true; icon:"M4 4L12 12 M12 4L4 12"; label:"검색어 지우기";
+                        enabled:!WorkEdit.busy;
+                        trigger => { f.value = ""; WorkEdit.act("submit", ""); }
+                    }
+                }
+                Action {
+                    width:58px; height:34px; label:"검색";
+                    enabled:!WorkEdit.busy;
+                    background:self.highlighted ? Graphite.control-hover : Graphite.control;
+                    trigger => { WorkEdit.act("submit", ""); }
+                }
+            }
+        }
+    }
+
+    // Virtualized candidate list (strictly skips query & add-picked rows)
+    list := Flickable {
+        x:14px; y:96px; width:parent.width - 28px; height:max(0px, parent.height - 96px - 66px);
+        content-width:self.width;
+        content-height:max(self.height, root.candidate-count * 48px);
+        private property <int> first: max(0, floor(-self.content-y / 48px));
+        private property <int> shown: max(0, min(root.candidate-count - self.first, ceil(self.height / 48px) + 1));
+        for n in shown: Rectangle {
+            private property <int> idx: list.first + n + root.skip;
+            private property <WorkEntry> item: WorkEdit.items[idx];
+            y:(list.first + n) * 48px; width:list.width; height:44px;
+            Action {
+                x:0px; y:0px; width:parent.width; height:44px;
+                icon-only:true; checkable:root.batch; active:root.batch && item.marked;
+                label:item.label + (item.value != "" ? " " + item.value : "");
+                enabled:!WorkEdit.busy && item.key != "";
+                trigger => { WorkEdit.act("pick", item.key); }
+                if root.batch: Rectangle {
+                    x:10px; y:13px; width:18px; height:18px; border-radius:Graphite.mark-radius;
+                    background:item.marked ? Graphite.accent : Graphite.surface;
+                    border-width:1px; border-color:item.marked ? Graphite.accent : Graphite.strong;
+                    if item.marked: Path {
+                        x:3px; y:3px; width:12px; height:12px; viewbox-width:16; viewbox-height:16;
+                        commands:"M2 8L6 12L14 4"; fill:transparent; stroke:Graphite.on-accent; stroke-width:2px;
+                    }
+                }
+                Label {
+                    x:root.batch ? 36px : 12px; y:4px; height:19px;
+                    width:parent.width - self.x - 12px;
+                    text:item.label; font-size:Graphite.label;
+                    font-weight:item.marked ? 650 : 500; color:Graphite.ink;
+                }
+                if item.value != "": Label {
+                    x:root.batch ? 36px : 12px; y:23px; height:16px;
+                    width:parent.width - self.x - 12px;
+                    text:item.value; font-size:Graphite.meta; color:Graphite.muted;
+                }
+            }
+        }
+    }
+    if root.candidate-count == 0 && !WorkEdit.busy: Label {
+        x:14px; y:96px; width:parent.width - 28px; height:max(0px, parent.height - 96px - 66px);
+        text:"일치하는 캐릭터 없음"; color:Graphite.muted; horizontal-alignment:center;
+    }
+
+    // Sticky footer (66px)
+    Rectangle {
+        x:0px; y:parent.height - 66px; width:parent.width; height:66px;
+        background:Graphite.panel;
+        Rectangle { y:0px; height:1px; background:Graphite.border; }
+        fp-delay := BusyDelay { active:WorkEdit.busy; label:"처리 중…"; }
+        if WorkEdit.notice != "" || WorkEdit.busy: Label {
+            x:16px; y:8px; width:max(0px, parent.width - (root.batch ? 286px : 108px)); height:50px;
+            wrap:word-wrap; font-size:Graphite.meta;
+            color:WorkEdit.busy ? Graphite.secondary : Graphite.orange;
+            text:WorkEdit.busy ? fp-delay.message : WorkEdit.notice;
+        }
+        if WorkEdit.notice == "" && !WorkEdit.busy && root.batch: Rectangle {
+            x:16px; y:12px; width:max(0px, parent.width - 286px); height:42px;
+            Label {
+                y:0px; height:21px; width:parent.width;
+                text:root.has-picked ? "선택 유지 중" : "추가할 캐릭터 선택";
+                font-size:Graphite.label; font-weight:600;
+                color:root.has-picked ? Graphite.ink : Graphite.muted;
+            }
+            Label {
+                y:21px; height:18px; width:parent.width;
+                text:"검색어를 바꿔도 선택은 유지됩니다.";
+                font-size:Graphite.caption; color:Graphite.muted;
+            }
+        }
+        if WorkEdit.notice == "" && !WorkEdit.busy && !root.batch: Label {
+            x:16px; y:8px; width:max(0px, parent.width - 108px); height:50px;
+            text:"연결할 캐릭터 선택"; font-size:Graphite.meta; color:Graphite.muted;
+        }
+        if root.batch: PrimaryAction {
+            x:parent.width - 186px; y:16px; width:170px; height:34px;
+            label:WorkEdit.items.length >= 2 ? WorkEdit.items[1].label : "선택한 캐릭터 추가";
+            enabled:!WorkEdit.busy && root.has-picked;
+            trigger=>{WorkEdit.act("pick", "add-picked");}
+        }
+    }
+}
+component KakaoReviewPage inherits Rectangle {
+    background:Graphite.bg;
+    private property <bool> is-list: WorkEdit.page == "review-list";
+    private property <bool> is-detail: WorkEdit.page == "review-detail";
+    private property <bool> is-search: WorkEdit.page == "search";
+    private property <bool> has-prev: root.is-list && WorkEdit.items.length > 0 && WorkEdit.items[0].key == "prev";
+    private property <bool> has-next: root.is-list && WorkEdit.items.length > 0 && WorkEdit.items[WorkEdit.items.length - 1].key == "next";
+    private property <int> list-start: root.has-prev ? 1 : 0;
+    private property <int> list-end: max(root.list-start, WorkEdit.items.length - (root.has-next ? 1 : 0));
+    private property <int> list-count: max(0, root.list-end - root.list-start);
+    changed is-list => { rev-list.content-y = 0px; }
+    TouchArea { scroll-event(_) => { return accept; } }
+
+    // Top 52px header
+    Rectangle {
+        x:0px; y:0px; width:parent.width; height:Graphite.title-height;
+        WindowMoveArea { x:0px; y:0px; width:parent.width - 160px; height:Graphite.title-height; }
+        Action {
+            x:12px; y:12px; width:30px; height:Graphite.tool-height;
+            icon-only:true; icon:"M10 2L4 8L10 14"; label:"이전 화면";
+            enabled:!WorkEdit.busy; trigger=>{WorkEdit.back();}
+        }
+        Label {
+            x:50px; y:0px; height:Graphite.title-height; width:kr-title.preferred-width;
+            text:"카카오 연결 점검"; font-size:Graphite.heading; font-weight:650;
+        }
+        kr-title := Text { visible:false; text:"카카오 연결 점검"; font-size:Graphite.heading; font-weight:650; }
+        if !root.is-list: Label {
+            x:60px + kr-title.preferred-width; y:0px; height:Graphite.title-height;
+            width:max(0px, parent.width - self.x - 160px);
+            text:root.is-detail ? "·  연결 상태" : "·  시리즈 검색";
+            font-size:Graphite.label; color:Graphite.muted;
+        }
+        if root.is-list: Action {
+            x:parent.width - 134px; y:11px; width:84px; height:30px;
+            label:"새로고침"; enabled:!WorkEdit.busy;
+            background:self.highlighted ? Graphite.control-hover : Graphite.control;
+            trigger=>{WorkEdit.act("submit", "");}
+        }
+        Action {
+            x:parent.width - 42px; y:11px; width:30px; height:30px;
+            icon-only:true; icon:"M3 3L13 13 M13 3L3 13"; label:"닫기";
+            enabled:!WorkEdit.busy; trigger=>{WorkEdit.act("close", "");}
+        }
+        Rectangle { y:Graphite.title-height - 1px; height:1px; background:Graphite.border; }
+    }
+
+    // Sub-header compact filter bar (48px)
+    Rectangle {
+        x:0px; y:Graphite.title-height; width:parent.width; height:48px;
+        background:Graphite.panel;
+        SegmentTrack {
+            x:16px; y:7px; height:34px; framed:true;
+            width:tab-row.preferred-width + 6px;
+            tab-row := HorizontalLayout {
+                x:3px; y:3px; height:28px; spacing:2px;
+                for t in WorkEdit.tabs: Action {
+                    width:tab-lbl.preferred-width + 22px; height:28px;
+                    icon-only:true; checkable:true; active:t.marked;
+                    label:t.label; enabled:!WorkEdit.busy;
+                    trigger => { WorkEdit.act("tab", t.key); }
+                    tab-lbl := Text {
+                        text:t.label; font-size:Graphite.label;
+                        font-weight:t.marked ? 600 : 500;
+                        color:t.marked ? Graphite.ink : Graphite.secondary;
+                        horizontal-alignment:center; vertical-alignment:center;
+                    }
+                }
+            }
+        }
+        Label {
+            x:max(16px, parent.width - 240px); y:0px; width:224px; height:48px;
+            text:WorkEdit.section; font-size:Graphite.meta; color:Graphite.muted;
+            horizontal-alignment:right;
+        }
+        Rectangle { y:47px; height:1px; background:Graphite.border; }
+    }
+
+    // Content area
+    Rectangle {
+        x:0px; y:100px; width:parent.width; height:max(0px, parent.height - 150px);
+        clip:true;
+
+        // Review List
+        rev-list := Flickable {
+            visible:root.is-list;
+            x:16px; y:8px; width:parent.width - 32px; height:max(0px, parent.height - 16px);
+            content-width:self.width;
+            content-height:max(self.height, root.list-count * 56px);
+            private property <int> first: max(0, floor(-self.content-y / 56px));
+            private property <int> shown: max(0, min(root.list-count - self.first, ceil(self.height / 56px) + 1));
+            for n in shown: Rectangle {
+                private property <int> idx: rev-list.first + n + root.list-start;
+                private property <WorkEntry> item: WorkEdit.items[idx];
+                y:(rev-list.first + n) * 56px; width:rev-list.width; height:52px;
+                if item.key == "": Label {
+                    width:parent.width; height:parent.height;
+                    text:item.label; color:Graphite.muted; horizontal-alignment:center;
+                }
+                if item.key != "": Action {
+                    width:parent.width; height:52px; icon-only:true;
+                    label:item.label + " " + item.value;
+                    enabled:!WorkEdit.busy;
+                    background:self.highlighted ? Graphite.hover : Graphite.surface;
+                    trigger => { WorkEdit.act("pick", item.key); }
+                    Label {
+                        x:14px; y:7px; height:20px; width:parent.width - 96px;
+                        text:item.label; font-size:Graphite.body; font-weight:600; color:Graphite.ink;
+                    }
+                    if item.value != "": Label {
+                        x:14px; y:27px; height:18px; width:parent.width - 96px;
+                        text:item.value; font-size:Graphite.meta; color:Graphite.muted;
+                    }
+                    Label {
+                        x:parent.width - 78px; y:0px; width:64px; height:52px;
+                        text:"관리  ›"; font-size:Graphite.label; color:Graphite.secondary;
+                        horizontal-alignment:right;
+                    }
+                }
+            }
+        }
+
+        // Review Detail
+        if root.is-detail: VerticalLayout {
+            x:20px; y:16px; width:min(720px, parent.width - 40px); spacing:10px;
+            for f[i] in WorkEdit.items: Rectangle {
+                height:i == 0 ? 74px : f.key == "" ? 40px : 58px;
+                border-radius:Graphite.control-radius;
+                background:i == 0 ? Graphite.surface : transparent;
+                border-width:i == 0 ? 1px : 0px;
+                border-color:Graphite.border;
+                if i == 0: Rectangle {
+                    width:parent.width; height:parent.height;
+                    Label { x:16px; y:12px; height:26px; width:parent.width - 32px; text:f.label; font-size:Graphite.heading; font-weight:650; }
+                    if f.value != "": Label { x:16px; y:40px; height:22px; width:parent.width - 32px; text:f.value; font-size:Graphite.label; color:Graphite.secondary; }
+                }
+                if i > 0 && f.key == "": Label {
+                    x:14px; width:parent.width - 28px; height:parent.height;
+                    text:f.label; font-size:Graphite.label; color:Graphite.muted;
+                }
+                if i > 0 && f.key != "": Action {
+                    width:parent.width; height:54px; icon-only:true;
+                    label:f.label + " " + f.value;
+                    enabled:!WorkEdit.busy;
+                    background:self.highlighted ? Graphite.hover : Graphite.surface;
+                    trigger => { WorkEdit.act("pick", f.key); }
+                    Label {
+                        x:16px; y:f.value == "" ? 0px : 8px;
+                        height:f.value == "" ? 54px : 21px; width:parent.width - 52px;
+                        text:f.label; font-size:Graphite.body; font-weight:600; color:Graphite.ink;
+                    }
+                    if f.value != "": Label {
+                        x:16px; y:29px; height:18px; width:parent.width - 52px;
+                        text:f.value; font-size:Graphite.meta; color:Graphite.muted;
+                    }
+                    Label {
+                        x:parent.width - 32px; y:0px; width:18px; height:54px;
+                        text:"›"; font-size:Graphite.heading; color:Graphite.muted; horizontal-alignment:right;
+                    }
+                }
+            }
+        }
+
+        // Kakao Series Search (pinned search bar + selectable hits)
+        if root.is-search: Rectangle {
+            width:parent.width; height:parent.height;
+            Rectangle {
+                x:16px; y:12px; width:parent.width - 32px; height:34px;
+                for f[i] in WorkEdit.items: Rectangle {
+                    visible: i == 0 && f.key == "query";
+                    x:0px; y:0px; width:i == 0 ? parent.width : 0px; height:i == 0 ? parent.height : 0px;
+                    if i == 0 && f.key == "query": HorizontalLayout {
+                        spacing:6px;
+                        Rectangle {
+                            horizontal-stretch:1; height:34px;
+                            border-radius:Graphite.control-radius; background:Graphite.surface;
+                            border-width:1px; border-color:kr-q.has-focus ? Graphite.focus : Graphite.strong;
+                            if f.value == "" && kr-q.preedit-text == "": Label {
+                                x:10px; y:0px; width:parent.width - 20px; height:parent.height;
+                                text:f.hint != "" ? f.hint : "작품명"; font-size:Graphite.label; color:Graphite.faint;
+                            }
+                            kr-q := TextInput {
+                                x:10px; y:0px; width:parent.width - 20px; height:parent.height;
+                                text:f.value; single-line:true; vertical-alignment:center;
+                                accessible-label:"카카오 도서 검색"; font-size:Graphite.label; color:Graphite.ink;
+                                selection-background-color:Graphite.accent; selection-foreground-color:Graphite.on-accent;
+                                enabled:!WorkEdit.busy;
+                                edited => { f.value = self.text; }
+                                accepted => {
+                                    if !WorkEdit.busy && self.preedit-text == "" {
+                                        WorkEdit.act("submit", "");
+                                    }
+                                }
+                            }
+                        }
+                        Action {
+                            width:68px; height:34px; label:"검색";
+                            enabled:!WorkEdit.busy;
+                            background:self.highlighted ? Graphite.control-hover : Graphite.control;
+                            trigger => { WorkEdit.act("submit", ""); }
+                        }
+                    }
+                }
+            }
+            kr-hits := Flickable {
+                x:16px; y:54px; width:parent.width - 32px; height:max(0px, parent.height - 62px);
+                content-width:self.width;
+                private property <int> total: max(0, WorkEdit.items.length - 1);
+                content-height:max(self.height, self.total * 56px);
+                private property <int> first: max(0, floor(-self.content-y / 56px));
+                private property <int> shown: max(0, min(self.total - self.first, ceil(self.height / 56px) + 1));
+                for n in shown: Rectangle {
+                    private property <int> idx: kr-hits.first + n + 1;
+                    private property <WorkEntry> item: WorkEdit.items[idx];
+                    y:(kr-hits.first + n) * 56px; width:kr-hits.width; height:52px;
+                    Action {
+                        width:parent.width; height:52px; icon-only:true;
+                        checkable:true; active:item.marked;
+                        label:item.label + " " + item.value;
+                        enabled:!WorkEdit.busy && item.key != "";
+                        background:item.marked ? Graphite.selected : self.highlighted ? Graphite.hover : Graphite.surface;
+                        trigger => { WorkEdit.act("pick", item.key); }
+                        Rectangle {
+                            x:12px; y:17px; width:18px; height:18px; border-radius:Graphite.mark-radius;
+                            background:item.marked ? Graphite.accent : Graphite.bg;
+                            border-width:1px; border-color:item.marked ? Graphite.accent : Graphite.strong;
+                            if item.marked: Path {
+                                x:3px; y:3px; width:12px; height:12px; viewbox-width:16; viewbox-height:16;
+                                commands:"M2 8L6 12L14 4"; fill:transparent; stroke:Graphite.on-accent; stroke-width:2px;
+                            }
+                        }
+                        Label {
+                            x:40px; y:7px; height:20px; width:parent.width - 54px;
+                            text:item.label; font-size:Graphite.label; font-weight:item.marked ? 650 : 550; color:Graphite.ink;
+                        }
+                        if item.value != "": Label {
+                            x:40px; y:27px; height:18px; width:parent.width - 54px;
+                            text:item.value; font-size:Graphite.meta; color:Graphite.muted;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Bottom 50px footer
+    Rectangle {
+        x:0px; y:parent.height - 50px; width:parent.width; height:50px;
+        background:Graphite.panel;
+        Rectangle { y:0px; height:1px; background:Graphite.border; }
+        rev-delay := BusyDelay { active:WorkEdit.busy; label:"불러오는 중…"; }
+        Label {
+            x:16px; y:0px; height:50px; width:max(0px, parent.width - 260px);
+            font-size:Graphite.meta; color:Graphite.secondary;
+            text:WorkEdit.busy ? rev-delay.message : WorkEdit.notice;
+        }
+        if root.is-list && (root.has-prev || root.has-next): HorizontalLayout {
+            x:parent.width - 188px; y:9px; width:172px; height:32px; spacing:6px; alignment:end;
+            Action {
+                width:82px; height:32px; label:"‹ 이전";
+                enabled:!WorkEdit.busy && root.has-prev;
+                background:self.highlighted ? Graphite.control-hover : Graphite.control;
+                trigger => { WorkEdit.act("pick", "prev"); }
+            }
+            Action {
+                width:82px; height:32px; label:"다음 ›";
+                enabled:!WorkEdit.busy && root.has-next;
+                background:self.highlighted ? Graphite.control-hover : Graphite.control;
+                trigger => { WorkEdit.act("pick", "next"); }
+            }
+        }
+        if root.is-detail: Action {
+            x:parent.width - 108px; y:9px; width:92px; height:32px;
+            label:"목록으로"; enabled:!WorkEdit.busy;
+            background:self.highlighted ? Graphite.control-hover : Graphite.control;
+            trigger => { WorkEdit.back(); }
+        }
+        if root.is-search: HorizontalLayout {
+            x:parent.width - 242px; y:9px; width:226px; height:32px; spacing:8px; alignment:end;
+            Action {
+                width:72px; height:32px; label:"뒤로";
+                enabled:!WorkEdit.busy;
+                trigger => { WorkEdit.back(); }
+            }
+            PrimaryAction {
+                width:146px; height:32px;
+                label:WorkEdit.primary != "" ? WorkEdit.primary : "검색";
+                enabled:!WorkEdit.busy;
+                trigger => { WorkEdit.act("submit", ""); }
+            }
+        }
+    }
 }
 component Registration inherits Rectangle {
     in property <bool> ready: !WorkEdit.busy && !WorkEdit.discard;
@@ -296,7 +879,7 @@ component ArtworkEditor inherits Rectangle {
     Label {
         x:24px;y:parent.height - 70px;width:parent.width - 308px;height:62px;wrap:word-wrap;font-size:Graphite.label;
         color:WorkEdit.discard ? Graphite.orange : Graphite.secondary;
-        text:WorkEdit.discard ? "저장하지 않은 변경을 버리시겠습니까?" : WorkEdit.busy ? feedback.message : WorkEdit.notice;
+        text:WorkEdit.discard ? (WorkEdit.notice!="" ? WorkEdit.notice : "저장하지 않은 변경 사항") : WorkEdit.busy ? feedback.message : WorkEdit.notice;
     }
     Action {x:parent.width - 268px;y:parent.height - 56px;width:104px;height:36px;label:WorkEdit.discard ? "계속 편집" : "취소";enabled:!WorkEdit.busy;trigger=>{WorkEdit.back();}}
     Action {x:parent.width - 156px;y:parent.height - 56px;width:132px;height:36px;label:WorkEdit.discard ? "변경 버리기" : WorkEdit.primary;enabled:!WorkEdit.busy;active:true;trigger=>{WorkEdit.act(WorkEdit.discard ? "discard" : "submit","");}}
@@ -317,6 +900,9 @@ export component WorkEditor inherits FocusScope {
     private property <bool> docked: WorkEdit.docked;
     private property <bool> creating: WorkEdit.page=="new";
     private property <bool> assets: WorkEdit.page=="assets";
+    private property <bool> av-quick: root.creating && WorkEdit.items.length==0 && !root.docked;
+    private property <bool> favorite-add: !root.docked && WorkEdit.page=="character-picker";
+    private property <bool> kakao-review: !root.docked && (WorkEdit.page=="review-list" || WorkEdit.page=="review-detail" || (WorkEdit.page=="search" && WorkEdit.tabs.length==3 && WorkEdit.tabs[0].key=="unlinked"));
     private property <length> left: root.docked ? 18px : 206px;
     key-pressed(e) => {
         if WorkEdit.page=="favorite-cover" && WorkEdit.portrait-manual && !WorkEdit.busy && e.modifiers.control && (e.text=="v" || e.text=="V") {
@@ -327,10 +913,13 @@ export component WorkEditor inherits FocusScope {
         return reject;
     }
     changed visible => { if self.visible {self.focus();} }
-    Rectangle {background:root.docked && !root.trash && WorkEdit.page!="av-art" ? #0001 : #0009;}
+    Rectangle {background:root.av-quick || root.kakao-review ? transparent : root.favorite-add ? #0004 : root.trash ? #0001 : root.docked && WorkEdit.page!="av-art" ? #0001 : #0009;}
     TouchArea {
-        scroll-event(e)=>{return accept;}
-        clicked=>{if root.docked && !root.trash && !WorkEdit.busy && !WorkEdit.discard {WorkEdit.act("close","");}}
+        scroll-event(e)=>{return root.av-quick ? reject : accept;}
+        clicked=>{
+            if root.favorite-add && !WorkEdit.busy && !WorkEdit.discard {WorkEdit.back();}
+            else if root.docked && !root.trash && !WorkEdit.busy && !WorkEdit.discard {WorkEdit.act("close","");}
+        }
     }
     if root.docked && WorkEdit.page=="asset-detail": Rectangle {
         x:0px;y:0px;width:box.x;height:parent.height;background:#161619;clip:true;
@@ -350,16 +939,18 @@ export component WorkEditor inherits FocusScope {
         }
     }
     if root.trash: Rectangle {
-        width:min(456px,parent.width - 40px);height:230px;
-        x:(parent.width - self.width)/2;y:(parent.height - self.height)/2;
-        background:Graphite.panel;border-radius:Graphite.dialog-radius;border-width:1px;border-color:Graphite.strong;
+        width:min(576px,parent.width - 40px); height:88px;
+        x:(parent.width - self.width)/2; y:parent.height - self.height - 24px;
+        background:Graphite.panel; border-radius:Graphite.control-radius; border-width:1px; border-color:Graphite.strong;
         TouchArea {}
-        Label {x:24px;y:22px;height:28px;width:parent.width - 48px;text:"작품을 휴지통으로 이동하시겠습니까?";font-size:Graphite.heading;font-weight:600;}
-        Label {x:24px;y:64px;height:24px;width:parent.width - 48px;text:WorkEdit.title;font-weight:600;}
-        Label {x:24px;y:94px;height:24px;width:parent.width - 48px;text:"연결된 원본 이미지와 영상은 유지됩니다.";color:Graphite.secondary;}
-        Label {x:24px;y:120px;height:50px;width:parent.width - 48px;text:WorkEdit.notice;color:Graphite.danger;wrap:word-wrap;font-size:Graphite.meta;}
-        Action {x:parent.width - 248px;y:174px;width:78px;height:36px;enabled:!WorkEdit.busy;label:"취소";trigger=>{WorkEdit.back();}}
-        Action {x:parent.width - 162px;y:174px;width:142px;height:36px;destructive:true;enabled:!WorkEdit.busy && WorkEdit.page=="trash";label:"휴지통으로";trigger=>{WorkEdit.act("submit","");}}
+        Label {x:18px;y:12px;height:26px;width:parent.width - 148px;text:WorkEdit.title;font-weight:600;}
+        Label {x:18px;y:40px;height:40px;width:parent.width - 148px;wrap:word-wrap;font-size:Graphite.label;
+            text:WorkEdit.notice!="" ? WorkEdit.notice : WorkEdit.busy ? "처리 중" : "8초 후 휴지통 이동 · 원본 이미지와 영상 유지";
+            color:WorkEdit.notice!="" ? Graphite.danger : Graphite.secondary;}
+        Action {x:parent.width - 114px;y:26px;width:98px;height:36px;enabled:!WorkEdit.busy;
+            label:WorkEdit.notice!="" ? "돌아가기" : "되돌리기";trigger=>{WorkEdit.back();}}
+        Timer {interval:8s;running:WorkEdit.opened && WorkEdit.page=="trash" && !WorkEdit.busy && WorkEdit.notice=="";
+            triggered=>{WorkEdit.act("submit","");}}
     }
     Timer {running:WorkEdit.opened && WorkEdit.page=="av-inbox" && !WorkEdit.busy && !AvInbox.confirm-open && !AvInbox.discard-open && AvInbox.editing-actor<0 && !AvInbox.lightbox-open;interval:5s;triggered=>{WorkEdit.act("refresh-inbox","");}}
     private property <bool> favorites:WorkEdit.page=="favorite-cover";
@@ -375,8 +966,24 @@ export component WorkEditor inherits FocusScope {
         busy:WorkEdit.busy;notice:WorkEdit.notice;
         act(op,arg)=>{WorkEdit.act(op,arg);}
     }
+    if root.av-quick: AvQuickRegister {
+        width:min(660px, parent.width - 244px);
+        height:204px;
+        x:parent.width - self.width - 20px;
+        y:Graphite.title-height + 8px;
+    }
+    if root.favorite-add: FavoriteAddPicker {
+        width:min(500px, parent.width - 48px);
+        height:min(520px, parent.height - 84px);
+        x:parent.width - self.width - 24px;
+        y:Graphite.title-height + 8px;
+    }
+    if root.kakao-review: KakaoReviewPage {
+        width:parent.width;
+        height:parent.height;
+    }
     box := Rectangle {
-        visible:!root.trash && !root.favorites && WorkEdit.page!="av-jacket" && WorkEdit.page!="av-art" && WorkEdit.page!="av-inbox";
+        visible:!root.trash && !root.favorites && !root.av-quick && !root.favorite-add && !root.kakao-review && WorkEdit.page!="av-jacket" && WorkEdit.page!="av-art" && WorkEdit.page!="av-inbox";
         width:root.docked ? root.panel-width : min(824px,parent.width - 64px);
         height:root.docked ? root.height : min(644px,parent.height - 48px);
         x:root.docked ? parent.width - self.width : (parent.width - self.width)/2;
@@ -483,14 +1090,18 @@ export component WorkEditor inherits FocusScope {
         }
         Rectangle {y:parent.height - (root.docked ? 104px : 72px);height:1px;background:Graphite.border;}
         delay := BusyDelay {active:WorkEdit.busy;label:"처리 중…";}
-        Label {x:20px;y:parent.height - (root.docked ? 101px : 72px);height:root.docked ? 43px : 72px;width:parent.width - (root.docked ? 40px : 300px);wrap:word-wrap;font-size:Graphite.meta;
+        Label {x:20px;y:parent.height - (root.docked ? 101px : 72px);height:root.docked ? 43px : 72px;width:parent.width - (root.docked ? 40px : WorkEdit.discard ? 404px : 300px);wrap:word-wrap;font-size:Graphite.meta;
             color:WorkEdit.discard ? Graphite.orange : Graphite.secondary;
-            text:WorkEdit.discard ? "저장하지 않은 변경을 버리시겠습니까?" : WorkEdit.busy ? delay.message : WorkEdit.notice;}
+            text:WorkEdit.discard ? (WorkEdit.notice!="" ? WorkEdit.notice : "저장하지 않은 변경 사항") : WorkEdit.busy ? delay.message : WorkEdit.notice;}
+        if WorkEdit.discard && WorkEdit.page=="info": Action {
+            x:parent.width - 376px;y:parent.height - 54px;width:104px;height:36px;
+            enabled:!WorkEdit.busy;active:true;label:"저장 후 이동";trigger=>{WorkEdit.act("save-leave","");}
+        }
         Action {x:parent.width - (WorkEdit.primary!="" || WorkEdit.discard ? 266px : 116px);y:parent.height - 54px;width:96px;height:36px;
             enabled:!WorkEdit.busy;label:WorkEdit.discard ? "계속 편집" : root.creating ? "취소" : "뒤로";trigger=>{WorkEdit.back();}}
         if WorkEdit.primary!="" || WorkEdit.discard: Action {
             x:parent.width - 164px;y:parent.height - 54px;width:144px;height:36px;
-            active:true;enabled:!WorkEdit.busy && (WorkEdit.discard || !root.creating || (!WorkEdit.suggesting && WorkEdit.draft-name!=""));label:WorkEdit.discard ? "변경 버리기" : WorkEdit.primary;
+            active:!WorkEdit.discard;destructive:WorkEdit.discard;enabled:!WorkEdit.busy && (WorkEdit.discard || !root.creating || (!WorkEdit.suggesting && WorkEdit.draft-name!=""));label:WorkEdit.discard ? "변경 버리기" : WorkEdit.primary;
             trigger=>{WorkEdit.act(WorkEdit.discard ? "discard" : "submit","");}
         }
     }

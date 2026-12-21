@@ -422,11 +422,12 @@ export component ViewerControls inherits Rectangle {
                 }
                 actions := Rectangle {
                     private property <bool> zoomed: !root.hidden-item && !root.video && root.zoom > 1;
+                    private property <bool> show-translation: root.translated && !root.info-open;
                     x: top.width - self.width - 16px;
                     private property <length> links-width: root.has-source ? 48px : 0px;
                     private property <length> edit-width: root.editable ? 96px : 0px;
-                    width: root.hidden-item ? 84px : (zoomed ? 240px : 180px) + links-width + edit-width + (root.translated ? 68px : 0px);
-                    if root.translated: Rectangle {
+                    width: root.hidden-item ? 84px : (zoomed ? 240px : 180px) + links-width + edit-width + (show-translation ? 68px : 0px);
+                    if actions.show-translation: Rectangle {
                         x: actions.zoomed ? 60px : 0px; y: 10px; width: 56px; height: 36px;
                         border-radius: Graphite.control-radius;
                         background: toggle.has-hover || ViewerActions.expanded ? #ffffff24 : transparent;

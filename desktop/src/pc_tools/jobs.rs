@@ -139,6 +139,8 @@ fn show(app: &Trial, state: &Session) {
                 job["pending"].as_u64().unwrap_or_default(),
                 job["failed"].as_u64().unwrap_or_default()
             )
+        } else if id == "databaseOptimize" {
+            "완료할 때까지 라이브러리를 열어 두십시오.".to_owned()
         } else {
             last(job)
         };
@@ -326,23 +328,28 @@ pub(super) fn handle(app: &Trial, state: &Rc<Session>, op: &str) {
         return;
     }
     if verb == "run" {
-        let prompt=match id{
-            "trash"=>"보관 기간이 지난 항목만 영구 삭제합니다. 삭제한 파일은 복원할 수 없습니다.",
-            "databaseOptimize"=>"다른 자동 작업이 끝난 뒤 DB를 최적화합니다. 완료할 때까지 라이브러리를 열어 두십시오.",
-            "characterEvidenceRetention"=>"저장된 판정과 수동 수정을 유지하고 정리 대상인 과거 분석 기록만 삭제합니다.",
-            "cloudBackfill"=>"기존 서버로 대기 중인 파일을 한 묶음 전송합니다.",
-            "cardCutouts"=>"서버의 카드 목록을 확인하고 필요한 모델을 내려받은 뒤 누끼 결과를 전송합니다.",
-            _=>""
+        let prompt = match id {
+            "trash" => "보관 기간이 지난 항목만 영구 삭제합니다. 삭제한 파일은 복원할 수 없습니다.",
+            "characterEvidenceRetention" => {
+                "저장된 판정과 수동 수정을 유지하고 정리 대상인 과거 분석 기록만 삭제합니다."
+            }
+            "cloudBackfill" => "기존 서버로 대기 중인 파일을 한 묶음 전송합니다.",
+            "cardCutouts" => {
+                "서버의 카드 목록을 확인하고 필요한 모델을 내려받은 뒤 누끼 결과를 전송합니다."
+            }
+            _ => "",
         };
         if !prompt.is_empty() {
             ask(
                 app,
                 &format!("confirm:{id}"),
                 prompt,
-                if id == "trash" {
-                    "만료분만 삭제"
-                } else {
-                    "지금 실행"
+                match id {
+                    "trash" => "만료 항목 영구 삭제",
+                    "characterEvidenceRetention" => "과거 기록 정리",
+                    "cardCutouts" => "누끼 생성 후 전송",
+                    "cloudBackfill" => "한 묶음 전송",
+                    _ => "지금 실행",
                 },
             );
             return;

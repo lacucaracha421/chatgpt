@@ -416,7 +416,7 @@ fn bind(app: &Trial, root: Option<PathBuf>, fixture: Option<(PathBuf, Service)>)
                 }
             }
             "keep" => {
-                if !ui.get_can_choose() || !ui.get_confirm() {
+                if !ui.get_can_choose() || (ui.get_selected() == 0 && !ui.get_confirm()) {
                     return;
                 }
                 let Some(pack) = state.result["packId"].as_str() else {

@@ -1,4 +1,5 @@
 use super::*;
+use slint::Model;
 use app_lib::pc_exchange::{self as api, DirectReceive, OpenOutcome};
 
 #[cfg(windows)]
@@ -96,9 +97,9 @@ pub(crate) fn show_settings(app: &Trial, data: api::Settings, note: &str) {
             disabled: !matches!(data.direct, DirectReceive::Blocked | DirectReceive::Unknown),
             ..row(
                 format!("직접 수신 · {direct}"),
-                "이 PC의 개인 네트워크에서만 직접 받기 허용",
+                "이 앱에만 적용 · Windows 관리자 승인 필요",
                 "allow",
-                "방화벽 허용",
+                "개인 네트워크 수신 허용",
             )
         },
     ];
@@ -131,14 +132,17 @@ pub(super) fn settings(app: &Trial, op: &str) {
         );
         return;
     }
-    match op{
-        "save" if ui.get_value().trim().is_empty()=>{ui.set_status("전송 전용 키 입력 필요".into());return;}
-        "save"=>return ask(app,"confirm-save","전송 전용 키를 저장합니다. 기존 키가 있으면 교체되며 대기 중인 전송에 새 키를 사용합니다.","저장"),
-        "remove"=>return ask(app,"confirm-remove","이 PC에서 전송 전용 키를 삭제합니다. 다시 등록할 때까지 기기 간 파일 전송이 중단됩니다.","키 삭제"),
-        "allow"=>return ask(app,"confirm-allow","Windows 방화벽에서 현재 앱의 개인 네트워크 직접 수신을 허용합니다. 관리자 권한 확인 창이 열립니다.","허용"),
-        "load"|"refresh"|"confirm-save"|"confirm-remove"|"confirm-allow"=>{}
-        _=>return,
-    }
+    let op = match op {
+        "save" if ui.get_value().trim().is_empty() => {
+            ui.set_status("전송 전용 키 입력 필요".into());
+            return;
+        }
+        "save" if api::can_register_key() => "confirm-save",
+        "save" => return ask(app, "confirm-save", "기존 전송 키가 있으면 교체합니다. 대기 중인 전송에도 새 키를 사용합니다.", "전송 키 저장"),
+        "remove" => return ask(app, "confirm-remove", "이 PC에서 전송 전용 키를 삭제합니다. 다시 등록할 때까지 기기 간 파일 전송이 중단됩니다.", "전송 키 삭제"),
+        "load" | "refresh" | "confirm-save" | "confirm-remove" | "allow" => op,
+        _ => return,
+    };
     let key = (op == "confirm-save").then(|| ui.get_value().to_string());
     ui.set_value(Default::default());
     if op == "load" {
@@ -159,7 +163,7 @@ pub(super) fn settings(app: &Trial, op: &str) {
                     api::update_key(None)?;
                     "전송 전용 키 삭제 완료"
                 }
-                "confirm-allow" => {
+                "allow" => {
                     let result = api::allow_private_network()?;
                     direct = Some(result.state);
                     match result.outcome {
@@ -399,21 +403,26 @@ fn prepare(app: &Trial, state: &Session, paths: Vec<PathBuf>) {
         files.clear();
     }
     files.extend(paths);
-    let first = files[0].file_name().unwrap_or_default().to_string_lossy();
-    let rest = if files.len() > 1 {
-        format!(" 외 {}개", files.len() - 1)
-    } else {
-        String::new()
-    };
+    let mut lines = Vec::with_capacity(files.len());
+    let mut folders = false;
+    for path in files.iter() {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let detail = match path.metadata() {
+            Ok(m) if m.is_dir() => {
+                folders = true;
+                "폴더".to_owned()
+            }
+            Ok(m) => history::size(m.len()),
+            Err(_) => "크기 확인 불가".to_owned(),
+        };
+        lines.push(format!("{name}   ·   {detail}"));
+    }
+    let zip = if folders { "   ·   폴더는 ZIP으로 압축" } else { "" };
     ask(
         app,
         "send",
-        &format!(
-            "{}에 {}개 항목을 보냅니다. 폴더는 ZIP 파일로 압축합니다.\n{first}{rest}",
-            ui.get_peer_name(),
-            files.len()
-        ),
-        "보내기",
+        &format!("{}개 항목{zip}\n\n{}", files.len(), lines.join("\n")),
+        &format!("{}개 전송", files.len()),
     );
 }
 
@@ -507,18 +516,20 @@ pub(super) fn handle(app: &Trial, state: &Rc<Session>, op: &str) {
     }
     let (verb, id) = op.split_once(':').unwrap_or((op, ""));
     match verb {
-        "cancel" | "decline" | "clear" | "open" => {
+        "clear" | "open" => {
             let (question,button)=match verb{
-                "cancel"=>("이 항목의 전송을 취소합니다.","전송 취소"),
-                "decline"=>("이 파일의 수신을 거절합니다.","받지 않기"),
-                "open"=>("받은 파일을 기본 프로그램으로 엽니다. 보낸 기기와 파일을 확인한 경우에만 여십시오.","열기"),
+                "open"=>("보낸 기기와 파일을 확인한 뒤 기본 프로그램으로 여십시오.","파일 열기"),
                 _=>("실패한 전송 기록을 지웁니다. 원본은 유지됩니다.","기록 지우기")
             };
-            ask(app, &format!("confirm:{op}"), question, button);
+            let context = ui.get_rows().iter()
+                .find(|r| r.action == op || r.alternate == op)
+                .map(|r| format!("{}\n{}\n\n", r.label, r.detail))
+                .unwrap_or_default();
+            ask(app, &format!("confirm:{op}"), &format!("{context}{question}"), button);
             return;
         }
         "send" if !ui.get_can_send() => return,
-        "send" | "confirm" | "retry" | "folder" | "reveal" => {}
+        "send" | "confirm" | "retry" | "folder" | "reveal" | "cancel" | "decline" => {}
         _ => return,
     }
     let paths = m.files.take();

@@ -419,6 +419,7 @@ export component Trial inherits Window {
     in property <bool> memo-pending;
     in-out property <bool> memo-failed;
     in-out property <bool> confirm-sync;
+    callback request-memo-sync();
     callback sync-memos();
     callback close-memos();
     callback discard-memos();
@@ -1858,7 +1859,7 @@ export component Trial inherits Window {
             notes-connected: root.notes-connected; notes-status: root.notes-status;
             notes-loading: root.notes-loading; notes-writable: root.notes-writable;
             allow-memo-edit: root.allow-memo-edit; can-sync: root.notes-origin != "";
-            sync => {keys.focus(); root.confirm-sync = true;}
+            sync => {keys.focus(); root.request-memo-sync();}
             finished => {root.finish-memo();}
             connect => {keys.focus(); root.account-notes();}
             quick <=> root.quick-memo; edit(value) => {root.edit-memo("",value);}
@@ -2058,7 +2059,9 @@ export component Trial inherits Window {
         pick(i) => {root.pick-folder(i);}
         shortcut(e) => {root.nav-key(e)}
     }
-    if series-shelf.visible && toolbar.title-space>0px: SeriesToolbar {
+    private property <bool> series-title-shown:series-shelf.visible && toolbar.title-space>0px;
+    changed series-title-shown => {if !self.series-title-shown {SeriesHub.series-crumb-visible=false;}}
+    if series-title-shown: SeriesToolbar {
         x:toolbar.x; width:toolbar.title-space; y:0px; height:toolbar.height;
         matching:root.matching-count; selection:root.marked-indices;
         folders:root.folders; pick(i)=>{root.pick-folder(i);}
@@ -2429,9 +2432,10 @@ export component Trial inherits Window {
             privacy => {root.toggle-privacy();}
         }
     }
-    private property <bool> liking: AssetActions.saving && (AssetActions.op == "like" || AssetActions.op == "unlike");
-    if root.liking: TouchArea { scroll-event(_) => {return accept;} }
-    if AssetActions.op != "" && !root.liking && !root.private-mode: AssetDialog {
+    private property <bool> quick-save: AssetActions.saving && (AssetActions.op == "like" || AssetActions.op == "unlike" ||
+        AssetActions.op == "trash" || AssetActions.op == "restore" || AssetActions.op == "album-remove" || AssetActions.op == "album-add");
+    if root.quick-save: TouchArea { scroll-event(_) => {return accept;} }
+    if AssetActions.op != "" && !root.quick-save && !root.private-mode: AssetDialog {
         privacy => {root.toggle-privacy();}
     }
     if Management.op != "" && !root.private-mode: ManagementLayer {
@@ -2951,19 +2955,27 @@ export component Trial inherits Window {
         background: #0009;
         TouchArea { scroll-event(_) => {return accept;} }
         box := Rectangle {
-            width: 440px; height: 126px + description.height;
-            background: Graphite.bg; border-radius: Graphite.tile-radius;
+            width: 440px; height: description.y + description.height + 70px;
+            background: Graphite.panel; border-radius: Graphite.dialog-radius;
             border-color: Graphite.strong; border-width: 1px;
             Text {
                 x: 22px; y: 18px; width: parent.width - 44px; height: 26px;
                 text: root.memo-failed ? "메모 저장 실패" : "메모 전체 동기화";
                 font-size: Graphite.heading; color: Graphite.ink; font-weight: 600;
             }
+            server := Rectangle {
+                x:22px; y:54px; width: parent.width - 44px; height:root.memo-failed ? 0px : address.preferred-height + 22px;
+                visible: !root.memo-failed; background: Graphite.control; border-radius:Graphite.control-radius;
+                address := Text {
+                    x:12px; y:10px; width:parent.width - 24px; color:Graphite.ink; font-size:Graphite.body;
+                    wrap:char-wrap; text:root.memo-failed ? "" : root.notes-origin;
+                }
+            }
             description := Text {
-                x: 22px; y: 50px; width: parent.width - 44px; height: max(48px,self.preferred-height);
+                x: 22px; y: root.memo-failed ? 50px : server.y + server.height + 12px; width: parent.width - 44px; height: max(48px,self.preferred-height);
                 wrap: char-wrap; overflow: elide; color: Graphite.secondary; font-size: Graphite.label;
                 text: root.memo-failed ? (root.private-mode ? "일부 메모를 저장할 수 없습니다." : root.notes-status) + "\n저장하지 않은 내용을 버리면 복구할 수 없습니다."
-                    : "이 서버와 메모를 동기화합니다. 연결 중에는 편집을 마칠 때마다 변경 사항을 보냅니다.\n" + root.notes-origin;
+                    : "모든 메모를 이 서버와 동기화합니다. 연결 중에는 편집을 마칠 때마다 변경 사항을 보냅니다.";
             }
             if root.memo-failed: Action {
                 x: 16px; y: parent.height - 50px; height: 34px; width: 110px; label: "변경 버리기";
@@ -2975,7 +2987,7 @@ export component Trial inherits Window {
             }
             Action {
                 x: 323px; y: parent.height - 50px; height: 34px; width: 100px; active: true;
-                label: root.memo-failed ? "다시 저장" : "동기화";
+                label: root.memo-failed ? "다시 저장" : "전체 동기화";
                 trigger => {
                     root.confirm-sync = false; keys.focus();
                     if root.memo-failed {root.memo-failed = false; root.finish-memo();}

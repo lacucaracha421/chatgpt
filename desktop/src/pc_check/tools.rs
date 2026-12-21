@@ -349,8 +349,8 @@ async fn jobs(app: &Trial, folder: &Path, db: &rusqlite::Connection) {
     wait_for(app, "backup execution", || ui.get_active_jobs() == 0).await;
     assert!(ui.get_status().contains("백업 완료"), "{}", ui.get_status());
     ui.invoke_act("run:databaseOptimize".into());
-    assert_eq!(ui.get_pending(), "confirm:databaseOptimize");
-    ui.invoke_submit();
+    assert!(ui.get_pending().is_empty());
+    assert_eq!(ui.get_active_jobs(), 1);
     wait_for(app, "exclusive database optimization", || {
         ui.get_active_jobs() == 0
     })
@@ -541,7 +541,8 @@ async fn exchange_settings(app: &Trial, folder: &Path) {
     );
     assert!(ui.get_masked());
     ui.set_value("example".into());
-    for op in ["save", "remove", "allow"] {
+    assert!(ui.get_rows().iter().any(|r| r.action == "allow" && !r.disabled));
+    for op in ["save", "remove"] {
         ui.invoke_act(op.into());
         assert_eq!(ui.get_pending().as_str(), format!("confirm-{op}"));
         ui.invoke_back();
@@ -553,7 +554,7 @@ async fn exchange_settings(app: &Trial, folder: &Path) {
     ui.invoke_close();
     assert!(ui.get_value().is_empty());
     assert_eq!(api::revision(), 0);
-    println!("Isolated key, removal and private-network prompts cancelled without a host");
+    println!("Key prompts cancelled and network action available without invoking Windows approval");
 }
 
 async fn exchange(app: &Trial, folder: &Path) {
@@ -649,7 +650,7 @@ async fn exchange(app: &Trial, folder: &Path) {
         .any(|r| r.action == "retry:send" && r.alternate == "clear:send"));
     delay(100).await;
     capture(app, &folder.join("exchange.jpg"));
-    for op in ["open:landed", "decline:receive", "clear:send"] {
+    for op in ["open:landed", "clear:send"] {
         ui.invoke_act(op.into());
         assert_eq!(ui.get_pending().as_str(), format!("confirm:{op}"));
         ui.invoke_back();
@@ -662,7 +663,8 @@ async fn exchange(app: &Trial, folder: &Path) {
         let _ = crate::drop_preview::event(app, &WindowEvent::DroppedFile(p.clone()));
     }
     assert_eq!(ui.get_pending(), "send");
-    assert!(ui.get_question().contains("태블릿") && ui.get_question().contains("2개"));
+    assert!(ui.get_peer_name().contains("태블릿") && ui.get_question().contains("2개"));
+    assert!(ui.get_question().contains("메모.txt") && ui.get_question().contains("앨범"));
     delay(100).await;
     capture(app, &folder.join("send.jpg"));
     ui.invoke_back();

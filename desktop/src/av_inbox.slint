@@ -79,7 +79,7 @@ component PillBtn inherits Rectangle {
     callback clicked();
     width: txt.preferred-width + 20px;
     height: 28px;
-    border-radius: Graphite.mark-radius;
+    border-radius: Graphite.control-radius;
     border-width: 1px;
     border-color: root.primary ? Graphite.accent
         : root.destructive && root.active ? Graphite.danger.with-alpha(0.6)
@@ -102,7 +102,56 @@ component PillBtn inherits Rectangle {
     hit := TouchArea {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
+        accessible-role: button;
+        accessible-label: root.label;
+        accessible-enabled: root.enabled;
+        accessible-action-default => { if root.enabled { root.clicked(); } }
         clicked => { root.clicked(); }
+    }
+}
+
+component DiscardWarningBanner inherits Rectangle {
+    in property <bool> busy;
+    border-radius: Graphite.control-radius;
+    background: Graphite.danger.with-alpha(0.10);
+    border-width: 1px;
+    border-color: Graphite.danger.with-alpha(0.55);
+    VerticalLayout {
+        padding: 14px;
+        spacing: 8px;
+        Text {
+            text: AvInbox.detail-code + " 후보를 버리시겠습니까?";
+            font-size: Graphite.label;
+            font-weight: 650;
+            color: Graphite.danger;
+            overflow: elide;
+        }
+        Text {
+            text: "수신 목록에서 제외되며 내려받은 재킷도 함께 삭제됩니다. 되돌릴 수 없습니다.";
+            font-size: Graphite.meta;
+            color: Graphite.secondary;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            height: 28px;
+            spacing: 8px;
+            alignment: end;
+            PillBtn {
+                label: "취소";
+                enabled: !root.busy;
+                clicked => { AvInbox.discard-open = false; }
+            }
+            PillBtn {
+                label: "버리기 확인";
+                destructive: true;
+                active: true;
+                enabled: !root.busy;
+                clicked => {
+                    AvInbox.discard-open = false;
+                    AvInbox.act("dismiss", "");
+                }
+            }
+        }
     }
 }
 
@@ -331,30 +380,37 @@ export component AvInboxModal inherits Rectangle {
                         height: 32px; spacing: 8px; alignment: start;
                         PillBtn { label: "수정 후 다시 검색"; primary: true; enabled: !root.busy && !AvInbox.detail-locked && AvInbox.detail-error-code != ""; clicked => { AvInbox.act("fix", AvInbox.detail-error-code); } }
                         if AvInbox.detail-can-retry: PillBtn { label: "재시도"; enabled: !root.busy && !AvInbox.detail-locked; clicked => { AvInbox.act("retry", ""); } }
-                        PillBtn { label: "버리기"; destructive: true; active: true; enabled: !root.busy && !AvInbox.detail-locked; clicked => { AvInbox.discard-open = true; } }
+                        PillBtn { label: "버리기"; destructive: true; active: AvInbox.discard-open; enabled: !root.busy && !AvInbox.detail-locked; clicked => { AvInbox.discard-open = !AvInbox.discard-open; } }
                     }
                 }
             }
+            if AvInbox.discard-open: DiscardWarningBanner { busy: root.busy; }
         }
 
         // Pending / Blocked Status Card
         if AvInbox.selected-id != "" && (AvInbox.detail-status-kind == "pending" || AvInbox.detail-status-kind == "blocked"): VerticalLayout {
             x: 32px; y: 32px; width: min(520px, parent.width - 64px); spacing: 12px;
             Rectangle {
-                height: 132px; border-radius: Graphite.dialog-radius;
+                border-radius: Graphite.dialog-radius;
                 background: Graphite.surface; border-width: 1px;
                 border-color: AvInbox.detail-status-kind == "blocked" ? Graphite.ochre.with-alpha(0.45) : Graphite.border;
                 VerticalLayout {
-                    x: 20px; y: 18px; width: parent.width - 40px; spacing: 10px;
+                    padding: 18px; spacing: 10px;
                     Text { text: AvInbox.detail-code; font-size: Graphite.heading; font-weight: 650; color: Graphite.ink; }
-                    Text { text: AvInbox.detail-status; font-size: Graphite.label; color: AvInbox.detail-status-kind == "blocked" ? Graphite.ochre : Graphite.muted; wrap: word-wrap; }
-                    HorizontalLayout {
+                    Text { text: AvInbox.detail-status; font-size: Graphite.label; font-weight: 550; color: AvInbox.detail-status-kind == "blocked" ? Graphite.ochre : Graphite.ink; wrap: word-wrap; }
+                    Text {
+                        text: AvInbox.detail-status-kind == "blocked"
+                            ? "동기화 상태 확인 후 새로고침 필요"
+                            : "5초마다 자동 확인 · 상단에서 새로고침 가능";
+                        font-size: Graphite.meta; color: Graphite.muted; wrap: word-wrap;
+                    }
+                    if !AvInbox.detail-locked: HorizontalLayout {
                         height: 30px; spacing: 8px; alignment: start;
-                        PillBtn { label: "새로고침"; enabled: !root.busy; clicked => { AvInbox.act("refresh", ""); } }
-                        if !AvInbox.detail-locked: PillBtn { label: "버리기"; destructive: true; active: true; enabled: !root.busy; clicked => { AvInbox.discard-open = true; } }
+                        PillBtn { label: "버리기"; destructive: true; active: AvInbox.discard-open; enabled: !root.busy; clicked => { AvInbox.discard-open = !AvInbox.discard-open; } }
                     }
                 }
             }
+            if AvInbox.discard-open: DiscardWarningBanner { busy: root.busy; }
         }
 
         // Found Candidate Full Canvas
@@ -382,10 +438,11 @@ export component AvInboxModal inherits Rectangle {
                         clicked => { AvInbox.act("source", ""); }
                     }
                     PillBtn {
-                        label: "버리기"; destructive: true; enabled: !root.busy;
-                        clicked => { AvInbox.discard-open = true; }
+                        label: "버리기"; destructive: true; active: AvInbox.discard-open; enabled: !root.busy;
+                        clicked => { AvInbox.discard-open = !AvInbox.discard-open; }
                     }
                 }
+                if AvInbox.discard-open: DiscardWarningBanner { busy: root.busy; }
 
                 // 2. Inline Wrap-Jacket Split Canvas + 3 Face Cards
                 if AvInbox.jacket-ready: VerticalLayout {
@@ -609,11 +666,22 @@ export component AvInboxModal inherits Rectangle {
             x: 0px; y: parent.height - 56px; width: parent.width; height: 56px;
             background: Graphite.panel;
             Rectangle { y: 0px; height: 1px; background: Graphite.border; }
-            Text {
-                x: 18px; width: max(0px, parent.width - 332px); height: 56px;
-                text: root.notice != "" ? root.notice : AvInbox.summary-text;
-                font-size: Graphite.meta; color: root.notice != "" ? Graphite.ochre : Graphite.muted;
-                vertical-alignment: center; overflow: elide;
+            VerticalLayout {
+                x: 18px; y: 8px; width: max(0px, parent.width - 332px); height: 40px; spacing: 2px;
+                Text {
+                    height: 20px;
+                    text: AvInbox.dest-new
+                        ? ("새 작품 · " + (AvInbox.dest-new-name != "" ? AvInbox.dest-new-name : "이름 미입력"))
+                        : ("기존 작품 · " + (AvInbox.dest-work-name != "" ? AvInbox.dest-work-name : "작품 미선택"));
+                    font-size: Graphite.label; font-weight: 600; color: Graphite.ink;
+                    vertical-alignment: center; overflow: elide;
+                }
+                Text {
+                    height: 18px;
+                    text: root.notice != "" ? root.notice : AvInbox.summary-text;
+                    font-size: Graphite.meta; color: root.notice != "" ? Graphite.ochre : Graphite.muted;
+                    vertical-alignment: center; overflow: elide;
+                }
             }
             HorizontalLayout {
                 x: parent.width - 304px; y: 12px; width: 286px; height: 32px; spacing: 6px; alignment: end;
@@ -676,43 +744,107 @@ export component AvInboxModal inherits Rectangle {
         }
     }
 
-    // Inline Discard Confirm Popover
-    if AvInbox.discard-open: Rectangle {
-        background: #0007;
-        TouchArea { clicked => { AvInbox.discard-open = false; } }
-        Rectangle {
-            width: 380px; height: 170px;
-            border-radius: Graphite.dialog-radius; background: Graphite.panel;
-            border-width: 1px; border-color: Graphite.strong;
-            TouchArea {}
-            Text { x: 20px; y: 18px; text: "받은 품번을 버리시겠습니까?"; font-size: Graphite.body; font-weight: 650; color: Graphite.ink; }
-            Text { x: 20px; y: 50px; width: parent.width - 40px; text: AvInbox.detail-code + " 후보와 내려받은 재킷이 삭제됩니다."; font-size: Graphite.label; color: Graphite.muted; wrap: word-wrap; }
-            HorizontalLayout {
-                x: 20px; y: 116px; width: parent.width - 40px; height: 34px; spacing: 8px; alignment: end;
-                PillBtn { label: "취소"; height: 34px; clicked => { AvInbox.discard-open = false; } }
-                PillBtn { label: "버리기"; destructive: true; active: true; height: 34px; enabled: !root.busy; clicked => { AvInbox.discard-open = false; AvInbox.act("dismiss", ""); } }
-            }
-        }
-    }
-
     // Inline Apply Confirm Popover
     if AvInbox.confirm-open: Rectangle {
         background: #0007;
         TouchArea { clicked => { AvInbox.confirm-open = false; } }
         Rectangle {
-            width: min(460px, parent.width - 40px); height: min(380px, parent.height - 40px);
+            width: min(500px, parent.width - 40px); height: min(440px, parent.height - 40px);
             border-radius: Graphite.dialog-radius; background: Graphite.panel;
             border-width: 1px; border-color: Graphite.strong;
+            clip: true;
             TouchArea {}
-            Text { x: 20px; y: 18px; text: "선택 항목 반영 확인"; font-size: Graphite.heading; font-weight: 650; color: Graphite.ink; }
-            ScrollView {
-                x: 20px; y: 54px; width: parent.width - 40px; height: parent.height - 122px;
-                Text { width: parent.width - 12px; text: AvInbox.confirm-summary; font-size: Graphite.label; color: Graphite.secondary; wrap: char-wrap; }
+            // Header (52px)
+            Rectangle {
+                x: 0px; y: 0px; width: parent.width; height: 52px;
+                Text {
+                    x: 20px; y: 0px; height: 52px; width: parent.width - 68px;
+                    text: "선택 항목 반영 확인"; font-size: Graphite.heading; font-weight: 650;
+                    color: Graphite.ink; vertical-alignment: center;
+                }
+                Action {
+                    x: parent.width - 42px; y: 11px; width: 30px; height: 30px;
+                    icon-only: true; icon: "M3 3L13 13 M13 3L3 13"; label: "닫기";
+                    trigger => { AvInbox.confirm-open = false; }
+                }
+                Rectangle { y: 51px; height: 1px; background: Graphite.border; }
             }
-            HorizontalLayout {
-                x: 20px; y: parent.height - 52px; width: parent.width - 40px; height: 34px; spacing: 8px; alignment: end;
-                PillBtn { label: "취소"; height: 34px; clicked => { AvInbox.confirm-open = false; } }
-                PillBtn { label: "반영하기"; primary: true; height: 34px; enabled: !root.busy; clicked => { AvInbox.confirm-open = false; AvInbox.act("apply", ""); } }
+            // Destination Summary Card
+            Rectangle {
+                x: 20px; y: 64px; width: parent.width - 40px; height: 84px;
+                border-radius: Graphite.control-radius; background: Graphite.surface;
+                border-width: 1px; border-color: Graphite.strong;
+                HorizontalLayout {
+                    x: 14px; y: 10px; width: parent.width - 28px; height: 22px; spacing: 6px; alignment: start;
+                    Rectangle {
+                        width: mode-lbl.preferred-width + 14px; height: 22px;
+                        border-radius: Graphite.mark-radius;
+                        background: AvInbox.dest-new ? Graphite.success.with-alpha(0.18) : Graphite.selected;
+                        border-width: 1px;
+                        border-color: AvInbox.dest-new ? Graphite.success.with-alpha(0.45) : Graphite.border-hover;
+                        mode-lbl := Text {
+                            text: AvInbox.dest-new ? "새 작품 등록" : "기존 작품 반영";
+                            font-size: Graphite.caption; font-weight: 650;
+                            color: AvInbox.dest-new ? Graphite.success : Graphite.ink;
+                            horizontal-alignment: center; vertical-alignment: center;
+                        }
+                    }
+                    Rectangle {
+                        width: code-lbl.preferred-width + 14px; height: 22px;
+                        border-radius: Graphite.mark-radius; background: Graphite.bg;
+                        border-width: 1px; border-color: Graphite.border;
+                        code-lbl := Text {
+                            text: AvInbox.detail-code; font-size: Graphite.caption; font-weight: 600;
+                            color: Graphite.secondary; horizontal-alignment: center; vertical-alignment: center;
+                        }
+                    }
+                }
+                Text {
+                    x: 14px; y: 36px; width: parent.width - 28px; height: 22px;
+                    text: AvInbox.dest-new ? AvInbox.dest-new-name : AvInbox.dest-work-name;
+                    font-size: Graphite.body; font-weight: 650; color: Graphite.ink;
+                    overflow: elide; vertical-alignment: center;
+                }
+                Text {
+                    x: 14px; y: 58px; width: parent.width - 28px; height: 18px;
+                    text: AvInbox.summary-text; font-size: Graphite.meta; color: Graphite.muted;
+                    overflow: elide; vertical-alignment: center;
+                }
+            }
+            // Section caption + framed detail list
+            Text {
+                x: 20px; y: 158px; width: parent.width - 40px; height: 20px;
+                text: "반영 항목 상세"; font-size: Graphite.meta; font-weight: 600;
+                color: Graphite.muted; vertical-alignment: center;
+            }
+            Rectangle {
+                x: 20px; y: 182px; width: parent.width - 40px; height: max(0px, parent.height - 250px);
+                border-radius: Graphite.control-radius; background: Graphite.bg;
+                border-width: 1px; border-color: Graphite.border; clip: true;
+                ScrollView {
+                    x: 12px; y: 10px; width: parent.width - 24px; height: parent.height - 20px;
+                    Text {
+                        width: parent.width - 12px; text: AvInbox.confirm-summary;
+                        font-size: Graphite.label; color: Graphite.secondary; wrap: char-wrap;
+                    }
+                }
+            }
+            // Footer (56px)
+            Rectangle {
+                x: 0px; y: parent.height - 56px; width: parent.width; height: 56px;
+                background: Graphite.panel;
+                Rectangle { y: 0px; height: 1px; background: Graphite.border; }
+                Text {
+                    x: 20px; y: 0px; width: max(0px, parent.width - 196px); height: 56px;
+                    text: AvInbox.dest-new ? "새 작품을 만들고 수신 항목을 완료합니다." : "선택한 항목만 기존 작품에 반영합니다.";
+                    font-size: Graphite.caption; color: Graphite.muted;
+                    vertical-alignment: center; overflow: elide;
+                }
+                HorizontalLayout {
+                    x: parent.width - 168px; y: 11px; width: 148px; height: 34px; spacing: 8px; alignment: end;
+                    PillBtn { label: "취소"; height: 34px; clicked => { AvInbox.confirm-open = false; } }
+                    PillBtn { label: "반영하기"; primary: true; height: 34px; enabled: !root.busy; clicked => { AvInbox.confirm-open = false; AvInbox.act("apply", ""); } }
+                }
             }
         }
     }

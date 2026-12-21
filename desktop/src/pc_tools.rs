@@ -57,6 +57,12 @@ fn present(app: &Trial, title: &str, status: &str, rows: Vec<ToolRow>) {
 }
 fn ask(app: &Trial, op: &str, question: &str, approve: &str) {
     let ui = app.global::<PcTools>();
+    ui.set_inline_review(
+        matches!(op, "import" | "recover" | "confirm:characterEvidenceRetention" | "confirm:cloudBackfill")
+            || op.starts_with("confirm:clear:")
+            || (op == "create" && !app.get_server_enabled())
+            || (op == "open" && !app.get_allow_asset_edit() && !app.get_server_enabled()),
+    );
     ui.set_question(question.into());
     ui.set_approve(approve.into());
     ui.set_pending(op.into());

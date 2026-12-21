@@ -382,6 +382,14 @@ fn close(app: &Trial) {
 
 pub fn back(app: &Trial) -> bool {
     let ui = app.global::<NoteUI>();
+    if ui.get_sections_open() {
+        if ui.get_move_line() >= 0 {
+            ui.set_move_line(-1);
+        } else {
+            sections::close(&ui);
+        }
+        return true;
+    }
     if ui.get_editing() {
         if !app.global::<Board>().get_dirty() {
             close(app);

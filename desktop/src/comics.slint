@@ -37,6 +37,7 @@ export global Comics {
     out property <bool> local-drop: source==2 && editable && !loading && !local-busy && !recovery-open && !saving && !cleanup-open && !folder-menu && selected<0 && page<0;
     in-out property <bool> hover-manga;
     in-out property <int> import-count;
+    in property <int> import-folders;
     in-out property <string> import-title;
     in-out property <string> import-message;
     in-out property <bool> import-retry;
@@ -65,6 +66,8 @@ export global Comics {
     in-out property <bool> catalog-missing;
     in-out property <bool> tools-busy;
     in-out property <string> tools-message;
+    callback choose-catalog() -> string;
+    in property <string> current-catalog;
     callback maintain-catalog(string,string);
     callback catalog-changed(bool);
     out property <bool> tools-ready: editable && !tools-busy && !update-busy && !schedule-busy && !policy-busy && !saving && !local-busy && !loading && selected<0;
@@ -221,16 +224,54 @@ component Section inherits Text {
 }
 
 component ReviewColumn inherits Rectangle {
+    in property <string> badge;
     in property <ReviewTitle> work;
-    height:authors.y + authors.height;
-    Text {y:0px;height:24px;text:root.work.ids;font-size:Graphite.meta;color:Graphite.muted;overflow:elide;}
-    Text {y:28px;height:24px;text:root.work.details;font-size:Graphite.label;color:Graphite.secondary;overflow:elide;}
-    title := Text {y:64px;width:parent.width;height:self.preferred-height;wrap:char-wrap;
-        text:root.work.name;font-size:Graphite.body;color:Graphite.ink;font-weight:600;}
-    original := Text {y:title.y + title.height + 8px;width:parent.width;height:root.work.original=="" ? 0px : self.preferred-height;
-        wrap:char-wrap;text:root.work.original;font-size:Graphite.label;color:Graphite.secondary;}
-    authors := Text {y:original.y + original.height + 10px;width:parent.width;height:self.preferred-height;
-        wrap:char-wrap;text:root.work.creators;font-size:Graphite.label;color:Graphite.muted;}
+    border-radius:Graphite.control-radius;
+    background:Graphite.surface;
+    border-width:1px;
+    border-color:Graphite.border;
+    height:ids-text.y + ids-text.height + 12px;
+    Rectangle {
+        x:12px; y:12px; width:badge-lbl.preferred-width + 12px; height:20px;
+        border-radius:Graphite.mark-radius; background:Graphite.raised;
+        border-width:1px; border-color:Graphite.border-hover;
+        badge-lbl := Text {
+            text:root.badge; font-size:Graphite.caption; font-weight:600;
+            color:Graphite.secondary; horizontal-alignment:center; vertical-alignment:center;
+        }
+    }
+    title := Text {
+        x:12px; y:38px; width:parent.width - 24px; height:self.preferred-height;
+        wrap:char-wrap; text:root.work.name;
+        font-size:Graphite.body; color:Graphite.ink; font-weight:650;
+    }
+    original := Text {
+        x:12px; y:title.y + title.height + (root.work.original == "" ? 0px : 6px);
+        width:parent.width - 24px; height:root.work.original == "" ? 0px : self.preferred-height;
+        wrap:char-wrap; text:root.work.original;
+        font-size:Graphite.label; color:Graphite.secondary;
+    }
+    details := Text {
+        x:12px; y:original.y + original.height + 10px;
+        width:parent.width - 24px; height:self.preferred-height;
+        wrap:char-wrap; text:root.work.details;
+        font-size:Graphite.label; color:Graphite.secondary; font-weight:500;
+    }
+    authors := Text {
+        x:12px; y:details.y + details.height + 6px;
+        width:parent.width - 24px; height:self.preferred-height;
+        wrap:char-wrap; text:root.work.creators;
+        font-size:Graphite.label; color:Graphite.muted;
+    }
+    Rectangle {
+        x:12px; y:authors.y + authors.height + 10px;
+        width:parent.width - 24px; height:1px; background:Graphite.border;
+    }
+    ids-text := Text {
+        x:12px; y:authors.y + authors.height + 18px;
+        width:parent.width - 24px; height:20px;
+        text:root.work.ids; font-size:Graphite.meta; color:Graphite.faint; overflow:elide;
+    }
 }
 
 export component CatalogReview inherits Rectangle {
@@ -242,7 +283,7 @@ export component CatalogReview inherits Rectangle {
         background:Graphite.panel;border-radius:Graphite.dialog-radius;border-width:1px;border-color:Graphite.border-hover;
         private property <int> current;
         private property <int> index:min(max(0,Comics.review-rows.length - 1),self.current);
-        Text {x:22px;y:17px;height:36px;text:"중복 후보 검토";font-size:Graphite.heading;font-weight:600;color:Graphite.ink;vertical-alignment:center;}
+        Text {x:22px;y:17px;height:36px;text:"중복 후보 검토";font-size:Graphite.heading;font-weight:650;color:Graphite.ink;vertical-alignment:center;}
         Text {x:178px;y:17px;height:36px;text:Comics.review-summary;font-size:Graphite.label;color:Graphite.muted;vertical-alignment:center;}
         for name[i] in ["후보 생성","새로고침","닫기"]: Action {
             x:parent.width - 310px + i*98px;y:18px; width:92px;height:32px;label:name;
@@ -260,9 +301,18 @@ export component CatalogReview inherits Rectangle {
                 private property <int> idx:parent.start+n;
                 private property <ReviewPair> pair:Comics.review-rows[idx];
                 y:idx*60px;width:parent.width;height:56px;active:idx==dialog.index;checkable:true;icon-only:true;
-                label:pair.a.name;enabled:!Comics.review-busy;
-                Text {x:10px;y:6px;width:parent.width - 18px;height:22px;text:parent.pair.status;color:Graphite.muted;font-size:Graphite.meta;overflow:elide;}
-                Text {x:10px;y:28px;width:parent.width - 18px;height:22px;text:parent.pair.a.name;color:Graphite.ink;font-size:Graphite.label;overflow:elide;}
+                label:pair.a.name + " " + pair.status;enabled:!Comics.review-busy;
+                Text {
+                    x:10px;y:7px;width:parent.width - 20px;height:21px;
+                    text:parent.pair.a.name;color:Graphite.ink;font-size:Graphite.label;
+                    font-weight:idx==dialog.index ? 650 : 550;overflow:elide;
+                }
+                Text {
+                    x:10px;y:29px;width:parent.width - 20px;height:19px;
+                    text:parent.pair.status;
+                    color:parent.pair.state=="pending" ? Graphite.ochre : Graphite.muted;
+                    font-size:Graphite.meta;overflow:elide;
+                }
                 trigger=>{dialog.current=idx;Comics.review-message="";}
             }
         }
@@ -271,16 +321,29 @@ export component CatalogReview inherits Rectangle {
             x:264px;y:112px;width:parent.width - self.x - 24px;height:parent.height - self.y - 64px;
             private property <ReviewPair> pair:Comics.review-rows[dialog.index];
             Text {y:0px;height:34px;text:parent.pair.status + (!parent.pair.allowed && parent.pair.state=="pending" ? " · 새로고침 필요" : "");
-                font-size:Graphite.body;font-weight:600;color:Graphite.ink;vertical-alignment:center;}
+                font-size:Graphite.body;font-weight:600;color:parent.pair.state=="pending" ? Graphite.ochre : Graphite.ink;vertical-alignment:center;}
             comparison := Flickable {
-                y:51px;height:parent.height - self.y - 64px;content-width:self.width;
-                content-height:max(self.height,reason.y + reason.height + 16px);
+                y:44px;height:parent.height - self.y - 56px;content-width:self.width;
+                content-height:max(self.height,reason-box.y + reason-box.height + 12px);
                 private property <ReviewPair> evidence:Comics.review-rows[dialog.index];
                 changed evidence=>{self.content-y=0px;}
-                first := ReviewColumn {x:0px;y:0px;width:parent.width/2 - 16px;work:comparison.evidence.a;}
-                second := ReviewColumn {x:parent.width/2 + 16px;y:0px;width:parent.width/2 - 16px;work:comparison.evidence.b;}
-                reason := Text {y:max(first.height,second.height)+32px;width:parent.width;height:self.preferred-height;wrap:word-wrap;
-                    text:comparison.evidence.reason;font-size:Graphite.label;color:Graphite.secondary;}
+                first := ReviewColumn {x:0px;y:0px;width:parent.width/2 - 8px;badge:"후보 A";work:comparison.evidence.a;}
+                second := ReviewColumn {x:parent.width/2 + 8px;y:0px;width:parent.width/2 - 8px;badge:"후보 B";work:comparison.evidence.b;}
+                reason-box := Rectangle {
+                    x:0px; y:max(first.height,second.height) + 14px;
+                    width:parent.width; height:reason.height + 44px;
+                    border-radius:Graphite.control-radius; background:Graphite.surface;
+                    border-width:1px; border-color:Graphite.border;
+                    Text {
+                        x:12px; y:10px; width:parent.width - 24px; height:18px;
+                        text:"판별 근거"; font-size:Graphite.caption; font-weight:600; color:Graphite.muted;
+                    }
+                    reason := Text {
+                        x:12px; y:32px; width:parent.width - 24px; height:self.preferred-height;
+                        wrap:word-wrap; text:comparison.evidence.reason;
+                        font-size:Graphite.label; color:Graphite.secondary;
+                    }
+                }
             }
             if pair.state=="pending": Rectangle {
                 y:parent.height - 42px;height:36px;
@@ -308,59 +371,109 @@ export component MangaRecovery inherits Rectangle {
     background:#08080b99;
     TouchArea {scroll-event(e)=>{return accept;}}
     dialog := Rectangle {
-        width:min(868px,parent.width - 48px);height:min(646px,parent.height - 52px);
+        width:min(888px,parent.width - 48px);height:min(660px,parent.height - 48px);
         background:Graphite.panel;border-radius:Graphite.dialog-radius;border-width:1px;border-color:Graphite.border-hover;
-        private property <int> selected:-1;
-        private property <bool> bulk;
-        private property <bool> confirm:bulk || selected>=0;
         private property <bool> ready:!Comics.local-busy && !Comics.loading && !Comics.update-busy;
-        Text {x:22px;y:18px;height:32px;text:"카탈로그 북마크 복구";font-size:Graphite.heading;color:Graphite.ink;font-weight:600;vertical-alignment:center;}
-        Text {x:22px;y:60px;width:parent.width - 44px;height:46px;wrap:word-wrap;font-size:Graphite.label;color:Graphite.secondary;
-            text:"등록한 작품은 로컬 목록에서 빠지고 다시 스캔해도 표시되지 않습니다. 원본 파일과 기존 북마크는 유지됩니다.";}
-        Action {x:parent.width - 190px;y:18px;width:88px;height:32px;label:"새로고침";enabled:dialog.ready;trigger=>{Comics.recover-manga("preview",-1);}}
-        Action {x:parent.width - 96px;y:18px;width:76px;height:32px;label:"닫기";enabled:!Comics.local-busy;trigger=>{root.dismiss();}}
-        Text {x:22px;y:102px;height:34px;text:"로컬 " + Comics.recovery-total + "개 · ID 일치 " + Comics.recovery-exact + "개";
-            font-size:Graphite.body;font-weight:600;color:Graphite.ink;vertical-alignment:center;}
-        Action {x:parent.width - 396px;y:102px;width:176px;height:34px;label:"원격 ID 확인 " + Comics.recovery-remote + "개";
-            enabled:dialog.ready && Comics.recovery-remote>0;trigger=>{Comics.recover-manga("remote",-1);}}
-        Action {x:parent.width - 214px;y:102px;width:192px;height:34px;label:"ID 일치 " + Comics.recovery-exact + "개 등록";
-            active:true;enabled:dialog.ready && Comics.recovery-exact>0;trigger=>{dialog.bulk=true;}}
-        Rectangle {y:150px;height:1px;background:Graphite.border;}
+        private property <int> new-exact:max(0, Comics.recovery-exact - Comics.recovery-prior);
+        private property <int> stay-local:max(0, Comics.recovery-total - Comics.recovery-exact);
+
+        // Header
+        Text {x:22px;y:16px;height:32px;text:"카탈로그 북마크 복구";font-size:Graphite.heading;color:Graphite.ink;font-weight:650;vertical-alignment:center;}
+        Action {x:parent.width - 190px;y:16px;width:88px;height:32px;label:"새로고침";enabled:dialog.ready;trigger=>{Comics.recover-manga("preview",-1);}}
+        Action {x:parent.width - 96px;y:16px;width:76px;height:32px;label:"닫기";enabled:!Comics.local-busy;trigger=>{root.dismiss();}}
+
+        // Preview summary & side-effects banner (eliminates second confirmation modal)
+        summary-card := Rectangle {
+            x:22px; y:56px; width:parent.width - 44px; height:106px;
+            border-radius:Graphite.control-radius; background:Graphite.surface;
+            border-width:1px; border-color:Graphite.border;
+            Text {
+                x:14px; y:10px; width:parent.width - 28px; height:22px;
+                text:"로컬 " + Comics.recovery-total + "개  ·  신규 북마크 " + dialog.new-exact + "개  ·  기존 북마크 유지 " + Comics.recovery-prior + "개  ·  로컬 잔류 " + dialog.stay-local + "개";
+                font-size:Graphite.label; font-weight:600; color:Graphite.ink; overflow:elide; vertical-alignment:center;
+            }
+            Text {
+                x:14px; y:34px; width:parent.width - 28px; height:32px;
+                wrap:word-wrap; font-size:Graphite.meta; color:Graphite.secondary;
+                text:"등록한 작품은 로컬 목록에서 제외되며 다시 스캔해도 표시되지 않습니다. 원본 파일과 기존 북마크는 유지되고, 과거 판본·검토 필요 항목은 직접 선택 전까지 로컬에 남습니다.";
+            }
+            Action {
+                x:parent.width - 392px; y:68px; width:174px; height:30px;
+                label:"원격 ID 확인 " + Comics.recovery-remote + "개";
+                enabled:dialog.ready && Comics.recovery-remote>0;
+                background:self.highlighted ? Graphite.control-hover : Graphite.control;
+                trigger=>{Comics.recover-manga("remote",-1);}
+            }
+            Action {
+                x:parent.width - 210px; y:68px; width:196px; height:30px; icon-only:true;
+                label:"ID 일치 " + Comics.recovery-exact + "개 바로 등록";
+                enabled:dialog.ready && Comics.recovery-exact>0;
+                background:!self.enabled ? Graphite.control : self.highlighted ? Graphite.accent-hover : Graphite.accent;
+                Text {
+                    width:parent.width - 12px;
+                    text:parent.label;
+                    color:parent.enabled ? Graphite.on-accent : Graphite.muted;
+                    font-size:Graphite.label; font-weight:650;
+                    horizontal-alignment:center; vertical-alignment:center; overflow:elide;
+                }
+                trigger=>{Comics.recover-manga("exact",-1);}
+            }
+        }
+        Rectangle {y:172px;height:1px;background:Graphite.border;}
+
         list := Flickable {
-            x:22px;y:156px;width:parent.width - 44px;height:parent.height - self.y - 60px;
+            x:22px;y:178px;width:parent.width - 44px;height:parent.height - self.y - 54px;
             content-width:self.width;content-height:max(self.height,Comics.recovery-rows.length*86px);
             private property <int> start:max(0,floor(-self.content-y/86px));
-            for n in max(0,min(Comics.recovery-rows.length - start,ceil(list.height/86px)+1)): Rectangle {
+            for n in max(0,min(Comics.recovery-rows.length - start,ceil(list.height/86px)+1)): row := Rectangle {
                 private property <int> idx:list.start+n;
                 private property <MangaLink> item:Comics.recovery-rows[idx];
+                private property <bool> preserved:self.item.kind==0 && self.item.label=="기존 북마크";
                 y:idx*86px;height:86px;
-                Text {x:0px;y:11px;width:95px;height:26px;text:parent.item.label;font-size:Graphite.meta;color:Graphite.muted;vertical-alignment:center;}
-                Text {x:98px;y:10px;width:parent.width - 236px;height:26px;text:parent.item.source;font-size:Graphite.label;color:Graphite.ink;vertical-alignment:center;overflow:elide;}
-                Text {x:98px;y:40px;width:parent.width - 236px;height:40px;text:parent.item.info;font-size:Graphite.meta;color:Graphite.secondary;wrap:char-wrap;overflow:elide;}
-                if item.kind!=0 && item.target!="": Action {
-                    x:parent.width - 132px;width:132px;height:34px;label:"이 작품으로 등록";enabled:dialog.ready;trigger=>{dialog.selected=parent.idx;}
+                Rectangle {
+                    x:0px; y:12px; width:96px; height:24px;
+                    border-radius:Graphite.mark-radius;
+                    border-width:1px;
+                    background:row.preserved ? Graphite.success.with-alpha(0.16)
+                        : row.item.kind==0 ? Graphite.accent.with-alpha(0.16)
+                        : row.item.kind==1 ? Graphite.ochre.with-alpha(0.16)
+                        : Graphite.surface;
+                    border-color:row.preserved ? Graphite.success.with-alpha(0.45)
+                        : row.item.kind==0 ? Graphite.accent.with-alpha(0.45)
+                        : row.item.kind==1 ? Graphite.ochre.with-alpha(0.45)
+                        : Graphite.border;
+                    Text {
+                        text:row.preserved ? "기존 유지" : row.item.kind==0 ? "신규 · 일치" : row.item.label;
+                        font-size:Graphite.caption; font-weight:600;
+                        color:row.preserved ? Graphite.success : row.item.kind==0 ? Graphite.ink : row.item.kind==1 ? Graphite.ochre : Graphite.muted;
+                        horizontal-alignment:center; vertical-alignment:center; overflow:elide;
+                    }
+                }
+                Text {x:106px;y:10px;width:parent.width - 246px;height:26px;text:row.item.source;font-size:Graphite.label;font-weight:600;color:Graphite.ink;vertical-alignment:center;overflow:elide;}
+                Text {x:106px;y:40px;width:parent.width - 246px;height:40px;text:row.item.info;font-size:Graphite.meta;color:Graphite.secondary;wrap:char-wrap;overflow:elide;}
+                if row.item.kind==0: Text {
+                    x:parent.width - 134px; y:26px; width:132px; height:32px;
+                    text:row.preserved ? "기존 유지 · 로컬 제외" : "일괄 등록 대상";
+                    font-size:Graphite.caption; color:row.preserved ? Graphite.success : Graphite.muted;
+                    horizontal-alignment:right; vertical-alignment:center;
+                }
+                if row.item.kind!=0 && row.item.target!="": Action {
+                    x:parent.width - 132px; y:26px; width:132px; height:34px;
+                    label:"바로 등록"; enabled:dialog.ready;
+                    background:self.highlighted ? Graphite.control-hover : Graphite.control;
+                    trigger=>{Comics.recover-manga("select",row.idx);}
                 }
                 Rectangle {y:85px;height:1px;background:Graphite.border;}
             }
         }
-        Text {x:22px;y:parent.height - 50px;height:34px;width:parent.width - 44px;vertical-alignment:center;font-size:Graphite.label;color:Graphite.secondary;overflow:elide;
+        Rectangle {y:parent.height - 48px;height:1px;background:Graphite.border;}
+        Text {
+            x:22px;y:parent.height - 44px;height:36px;width:parent.width - 44px;vertical-alignment:center;
+            font-size:Graphite.label;
+            color:Comics.recovery-message!="" ? Graphite.ochre : Graphite.secondary;
+            overflow:elide;
             text:Comics.local-busy ? "복구 목록 처리 중" : Comics.recovery-message!="" ? Comics.recovery-message :
-                "원격 ID 확인은 카탈로그에 없는 ID를 서버에서 조회합니다. 북마크는 별도로 등록합니다.";}
-        if confirm: Rectangle {
-            background:#08080b99;border-radius:Graphite.dialog-radius;
-            TouchArea {scroll-event(e)=>{return accept;}}
-            Rectangle {
-                width:min(parent.width - 48px,584px);height:282px;background:Graphite.raised;border-radius:Graphite.dialog-radius;
-                Text {x:22px;y:18px;height:34px;text:dialog.bulk ? "ID 일치 " + Comics.recovery-exact + "개 일괄 등록" : "선택한 작품 등록";font-size:Graphite.heading;color:Graphite.ink;font-weight:600;}
-                Text {x:22px;y:63px;height:86px;width:parent.width - 44px;wrap:char-wrap;overflow:elide;font-size:Graphite.label;color:Graphite.secondary;
-                    text:dialog.bulk ? "기존 북마크 " + Comics.recovery-prior + "개를 포함합니다. 과거 판본과 검토가 필요한 작품은 로컬 목록에 남습니다." :
-                        Comics.recovery-rows[dialog.selected].source + "\n" + Comics.recovery-rows[dialog.selected].info;}
-                Text {x:22px;y:156px;height:58px;width:parent.width - 44px;wrap:word-wrap;color:Graphite.ink;font-size:Graphite.label;
-                    text:"등록한 작품은 로컬 목록에서 제외됩니다. 원본 파일과 기존 북마크는 유지됩니다.";}
-                Action {x:parent.width - 230px;y:222px;width:90px;height:36px;label:"취소";trigger=>{dialog.bulk=false;dialog.selected=-1;}}
-                Action {x:parent.width - 128px;y:222px;width:106px;height:36px;active:true;label:"등록 확인";enabled:dialog.ready;
-                    trigger=>{Comics.recover-manga(dialog.bulk ? "exact" : "select",dialog.selected); dialog.bulk=false;dialog.selected=-1;}}
-            }
+                "원격 ID 확인은 카탈로그에 없는 ID를 서버에서 조회합니다. 등록 버튼은 미리보기에서 바로 실행됩니다.";
         }
     }
 }
@@ -368,37 +481,75 @@ export component MangaRecovery inherits Rectangle {
 component MissingFolders inherits Rectangle {
     background:#08080b99;
     TouchArea {scroll-event(e)=>{return accept;}}
+    private property <length> list-height: Comics.missing.length == 0
+        ? 88px
+        : clamp(Comics.missing.length * 46px + 8px, 64px, min(320px, root.height - 280px));
     Rectangle {
-        width:min(548px,parent.width - 72px); height:min(508px,parent.height - 80px);
+        width:min(580px,parent.width - 72px);
+        height:min(parent.height - 64px, 146px + root.list-height + 62px);
         background:Graphite.panel; border-radius:Graphite.dialog-radius;
         border-width:1px;border-color:Graphite.border-hover;
-        Text {x:22px;y:18px;height:30px; text:"사라진 폴더 정리";color:Graphite.ink;font-size:Graphite.heading;font-weight:600;}
-        Text {x:22px;y:52px;height:24px;width:parent.width - 44px; text:Comics.local-root;overflow:elide;color:Graphite.muted;font-size:Graphite.meta;}
-        Text {x:22px;y:84px;width:parent.width - 44px;height:52px;wrap:word-wrap;
+        Text {x:22px;y:18px;height:30px; text:"사라진 폴더 정리";color:Graphite.ink;font-size:Graphite.heading;font-weight:650;vertical-alignment:center;}
+        // Root path clipped so the trailing folder name stays visible
+        Rectangle {
+            x:22px; y:52px; height:22px; width:parent.width - 44px; clip:true;
+            root-path := Text {
+                x:self.preferred-width > parent.width ? parent.width - self.preferred-width : 0px;
+                y:0px; width:max(parent.width, self.preferred-width); height:parent.height;
+                text:Comics.local-root; color:Graphite.muted; font-size:Graphite.meta; vertical-alignment:center;
+            }
+            if root-path.preferred-width > parent.width: Rectangle {
+                x:0px; y:0px; width:24px; height:parent.height;
+                background:@linear-gradient(90deg, Graphite.panel 0%, Graphite.panel.with-alpha(0) 100%);
+            }
+        }
+        Text {x:22px;y:82px;width:parent.width - 44px;height:46px;wrap:word-wrap;
             text:"선택한 폴더의 작품을 백업 후 목록에서만 제거합니다. 원본 파일과 카탈로그 북마크는 유지됩니다.";
-            color:Graphite.ink;font-size:Graphite.label;}
+            color:Graphite.secondary;font-size:Graphite.label;}
+        Rectangle {x:0px;y:136px;width:parent.width;height:1px;background:Graphite.border;}
         if Comics.missing.length==0: Text {
-            x:22px;y:144px;width:parent.width - 44px;height:parent.height - 220px;wrap:word-wrap;
+            x:22px;y:144px;width:parent.width - 44px;height:max(0px, parent.height - 208px);wrap:word-wrap;
             text:Comics.local-busy ? "폴더 확인 중" : Comics.cleanup-error!="" ? Comics.cleanup-error : "사라진 폴더 없음";
-            color:Graphite.muted;font-size:Graphite.label;vertical-alignment:center;horizontal-alignment:center;
+            color:Comics.cleanup-error!="" ? Graphite.danger : Graphite.muted;
+            font-size:Graphite.label;vertical-alignment:center;horizontal-alignment:center;
         }
         list := Flickable {
-            x:18px;y:138px;width:parent.width - 36px;height:parent.height - 208px;
-            content-width:self.width; content-height:max(self.height,Comics.missing.length*40px);
-            private property <int> start:max(0,floor(-self.content-y / 40px));
-            for n in max(0,min(Comics.missing.length - start,ceil(list.height / 40px)+1)): Action {
+            x:18px;y:144px;width:parent.width - 36px;height:max(0px, parent.height - 208px);
+            content-width:self.width; content-height:max(self.height,Comics.missing.length*46px);
+            private property <int> start:max(0,floor(-self.content-y / 46px));
+            for n in max(0,min(Comics.missing.length - start,ceil(list.height / 46px)+1)): entry := Action {
                 private property <ComicLink> item:Comics.missing[list.start+n];
-                y:(list.start+n)*40px; height:38px; width:list.width; checkable:true;
-                enabled:!Comics.local-busy; active:item.chosen; label:item.label; icon-only:true;
-                Text {x:12px; width:24px; text:parent.item.chosen ? "✓" : "○"; color:Graphite.ink; font-size:Graphite.label; vertical-alignment:center;}
-                Text {x:40px; width:parent.width - 132px; text:parent.item.label; color:Graphite.ink; font-size:Graphite.label; vertical-alignment:center; overflow:elide;}
-                Text {x:parent.width - 84px; width:72px;text:parent.item.count + "개"; color:Graphite.muted; font-size:Graphite.meta;vertical-alignment:center; horizontal-alignment:right;}
+                private property <bool> has-sub:self.item.raw != "" && self.item.raw != self.item.label;
+                y:(list.start+n)*46px; height:44px; width:list.width; checkable:true;
+                enabled:!Comics.local-busy; active:self.item.chosen;
+                label:self.item.label + (self.item.raw != "" ? " " + self.item.raw : ""); icon-only:true;
+                Text {x:12px; width:22px; text:entry.item.chosen ? "✓" : "○"; color:entry.item.chosen ? Graphite.ink : Graphite.muted; font-size:Graphite.label; vertical-alignment:center;}
+                // Folder end stays visible even for long paths
+                Rectangle {
+                    x:36px; y:entry.has-sub ? 5px : 11px; width:parent.width - 122px; height:20px; clip:true;
+                    folder-lbl := Text {
+                        x:self.preferred-width > parent.width ? parent.width - self.preferred-width : 0px;
+                        y:0px; width:max(parent.width, self.preferred-width); height:parent.height;
+                        text:entry.item.label; color:Graphite.ink; font-size:Graphite.label;
+                        font-weight:entry.item.chosen ? 600 : 500; vertical-alignment:center;
+                    }
+                }
+                if entry.has-sub: Rectangle {
+                    x:36px; y:24px; width:parent.width - 122px; height:16px; clip:true;
+                    sub-path := Text {
+                        x:self.preferred-width > parent.width ? parent.width - self.preferred-width : 0px;
+                        y:0px; width:max(parent.width, self.preferred-width); height:parent.height;
+                        text:entry.item.raw; color:Graphite.muted; font-size:Graphite.caption; vertical-alignment:center;
+                    }
+                }
+                Text {x:parent.width - 80px; width:68px;text:entry.item.count + "개"; color:Graphite.muted; font-size:Graphite.meta;vertical-alignment:center; horizontal-alignment:right;}
                 trigger=>{Comics.pick-missing(list.start+n);}
             }
         }
-        Action {x:16px;y:parent.height - 54px;width:96px;height:34px; label:"다시 확인";enabled:!Comics.local-busy;trigger=>{Comics.check-missing(false);}}
-        Action {x:parent.width - 252px;y:parent.height - 54px;width:76px;height:34px;label:"닫기";enabled:!Comics.local-busy;trigger=>{Comics.cleanup-open=false;}}
-        Action {x:parent.width - 168px;y:parent.height - 54px;width:150px;height:34px;
+        Rectangle {x:0px;y:parent.height - 62px;width:parent.width;height:1px;background:Graphite.border;}
+        Action {x:16px;y:parent.height - 48px;width:96px;height:34px; label:"다시 확인";enabled:!Comics.local-busy;trigger=>{Comics.check-missing(false);}}
+        Action {x:parent.width - 252px;y:parent.height - 48px;width:76px;height:34px;label:"닫기";enabled:!Comics.local-busy;trigger=>{Comics.cleanup-open=false;}}
+        Action {x:parent.width - 168px;y:parent.height - 48px;width:150px;height:34px;
             label:Comics.missing-count>0 ? Comics.missing-count + "개 백업 후 정리" : "백업 후 정리";
             enabled:Comics.missing-count>0;busy:Comics.local-busy;destructive:true;trigger=>{Comics.check-missing(true);}}
     }
@@ -1179,16 +1330,31 @@ export component MangaBrowser inherits Rectangle {
         Text {text:"폴더 또는 ZIP·CBZ를 놓아 망가 가져오기";color:Graphite.ink; font-size:Graphite.heading; horizontal-alignment:center; vertical-alignment:center;}
     }
     if Comics.source==2 && Comics.import-count>0: Rectangle {
-        background:#08080b99;
+        background:Comics.import-folders>0 ? #08080b99 : transparent;
         TouchArea {scroll-event(e)=>{return accept;}}
-        Rectangle {
-            width:min(parent.width - 48px,530px);height:210px;
-            background:Graphite.panel;border-radius:Graphite.dialog-radius; border-color:Graphite.border-hover; border-width:1px;
-            Text {x:22px;y:22px;width:parent.width - 44px;height:28px; text:Comics.import-count + "개 항목 가져오기"; color:Graphite.ink;font-weight:600;font-size:Graphite.heading;}
-            Text {x:22px;y:60px;width:parent.width - 44px;height:24px; text:Comics.import-title + (Comics.import-count>1 ? " 외 " + (Comics.import-count - 1)+"개" : ""); color:Graphite.ink;font-size:Graphite.label;overflow:elide;}
-            Text {x:22px;y:92px;width:parent.width - 44px;height:46px; text:"폴더는 망가 폴더로 이동합니다. ZIP·CBZ는 압축을 풀고 원본을 유지합니다.";color:Graphite.muted;font-size:Graphite.label;wrap:word-wrap;}
-            Action {x:parent.width - 224px; y:154px; width:92px;height:34px; label:"취소";trigger=>{Comics.import-action("cancel");}}
-            Action {x:parent.width - 122px; y:154px; width:100px;height:34px;label:"가져오기";active:true;enabled:Comics.local-drop;trigger=>{Comics.import-action("accept");}}
+        review := Rectangle {
+            private property <bool> moving: Comics.import-folders>0;
+            width:min(parent.width - 48px,640px);height:min(parent.height - 40px, 222px + min(130px, Comics.import-count * 23px));
+            y:self.moving ? (parent.height - self.height)/2 : parent.height - self.height - 18px;
+            background:Graphite.panel;border-radius:self.moving ? Graphite.dialog-radius : Graphite.control-radius;
+            border-color:Graphite.border-hover;border-width:1px;
+            Text {x:20px;y:14px;width:parent.width - 40px;height:30px;color:Graphite.ink;font-size:Graphite.heading;font-weight:600;
+                text:review.moving ? "원본 폴더 " + Comics.import-folders + "개 이동" : "압축 파일 " + Comics.import-count + "개 가져오기";}
+            Flickable {
+                x:20px;y:50px;width:parent.width - 40px;height:parent.height - 202px;
+                content-height:max(self.height,sources.preferred-height);content-width:self.width;
+                sources := Text {width:parent.width;wrap:char-wrap;color:Graphite.secondary;font-size:Graphite.label;text:Comics.import-title;}
+            }
+            Text {x:20px;y:parent.height - 146px;height:42px;width:parent.width - 40px;wrap:char-wrap;
+                text:"대상  " + Comics.local-root;color:Graphite.ink;font-size:Graphite.label;overflow:elide;}
+            Text {x:20px;y:parent.height - 100px;height:38px;width:parent.width - 40px;wrap:word-wrap;
+                text:(review.moving ? "원본 폴더는 이동 후 기존 위치에서 사라집니다. " : "") +
+                    (Comics.import-count>Comics.import-folders ? "ZIP·CBZ " + (Comics.import-count - Comics.import-folders) + "개는 압축을 풀고 원본을 유지합니다." : "");
+                color:review.moving ? Graphite.ochre : Graphite.secondary;font-size:Graphite.label;}
+            Action {x:parent.width - 280px; y:parent.height - 52px; width:80px;height:34px;label:"취소";trigger=>{Comics.import-action("cancel");}}
+            Action {x:parent.width - 190px; y:parent.height - 52px; width:170px;height:34px;
+                label:review.moving ? (Comics.import-count>Comics.import-folders ? "이동 및 압축 풀기" : "원본 폴더 이동") : "압축 풀어 가져오기";
+                active:!review.moving;destructive:review.moving;enabled:Comics.local-drop;trigger=>{Comics.import-action("accept");}}
         }
     }
     if Comics.cleanup-open && Comics.source==2: MissingFolders {}

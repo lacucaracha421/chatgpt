@@ -22,6 +22,7 @@ export global ReleaseHub {
     in-out property <length> stride;
     in-out property <bool> loading;
     in-out property <bool> busy;
+    in property <bool> can-undo;
     in-out property <string> message;
     in-out property <string> checked;
     in-out property <[int]> counts;
@@ -190,8 +191,8 @@ export component ReleasePage inherits Rectangle {
             scroll = clamp(selected.top - 42px, 0px, limit);
         }
     }
-    private property <bool> confirm;
-    private property <bool> inspecting:confirm || detail>=0;
+
+    private property <bool> inspecting:detail>=0;
     changed inspecting=>{ReleaseHub.inspecting=inspecting;}
     private property <ReleaseCard> selected:ReleaseHub.cards[detail];
     changed range=>{if ReleaseHub.opened {ReleaseHub.range(first,end);}}
@@ -203,7 +204,7 @@ export component ReleasePage inherits Rectangle {
         ReleaseHub.filter();
     }
     function update(){
-        scroll=0px;cursor=-1;detail=-1;confirm=false;
+        scroll=0px;cursor=-1;detail=-1;
         ReleaseHub.query=field.text;
         layout-page();
     }
@@ -212,7 +213,7 @@ export component ReleasePage inherits Rectangle {
         ReleaseHub.opened=false;
         ReleaseHub.request("close","");
         field.text="";ReleaseHub.query="";
-        detail=-1;confirm=false;cursor=-1;scroll=0px;
+        detail=-1;cursor=-1;scroll=0px;
     }
     public function show(books:bool){open-page(books,"");}
     public function show-wish(id:string){open-page(false,id);}
@@ -224,7 +225,7 @@ export component ReleasePage inherits Rectangle {
         ReleaseHub.request("open",id);
     }
     public function back(){
-        if confirm || detail>=0 {confirm=false;detail=-1;}
+        if detail>=0 {detail=-1;}
         else if field.text!="" {field.text="";update();}
         else {close();}
         focus-page();
@@ -239,7 +240,7 @@ export component ReleasePage inherits Rectangle {
     public function key(e:KeyEvent)->EventResult {
         if e.text==Key.F8 {privacy();return accept;}
         if e.text==Key.Escape {dismiss();return accept;}
-        if confirm || detail>=0 {return accept;}
+        if detail>=0 {return accept;}
         if e.modifiers.control && (e.text=="f" || e.text=="F") {field.focus();return accept;}
         if e.text==Key.Return {pick(cursor>=0 ? cursor : first);return accept;}
         if e.text==Key.PageDown || e.text==Key.PageUp {
@@ -319,7 +320,7 @@ export component ReleasePage inherits Rectangle {
         trigger=>{ReleaseHub.wishlist=!ReleaseHub.wishlist;root.update();root.focus-page();} shortcut(e)=>{root.key(e)}
     }
     if ReleaseHub.books:Rectangle {
-        x:tabs.x+tabs.width+20px;y:69px;width:parent.width - self.x - 190px;height:24px;
+        x:tabs.x+tabs.width+20px;y:69px;width:parent.width - self.x - 248px;height:24px;clip:true;
         Rectangle {x:0px;width:9px;height:17px;border-radius:1px;background:Graphite.secondary;}
         total := Copy {x:16px;width:self.preferred-width;text:"미소장 "+ReleaseHub.missing+"권";}
         if ReleaseHub.soon>0: Path {
@@ -332,9 +333,10 @@ export component ReleasePage inherits Rectangle {
             text:"발매 예정 "+ReleaseHub.soon+"권"; color:Graphite.teal;
         }
     }
-    if ReleaseHub.unread>0:Action {
-        x:parent.width - 182px;y:66px;width:120px;height:30px;label:"모두 확인  "+ReleaseHub.unread;
-        busy:ReleaseHub.busy;trigger=>{root.confirm=true;root.focus-page();}shortcut(e)=>{root.key(e)}
+    if ReleaseHub.unread>0 || ReleaseHub.can-undo:Action {
+        x:parent.width - 244px;y:66px;width:182px;height:30px;
+        label:ReleaseHub.can-undo ? "읽음 처리 되돌리기" : (ReleaseHub.books ? "한국·일본 모두 읽음 " : "모두 읽음 ") + ReleaseHub.unread;
+        busy:ReleaseHub.busy;trigger=>{ReleaseHub.request(ReleaseHub.can-undo ? "undo" : "all","");root.focus-page();}shortcut(e)=>{root.key(e)}
     }
     Action {
         x:parent.width - 52px;y:65px;width:32px;height:32px;label:"새로고침";icon-only:true;
@@ -414,21 +416,17 @@ export component ReleasePage inherits Rectangle {
             (ReleaseHub.checked!="" ? ReleaseHub.checked+"    " : "") + (ReleaseHub.books ? (ReleaseHub.tab==0 ? "카카오 · 한국 정발" : "MangaDex · 일본") :
             "게임 IGDB · 영화·애니 TMDB    This product uses the TMDB API but is not endorsed or certified by TMDB.");
     }
-    if root.confirm || root.detail>=0: Rectangle {
+    if root.detail>=0: Rectangle {
         background:#0009;
         TouchArea {clicked=>{root.back();} scroll-event(_)=>{return accept;}}
         Rectangle {
-            width:min(520px,parent.width - 60px);height:root.confirm ? 184px : 386px;
+            width:min(520px,parent.width - 60px);height:386px;
             border-radius:Graphite.dialog-radius;background:Graphite.panel;border-width:1px;border-color:Graphite.strong;
             TouchArea {scroll-event(_)=>{return accept;}}
             Copy {x:22px;y:14px;height:46px;width:parent.width - 72px;font-size:Graphite.heading;font-weight:600;color:Graphite.ink;
-                text:root.confirm ? "새 알림 모두 읽음 처리" : root.selected.title;}
-            if root.confirm:Copy {
-                x:22px;y:58px;height:52px;width:parent.width - 44px;wrap:word-wrap;
-                text:(ReleaseHub.books ? "한국 정발과 일본의" : "관심 목록의")+" 새 알림 "+ReleaseHub.unread+"개를 읽음으로 변경합니다. 발매 정보는 유지됩니다.";
-            }
-            if !root.confirm:Poster {x:22px;y:70px;width:154px;height:231px;item:root.selected;}
-            if !root.confirm:Rectangle {
+                text:root.selected.title;}
+            Poster {x:22px;y:70px;width:154px;height:231px;item:root.selected;}
+            Rectangle {
                 x:196px;y:66px;width:parent.width - 206px;height:238px;clip:true;
                 private property <length> scroll;
                 private property <length> limit:max(0px,details.height - self.height);
@@ -441,15 +439,15 @@ export component ReleasePage inherits Rectangle {
                 TouchArea {scroll-event(e)=>{parent.scroll=clamp(parent.scroll - e.delta-y,0px,parent.limit);return accept;}}
                 IndexScroll {limit:parent.limit;offset:parent.scroll;move-to(y)=>{parent.scroll=y;}}
             }
-            if !root.confirm && !ReleaseHub.books:Action {
+            if !ReleaseHub.books:Action {
                 x:22px;y:parent.height - 54px;width:130px;height:32px;label:root.selected.wished ? "관심 해제" : "관심에 추가";
                 busy:ReleaseHub.busy;trigger=>{ReleaseHub.request("watch",root.selected.id);root.back();}shortcut(e)=>{root.key(e)}
             }
-            Action {x:parent.width - 214px;y:parent.height - 54px;width:90px;height:32px;label:root.confirm ? "취소" : "닫기";
+            Action {x:parent.width - 214px;y:parent.height - 54px;width:90px;height:32px;label:"닫기";
                 trigger=>{root.back();}shortcut(e)=>{root.key(e)}}
-            if root.confirm || root.selected.unread>0:Action {
-                x:parent.width - 114px;y:parent.height - 54px;width:92px;height:32px;label:root.confirm ? "모두 확인" : "알림 확인";active:true;busy:ReleaseHub.busy;
-                trigger=>{ReleaseHub.request(root.confirm ? "all" : "read",root.confirm ? "" : root.selected.id);root.back();}shortcut(e)=>{root.key(e)}
+            if root.selected.unread>0:Action {
+                x:parent.width - 114px;y:parent.height - 54px;width:92px;height:32px;label:"알림 확인";active:true;busy:ReleaseHub.busy;
+                trigger=>{ReleaseHub.request("read",root.selected.id);root.back();}shortcut(e)=>{root.key(e)}
             }
         }
     }

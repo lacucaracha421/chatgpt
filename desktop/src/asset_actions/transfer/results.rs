@@ -60,13 +60,8 @@ type Saved = Result<(String, Option<Report>), &'static str>;
 #[cfg(feature = "home-account")]
 fn save(editor: &Editor, batch: Batch, view: slint::Weak<Trial>) -> Saved {
     if batch.files.is_empty() {
-        let (op, verb) = if batch.album {
-            ("album-add", "앨범에 추가 완료")
-        } else {
-            ("folder-move", "폴더로 이동 완료")
-        };
-        editor.inner.manage_assets(op, &batch.ids, &batch.target)?;
-        return Ok((format!("에셋 {}개를 {verb}", batch.ids.len()), None));
+        editor.inner.manage_assets("folder-move", &batch.ids, &batch.target)?;
+        return Ok((format!("에셋 {}개를 폴더로 이동 완료", batch.ids.len()), None));
     }
 
     let mut report = batch.report;
