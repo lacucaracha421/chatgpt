@@ -100,3 +100,16 @@ test('reading time and the minimum gap use silence without cutting source speech
   assert.equal(shown[1].endMs, input[1].endMs, '40 ms of silence must not become an 80 ms speech cut');
   assert.deepEqual(shown.map(c => c.startMs), input.map(c => c.startMs));
 });
+
+test('Japanese rolling captions prefer Japanese comma and clause endings before fallback', () => {
+  const units = [
+    { text: '今日は', startMs: 0, endMs: 1000, sourceEndMs: 1000 },
+    { text: '本当に、', startMs: 1000, endMs: 2500, sourceEndMs: 2500 },
+    { text: '天気も', startMs: 2500, endMs: 4000, sourceEndMs: 4000 },
+    { text: '良くて', startMs: 4000, endMs: 5500, sourceEndMs: 5500 },
+    { text: '出かけたい', startMs: 5500, endMs: 7500, sourceEndMs: 7500 },
+  ];
+  const slots = subtitleSlots(units);
+  assert.equal(slots[0].to, 1, 'should break at 、 before exceeding 7s');
+  assert.equal(slots.at(-1).to, units.length - 1);
+});

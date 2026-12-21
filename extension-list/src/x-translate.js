@@ -7,6 +7,7 @@
   const OWN_NODES = '.lakomics-translation, .lakomics-translation-toggle, #lakomics-translation-controls';
   const MAX_BATCH_ITEMS = 8;
   const VISIBLE_BATCH_ITEMS = 4;
+  const VISIBLE_SINGLE_CHARS = 1200;
   const MAX_BATCH_CHARS = 6000;
   const MAX_FAILURES = 3;
   const RETRY_DELAY_CAP_MS = 60000;
@@ -83,7 +84,6 @@
     const script = /\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}/u.test(prose);
     const letters = prose.match(/\p{L}/gu) || [];
     if (letters.length < 3 && !script) return false;
-    if (lang && lang !== "und" && lang !== "zxx") return true;
     const korean = prose.match(/[가-힣ㄱ-ㅎㅏ-ㅣ]/g) || [];
     return korean.length / letters.length < 0.55;
   }
@@ -360,7 +360,7 @@
         removeResult(element);
         continue;
       }
-      if (snapshot.text.length > MAX_BATCH_CHARS) {
+      if (snapshot.text.length > MAX_BATCH_CHARS || (elementLane === 0 && snapshot.text.length > VISIBLE_SINGLE_CHARS)) {
         if (batch.length) { pending.add(element); continue; }
         batch.push({ id: String(++requestSerial), element, snapshot, single: true });
         break;
@@ -501,7 +501,22 @@
     const items = new Map((Array.isArray(result?.items) ? result.items : []).filter(item => item && typeof item.id === "string").map(item => [item.id, item]));
     for (const candidate of batch) release(candidate, requestEpoch);
     if (requestEpoch !== epoch || !enabled) return;
-    if (!result?.ok) { handleTopFailure(batch, result || { code: "worker_failed" }, requestEpoch); return; }
+    if (!result?.ok) {
+      if (result?.code === "invalid_translation" && batch.length > 1) {
+        for (const candidate of batch) {
+          if (!current(candidate, requestEpoch)) continue;
+          if (!candidate.single) {
+            claim(candidate, requestEpoch);
+            fallbacks.push({ candidate, requestEpoch });
+          } else {
+            handleTopFailure([candidate], result, requestEpoch);
+          }
+        }
+        return;
+      }
+      handleTopFailure(batch, result || { code: "worker_failed" }, requestEpoch);
+      return;
+    }
     const heights = originalHeights(batch.filter(candidate => current(candidate, requestEpoch) && items.get(candidate.id)?.ok && typeof items.get(candidate.id).text === "string").map(candidate => candidate.element));
     for (const candidate of batch) handleItem(candidate, items.get(candidate.id), requestEpoch, heights.get(candidate.element));
   }

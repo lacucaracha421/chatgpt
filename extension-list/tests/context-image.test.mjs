@@ -1482,3 +1482,39 @@ test('paper rendering keeps interactive notes, original toggle and cached card c
   assert.equal(f.sent.filter(message => message.type === 'translation:image').length, 1, 'cover changes reuse translated lines');
   f.actions.destroy(); f.close();
 });
+
+test('large PNG re-encodes to JPEG, pass-through sampling canvas caps at 512 px, and imageBody sets max_tokens 8192', async () => {
+  const bigPng = worker({pictures: {[IMG]: image({type: 'image/png', size: 450 * 1024})}, dims: {width: 1000, height: 800}});
+  assert.equal((await bigPng.handle({type: 'translation:image', url: IMG})).ok, true);
+  assert.equal(bigPng.canvases.length, 1);
+  assert.equal(bigPng.canvases[0].options.type, 'image/jpeg');
+  assert.equal(bigPng.canvases[0].options.quality, 0.88);
+  assert.equal(bigPng.calls[0].body.max_tokens, 8192);
+
+  const smallPng = worker({pictures: {[IMG]: image({type: 'image/png', size: 100 * 1024})}, dims: {width: 1024, height: 768}});
+  assert.equal((await smallPng.handle({type: 'translation:image', url: IMG})).ok, true);
+  assert.equal(smallPng.canvases.length, 1);
+  assert.equal(smallPng.canvases[0].options, undefined);
+  assert.deepEqual([smallPng.canvases[0].width, smallPng.canvases[0].height], [512, 384]);
+});
+
+test('X thumbnail URL upgrades to name=large and falls back to original on failure', async () => {
+  const smallUrl = 'https://pbs.twimg.com/media/abc123?format=jpg&name=small';
+  const largeUrl = 'https://pbs.twimg.com/media/abc123?format=jpg&name=large';
+  const ok = worker({pictures: {[largeUrl]: image({type: 'image/jpeg', size: 200})}});
+  assert.equal((await ok.handle({type: 'translation:image', url: smallUrl})).ok, true);
+  assert.deepEqual(ok.fetched.map(req => req.url), [largeUrl]);
+
+  const fallback = worker({pictures: {[largeUrl]: image({status: 404}), [smallUrl]: image({type: 'image/jpeg', size: 200})}});
+  assert.equal((await fallback.handle({type: 'translation:image', url: smallUrl})).ok, true);
+  assert.deepEqual(fallback.fetched.map(req => req.url), [largeUrl, smallUrl]);
+});
+
+test('fenced image JSON parses, normalizes katakana middle dot, and retries once on malformed JSON', async () => {
+  const fenced = '```json\n' + answer([{original: '東京・大阪', korean: '도쿄・오사카'}]) + '\n```';
+  const f = worker({pictures: {[IMG]: image()}, reply: n => n === 1 ? 'not json at all' : fenced});
+  const result = await f.handle({type: 'translation:image', url: IMG});
+  assert.equal(result.ok, true);
+  assert.equal(f.calls.length, 2);
+  assert.equal(result.lines[0].korean, '도쿄·오사카');
+});

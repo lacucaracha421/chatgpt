@@ -210,6 +210,12 @@ test('direct Google Gemini API handles X single, batch, context, page, image and
   assert.equal(measured.output, 1_000_000);
   // 0.5M * 1.50 + 0.5M * 0.075 + 1.0M * 7.50 = 0.75 + 0.0375 + 7.50 = 8.2875
   assert.equal(measured.costUsd, 8.2875);
+
+  const carbon = context.LakomicsUsage.measure('gemini', 'gemini:gemini-4-carbon', {
+    promptTokenCount: 1_000_000, cachedContentTokenCount: 500_000, candidatesTokenCount: 500_000, thoughtsTokenCount: 500_000,
+  });
+  // Standard rate from 2026-12-01: 0.5M * 4.00 + 0.5M * 0.20 + 1.0M * 20.00 = 2.00 + 0.10 + 20.00 = 22.10
+  assert.equal(carbon.costUsd, 22.1);
 });
 
 test('direct Google Gemini API treats HTTP 400 API_KEY_INVALID as auth failure without retrying', async () => {

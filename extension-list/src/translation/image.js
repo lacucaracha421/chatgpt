@@ -7,6 +7,8 @@
   const MAX_BYTES = 8 * 1024 * 1024, MAX_EDGE = 1568, MAX_LINES = 60, MAX_LINE_CHARS = 800;
   // Anthropic refuses an image above 5 MB, so larger bytes are always re-encoded.
   const PASS_THROUGH_BYTES = 4 * 1024 * 1024;
+  const PNG_PASS_THROUGH_BYTES = 400 * 1024, SAMPLE_MAX_EDGE = 512;
+  const X_THUMB_NAMES = new Set(["small", "medium", "thumb", "240x240", "360x360", "900x900"]);
   const DECODABLE = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "image/bmp"]);
   const PASS_THROUGH = new Set(["image/jpeg", "image/png", "image/webp"]);
   const fail = code => Object.assign(new Error(code), { imageCode: code });
@@ -43,10 +45,17 @@
     if (!DECODABLE.has(type)) throw fail("image_type");
     return type;
   }
-  // https only, redirects followed (the final address must be https too), no cookies.
-  async function fetchImage(value, { fetch: doFetch = globalThis.fetch, budget, timeoutMs = 15000 } = {}) {
-    const url = httpsUrl(value);
-    if (!url) throw fail("image_unavailable");
+  function upgradedXMediaUrl(value) {
+    try {
+      const url = new URL(value);
+      if (url.hostname !== "pbs.twimg.com" || !url.pathname.startsWith("/media/")) return null;
+      const name = (url.searchParams.get("name") || "").toLowerCase();
+      if (!X_THUMB_NAMES.has(name)) return null;
+      url.searchParams.set("name", "large");
+      return url.href;
+    } catch { return null; }
+  }
+  async function fetchOnce(url, { doFetch, budget, timeoutMs }) {
     let response;
     const run = signal => doFetch(url, { method: "GET", credentials: "omit", redirect: "follow", signal });
     try { response = budget ? await budget.run(run, timeoutMs) : await run(); }
@@ -58,6 +67,19 @@
     if (Number.isFinite(length) && length > MAX_BYTES) throw fail("image_too_large");
     try { return { bytes: await (budget ? budget.run(() => readCapped(response, MAX_BYTES), timeoutMs) : readCapped(response, MAX_BYTES)), type }; }
     catch (error) { throw error?.imageCode || error?.code === "timeout" ? error : fail("image_unavailable"); }
+  }
+  // https only, redirects followed (the final address must be https too), no cookies.
+  async function fetchImage(value, { fetch: doFetch = globalThis.fetch, budget, timeoutMs = 15000 } = {}) {
+    const url = httpsUrl(value);
+    if (!url) throw fail("image_unavailable");
+    const upgraded = upgradedXMediaUrl(url);
+    if (upgraded && upgraded !== url) {
+      try { return await fetchOnce(upgraded, { doFetch, budget, timeoutMs }); }
+      catch (error) {
+        if (error?.code === "timeout") throw error;
+      }
+    }
+    return fetchOnce(url, { doFetch, budget, timeoutMs });
   }
   function fromDataUrl(value) {
     const text = String(value || ""), comma = text.indexOf(",");
@@ -88,13 +110,16 @@
     try {
       const { width, height } = bitmap, scale = Math.min(1, MAX_EDGE / Math.max(width, height, 1));
       if (!(width > 0 && height > 0)) throw fail("image_unreadable");
-      const passThrough = scale === 1 && PASS_THROUGH.has(image.type) && image.bytes.length <= PASS_THROUGH_BYTES;
+      const maxPassBytes = image.type === "image/png" ? PNG_PASS_THROUGH_BYTES : PASS_THROUGH_BYTES;
+      const passThrough = scale === 1 && PASS_THROUGH.has(image.type) && image.bytes.length <= maxPassBytes;
       const sample = context => { try { return context.getImageData(0, 0, context.canvas.width, context.canvas.height); } catch { return null; } };
       if (passThrough) {
         let pixels = null;
         try {
-          const canvas = new Canvas(width, height), context = canvas.getContext("2d");
-          context.fillStyle = "#fff"; context.fillRect(0, 0, width, height); context.drawImage(bitmap, 0, 0);
+          const s = Math.min(1, SAMPLE_MAX_EDGE / Math.max(width, height, 1));
+          const sw = Math.max(1, Math.round(width * s)), sh = Math.max(1, Math.round(height * s));
+          const canvas = new Canvas(sw, sh), context = canvas.getContext("2d");
+          context.fillStyle = "#fff"; context.fillRect(0, 0, sw, sh); context.drawImage(bitmap, 0, 0, sw, sh);
           pixels = sample(context);
         } catch {} // Sampling must never prevent an otherwise readable translation.
         return { mediaType: image.type, base64: toBase64(image.bytes), width, height, pixels };
@@ -103,7 +128,7 @@
       const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
       const canvas = new Canvas(w, h), context = canvas.getContext("2d");
       context.fillStyle = "#fff"; context.fillRect(0, 0, w, h); context.drawImage(bitmap, 0, 0, w, h);
-      const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.85 });
+      const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.88 });
       const bytes = new Uint8Array(await blob.arrayBuffer());
       if (bytes.length > 5 * 1024 * 1024) throw fail("image_too_large");
       return { mediaType: "image/jpeg", base64: toBase64(bytes), width: w, height: h, pixels: sample(context) };
@@ -193,12 +218,19 @@
   }
   function parseLines(raw, options) {
     let data = raw;
-    try { if (typeof raw === "string") data = JSON.parse(raw); } catch { return null; }
+    try {
+      if (typeof raw === "string") {
+        const trimmed = raw.trim();
+        const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
+        data = JSON.parse(fenced ? fenced[1].trim() : trimmed);
+      }
+    } catch { return null; }
     if (!data || !Array.isArray(data.lines)) return null;
     const lines = [];
     for (const item of data.lines.slice(0, MAX_LINES)) {
       const original = typeof item?.original === "string" ? item.original.replace(/\s+/g, " ").trim().slice(0, MAX_LINE_CHARS) : "";
-      const korean = typeof item?.korean === "string" ? item.korean.replace(/\s+/g, " ").trim().slice(0, MAX_LINE_CHARS) : "";
+      const rawKorean = typeof item?.korean === "string" ? item.korean.replace(/\s+/g, " ").trim().slice(0, MAX_LINE_CHARS) : "";
+      const korean = core.normalizeKorean ? core.normalizeKorean(rawKorean) : rawKorean;
       if (korean && !credit(original)) {
         // A missing or unknown kind is dialogue, so answers without the field still work.
         const line = { original, korean, kind: item.kind === "sfx" ? "sfx" : "dialogue" }, box = toNormalized(item.box, options);

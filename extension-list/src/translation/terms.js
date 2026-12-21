@@ -16,9 +16,16 @@
     }
     return core.normalizeUserTerms(terms);
   };
+  const asciiTerm = /^[a-z0-9](?:[a-z0-9 _-]*[a-z0-9])?$/i;
+  const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  function termMatches(haystack, source) {
+    const needle = source.toLowerCase();
+    if (!asciiTerm.test(needle)) return haystack.includes(needle);
+    return new RegExp(`(?<![a-z0-9_])${escapeRegExp(needle)}(?![a-z0-9_])`, "i").test(haystack);
+  }
   core.termsForText = (terms, text) => {
     const source = String(text).toLowerCase();
-    return core.normalizeUserTerms(terms).filter(term => source.includes(term.source.toLowerCase()));
+    return core.normalizeUserTerms(terms).filter(term => termMatches(source, term.source));
   };
   core.dictionaryBlock = (terms, text) => {
     const matches = core.termsForText(terms, text);

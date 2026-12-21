@@ -110,8 +110,10 @@ async function requestJson({ apiKey, model, requestBody, sleep = defaultSleep, k
   };
 
   let data;
+  const sharedCooldown = !clock && sleep === defaultSleep;
   for (let attempt = 0; ; attempt++) {
     try {
+      if (sharedCooldown) await globalThis.LakomicsYouTube.provider?.waitCooldown?.("gemini", budget, sleep, clock);
       const result = await budget.run(async (signal) => {
         const response = await fetch(url, { method: "POST", headers, body, signal, credentials: "omit", redirect: "error" });
         if (response.ok) return { data: await response.json() };
@@ -120,7 +122,9 @@ async function requestJson({ apiKey, model, requestBody, sleep = defaultSleep, k
       if (result.data) { data = result.data; break; }
       const { response, failure } = result;
       if ((response.status === 429 || response.status >= 500) && attempt < MAX_RETRIES) {
-        await budget.wait(retryDelayMs(response, attempt), sleep);
+        const delay = retryDelayMs(response, attempt);
+        if (sharedCooldown && response.status === 429) globalThis.LakomicsYouTube.provider?.noteRateLimit?.("gemini", delay, clock);
+        await budget.wait(delay, sleep);
         continue;
       }
       throw failure;

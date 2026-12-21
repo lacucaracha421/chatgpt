@@ -380,3 +380,58 @@ test('processing version t4: results stored under the old mode key are never mat
   assert.equal(h.stored[oldKey].cues[0].text, '옛 결과');
   assert.equal((await h.send({ type: 'youtube:getCached', videoId: 'video12' })).cached.cues[0].text, '제프');
 });
+
+test('YouTube translate retries adopt fixed slot/coverage even when offending cue count is unchanged', async t => {
+  const h = setup(t, { paired: false });
+  const source = JSON.parse(await readFile(new URL('./fixtures/youtube/4JBqJ-ax-lM-timing-excerpts.json3.json', import.meta.url), 'utf8'));
+  const json3 = { events: source.events.filter(e => e.tStartMs >= 470000 && e.tStartMs < 494000) };
+  let attempts = 0;
+  let expected;
+  h.serve(async (url, init) => {
+    const body = JSON.parse(init.body);
+    if (body.output_config.format.schema.required.includes('terms')) return apiResponse(body);
+    attempts++;
+    const slots = body.messages[0].content.split('\n').filter(line => line.startsWith('{') && line.includes('"targetChars"')).map(JSON.parse);
+    expected = slots;
+    const lines = attempts === 1
+      ? [{ from: 0, to: slots.at(-1).to, text: '구간 무시 漢' }]
+      : slots.map(({ from, to }, i) => ({ from, to, text: i === 0 ? '고친 구간 漢' : '고친 구간' }));
+    return response(200, { content: [{ type: 'text', text: JSON.stringify({ register: 'haeyo', lines }) }], usage: {} });
+  });
+  const result = await h.send({ ...request, json3 });
+  assert.equal(attempts, 2);
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.cues.map(c => c.startMs), expected.map(s => s.startMs));
+});
+
+test('YouTube clean mode retries once on invalid coverage and adopts the repaired result', async t => {
+  const h = setup(t, { paired: false });
+  let attempts = 0;
+  h.serve(async () => {
+    attempts++;
+    const lines = attempts === 1
+      ? [{ from: 0, to: 0, text: '안녕' }]
+      : [{ from: 0, to: 1, text: '안녕 여러분' }];
+    return response(200, { content: [{ type: 'text', text: JSON.stringify({ lines }) }], usage: {} });
+  });
+  const json3 = { events: [{ tStartMs: 0, dDurationMs: 2000, segs: [{ utf8: '안녕', tOffsetMs: 0 }, { utf8: ' 여러분', tOffsetMs: 500 }] }] };
+  const result = await h.send({ type: 'youtube:process', videoId: 'cleanRetry1', trackKey: 'ko:asr', json3, positionMs: 0 });
+  assert.equal(attempts, 2);
+  assert.equal(result.ok, true);
+  assert.equal(result.cues[0].text, '안녕 여러분');
+});
+
+test('YouTube normalizes katakana middle dot without triggering a chunk retry', async t => {
+  const h = setup(t, { paired: false });
+  let chunkCalls = 0;
+  h.serve(async (_url, init) => {
+    const body = JSON.parse(init.body);
+    if (body.output_config.format.schema.required.includes('terms')) return apiResponse(body);
+    chunkCalls++;
+    return response(200, { content: [{ type: 'text', text: JSON.stringify({ register: 'haeyo', lines: [{ from: 0, to: 0, text: '도쿄・오사카' }] }) }], usage: {} });
+  });
+  const result = await h.send({ type: 'youtube:process', videoId: 'dotNorm12', trackKey: 'ja:std', json3: { events: [{ tStartMs: 0, dDurationMs: 1000, segs: [{ utf8: '東京・大阪' }] }] } });
+  assert.equal(result.ok, true);
+  assert.equal(chunkCalls, 1);
+  assert.equal(result.cues[0].text, '도쿄·오사카');
+});

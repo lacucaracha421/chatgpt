@@ -59,11 +59,12 @@ function subtitleSlots(units) {
       if (duration <= 5000) fallback = i;
       const enough = duration >= 1000;
       if (enough && /[.!?。！？][\s"'\p{Pe}\p{Pf}]*$/u.test(units[i].text)) break;
-      if (enough && /[,;:，；：]$/u.test(units[i].text)) clause = i;
+      if (enough && /[,;:，；：、]$/u.test(units[i].text)) clause = i;
       const next = units[i + 1];
       // A guessed connective must not overwrite an explicit clause end: "and" can
       // belong to "5 and 1/2 ft", and "that" to "that far away" within a clause.
-      if (next && duration >= 2000 && /^(?:and|but|so|because|while|which|that|when|where|if|although|in)$/iu.test(next.text)) connective = i;
+      if (next && duration >= 2000 && (/^(?:and|but|so|because|while|which|that|when|where|if|although|in)$/iu.test(next.text) ||
+          /(?:けど|けれど|けれども|から|ので|のに|ですが|ますが|ます|です|でした|ました|ですね|よね|だね|かな|って|て)$/u.test(units[i].text))) connective = i;
       if (next && next.startMs - units[i].sourceEndMs >= 700) break;
     }
     slots.push({ from, to, startMs: units[from].startMs, endMs: units[to].sourceEndMs });

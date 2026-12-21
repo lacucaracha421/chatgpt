@@ -315,7 +315,31 @@ async function processTrack({ videoId, trackKey, json3, positionMs, meta: pageMe
       addUsageOf(result);
 
       let applied = applyResult(chunk, result.lines, { mode, human });
+      if (mode === "clean") {
+        const problem = coverageProblem(chunk.length, result.lines);
+        if (problem) {
+          console.warn(`[Lakomics YouTube] chunk ${index}: ${problem} (clean attempt 1)`);
+          const retryNote = `Cover every index exactly once, in order, from 0 to ${chunk.length - 1}. Fix this coverage problem: ${problem}.`;
+          try {
+            const retry = await callChunk(provider, { budget, apiKey, model, chunk, mode, register, context, following, speakers, glossary, meta, retryNote });
+            addUsageOf(retry);
+            if (!coverageProblem(chunk.length, retry.lines)) {
+              result = retry;
+              applied = applyResult(chunk, retry.lines, { mode, human });
+            } else {
+              console.warn(`[Lakomics YouTube] chunk ${index}: coverage still invalid after clean retry`);
+            }
+          } catch (err) {
+            if (isFatal(err)) throw err;
+            if (err.usage) addUsageOf(err);
+            console.warn(`[Lakomics YouTube] chunk ${index}: clean retry failed (${err.message}); using the first response`);
+          }
+        }
+      }
       if (mode === "translate-ko") {
+        const firstSlotProblem = Boolean(subtitleSlotProblem(chunk, result.lines));
+        const firstCovProblem = Boolean(coverageProblem(chunk.length, result.lines));
+        const firstRepairable = !firstCovProblem || Boolean(repairLines(chunk.length, result.lines));
         const problem = coverageProblem(chunk.length, result.lines) || subtitleSlotProblem(chunk, result.lines);
         const offending = offendingKoreanCues(applied);
         if (problem || offending.length) {
@@ -333,13 +357,18 @@ async function processTrack({ videoId, trackKey, json3, positionMs, meta: pageMe
             addUsageOf(retry);
             const retryCues = applyResult(chunk, retry.lines, { mode, human });
             const retryOffending = offendingKoreanCues(retryCues);
+            const retrySlotProblem = Boolean(subtitleSlotProblem(chunk, retry.lines));
+            const retryCovProblem = Boolean(coverageProblem(chunk.length, retry.lines));
+            const retryRepairable = !retryCovProblem || Boolean(repairLines(chunk.length, retry.lines));
             const retryProblem = coverageProblem(chunk.length, retry.lines) || subtitleSlotProblem(chunk, retry.lines);
             if (retryProblem) console.warn(`[Lakomics YouTube] chunk ${index}: ${retryProblem} (attempt 2)`);
             if (retryOffending.length) console.warn(`[Lakomics YouTube] chunk ${index}: kana/CJK remain in ${retryOffending.length} cues after retry`);
-            // Script cleanup takes priority; coverage alone keeps the existing retry behavior,
-            // provided it does not introduce more offending cues.
-            if (retryOffending.length < offending.length ||
-                (problem && !offending.length && !retryOffending.length)) {
+            const adoptRetry = (firstSlotProblem && !retrySlotProblem) ||
+              (!retrySlotProblem && !firstRepairable && retryRepairable) ||
+              (!retrySlotProblem && (retryRepairable || !firstRepairable) &&
+                (retryOffending.length < offending.length ||
+                  (firstCovProblem && !retryCovProblem && !offending.length && !retryOffending.length)));
+            if (adoptRetry) {
               result = retry;
               applied = retryCues;
             }

@@ -6,6 +6,7 @@
   core.withoutPreservedTokens = text => String(text || "")
     .replace(/https?:\/\/[^\s<>]+|www\.[^\s<>]+|\[\[LINK_\d+\]\]/gi, "")
     .replace(/(^|[^\p{L}\p{N}_])[@#][\p{L}\p{N}\p{M}_]+/gu, "$1");
+  core.normalizeKorean = text => String(text || "").replace(/https?:\/\/[^\s<>]+|\u30fb/gi, match => match === "\u30fb" ? "·" : match);
   core.koreanProblems = text => {
     const leftovers = core.withoutPreservedTokens(text).match(foreign) || [];
     return { count: leftovers.length, characters: [...new Set(leftovers)].slice(0, 12).join("") };

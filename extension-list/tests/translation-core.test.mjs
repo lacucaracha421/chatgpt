@@ -13,7 +13,7 @@ const page = {id:'test-id',url:'https://x.com/home',tab:{id:1}};
 function fixture(answer = () => '깨끗한 번역', clock = {}, stored = {}) {
   const memory = {'lakomics:translation:v1':{apiKey:'test-key',enabled:true,fallbackModel:''},...stored}, calls=[];
   const cacheStore = clock.cacheStore || memoryCache();
-  const context = vm.createContext({AbortController,setTimeout,clearTimeout,...clock,LakomicsTranslationCacheStore:cacheStore,
+  const context = vm.createContext({URL,AbortController,setTimeout,clearTimeout,...clock,LakomicsTranslationCacheStore:cacheStore,
     chrome:{runtime:{id:own.id},storage:{local:{async get(keys){return clock.storageGet ? clock.storageGet(keys,memory) : structuredClone(memory);},async set(value){Object.assign(memory,structuredClone(value));},async remove(keys){for(const key of keys) delete memory[key];}}}},
     fetch:async(url,init)=>{
       const body=JSON.parse(init.body); calls.push(body);
@@ -331,4 +331,54 @@ test('X request controls reject synthetic events and act directly on trusted eve
   await new Promise(resolve=>setTimeout(resolve,20));
   assert.ok(requests()>before,'a trusted retry requests the translation again');
   w.close();
+});
+
+test('katakana middle dot normalizes to Korean middle dot without triggering quality retry', async () => {
+  const f = fixture(() => '도쿄・오사카 여행');
+  const result = await f.handle(request('東京・大阪の旅'));
+  assert.equal(result.ok, true);
+  assert.equal(result.text, '도쿄·오사카 여행');
+  assert.equal(result.qualityRetry, false);
+  assert.equal(f.core.normalizeKorean('도쿄・오사카 https://example.test/a・b'), '도쿄·오사카 https://example.test/a・b');
+});
+
+test('ASCII dictionary terms match on word boundaries while CJK terms match substrings', () => {
+  const { core } = fixture();
+  const terms = core.parseUserTerms('AI = 인공지능\nOP = 오프닝\nED = 엔딩\nりんご = 사과');
+  assert.deepEqual(Array.from(core.termsForText(terms, 'He said open edited text'), t => t.source), []);
+  assert.deepEqual(Array.from(core.termsForText(terms, 'AI가 대단해 OPめっちゃ好き りんご飴'), t => t.source), ['AI', 'OP', 'りんご']);
+});
+
+test('in-memory cache hits bypass occupied concurrency slots for single and batch requests', async () => {
+  const releases = [];
+  const f = fixture((body, n) => {
+    if (n === 1) return '시드 하나';
+    return new Promise(resolve => releases.push(() => resolve('느림')));
+  });
+  await f.handle(request('Seed one'));
+  const slow = Array.from({ length: 4 }, (_, i) => f.handle(request(`Slow ${i}`)));
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const fastSingle = await f.handle(request('Seed one'));
+  const fastBatch = await f.handle(batch([{ id: 'a', text: 'Seed one' }]));
+  assert.equal(fastSingle.text, '시드 하나');
+  assert.equal(fastBatch.ok, true);
+  assert.equal(fastBatch.items[0].text, '시드 하나');
+  assert.equal(fastBatch.items[0].cached, true);
+  while (releases.length) releases.shift()();
+  await Promise.all(slow);
+});
+
+test('interactive context requests bypass a saturated X auto-translation queue', async () => {
+  const releases = [];
+  const f = fixture((body) => {
+    if (body.messages[0].content.includes('selected text')) return '즉시 번역';
+    return new Promise(resolve => releases.push(() => resolve('느림')));
+  });
+  const slow = Array.from({ length: 4 }, (_, i) => f.handle(request(`Slow ${i}`)));
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const fast = await f.handle({ type: 'translation:context', kind: 'translate.ko.inline', text: 'Quick check' });
+  assert.equal(fast.ok, true);
+  assert.equal(fast.text, '즉시 번역');
+  while (releases.length) releases.shift()();
+  await Promise.all(slow);
 });

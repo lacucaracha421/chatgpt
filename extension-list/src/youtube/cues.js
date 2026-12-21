@@ -198,7 +198,8 @@ function applyResult(chunk, modelLines, { mode = "clean", human = false } = {}) 
   const lines = usable.map((line) => {
     const original = wordsText(chunk, line.from, line.to);
     if (translate) {
-      const translated = (labelled ? line.text.replace(ECHOED_LABEL, "") : line.text).trim();
+      const raw = (labelled ? line.text.replace(ECHOED_LABEL, "") : line.text).trim();
+      const translated = globalThis.LakomicsTranslationCore?.normalizeKorean ? globalThis.LakomicsTranslationCore.normalizeKorean(raw) : raw;
       return { from: line.from, to: line.to, text: translated || original };
     }
     const same = normalize(line.text) === normalize(original);

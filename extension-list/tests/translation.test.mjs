@@ -389,7 +389,10 @@ test('a slow batch does not hold the other slot: the next group starts as soon a
 });
 
 test('requests turn reasoning off (minimal where mandatory) and ask OpenRouter for the lowest-latency provider',async()=>{
-  const f=fixture(legacy,async()=>({ok:true,json:async()=>({choices:[{message:{content:'번역'}}]})}));
+  const f=fixture(legacy,async(url,init)=>{
+    const body=JSON.parse(init.body);
+    return {ok:true,json:async()=>({choices:[{message:{content:body.response_format?JSON.stringify({translations:[{id:'a',text:'하나'},{id:'b',text:'둘'}]}):'번역'}}]})};
+  });
   await f.handle({type:'translation:request',text:'Hello'});
   let body=JSON.parse(f.calls[0].init.body);
   assert.equal(body.model,'google/gemini-3.1-flash-lite'); assert.deepEqual(body.reasoning,{enabled:false}); assert.equal(body.provider.sort,'latency');
@@ -668,11 +671,11 @@ test('Neuralwatt key saves privately, blank saves preserve it, and explicit clea
   assert.equal(f.calls.length, 0);
 });
 
-test('a Neuralwatt sub model without its key preserves the main provider failure', async () => {
+test('a Neuralwatt sub model without its key retries main model and preserves its failure', async () => {
   const f = fixture(claudeSettings({fallbackModel: 'neuralwatt:deepseek-v4-flash'}), async () => ({ok: false, status: 503, headers: {get: () => null}}));
   assert.equal((await f.handle({type: 'translation:request', text: 'Hello'})).code, 'http_503');
-  assert.equal(f.calls.length, 1);
-  assert.equal(f.calls[0].url, 'https://api.anthropic.com/v1/messages');
+  assert.equal(f.calls.length, 2);
+  assert.ok(f.calls.every(call => call.url === 'https://api.anthropic.com/v1/messages'));
 });
 
 test('a post over one request is translated in pieces and joined with its breaks; a far longer one says it is too long',async()=>{
@@ -689,4 +692,78 @@ test('a post over one request is translated in pieces and joined with its breaks
   await f.handle({type:'translation:request',text}); assert.equal(f.calls.length,3);  // every piece is cached
   assert.equal((await f.handle({type:'translation:request',text:'a '.repeat(15001)})).code,'text_too_long');
   assert.equal(f.calls.length,3);
+});
+
+test('missing fallback key retries main model instead of failing with api_key_missing', async () => {
+  let n = 0;
+  const f = fixture(claudeSettings({fallbackModel: 'google/gemma-4-26b-a4b-it', apiKey: ''}), async () =>
+    ++n === 1 ? claudeAnswer('그에 맞춰 답변할게요.') : claudeAnswer('정상 번역'));
+  const result = await f.handle({type: 'translation:request', text: 'Hello world'});
+  assert.equal(result.ok, true);
+  assert.equal(result.text, '정상 번역');
+  assert.equal(f.calls.length, 2);
+  assert.ok(f.calls.every(call => call.url.includes('anthropic.com')));
+});
+
+test('fenced JSON batch succeeds and batchBody requests max_tokens 8192', async () => {
+  const f = fixture(legacy, async () => translationReply('```json\n' + JSON.stringify({translations: [{id: 'a', text: '안녕'}]}) + '\n```'));
+  const result = await f.handle({type: 'translation:request-batch', items: [{id: 'a', text: 'Hello'}]});
+  assert.equal(result.ok, true);
+  assert.equal(result.items[0].text, '안녕');
+  assert.equal(JSON.parse(f.calls[0].init.body).max_tokens, 8192);
+});
+
+test('multi-item batch invalid_translation splits into individual fallbacks in X content', async () => {
+  const dom = new JSDOM('<div data-testid="tweetText" lang="en">Fast post</div><div data-testid="tweetText" lang="en">Batch one</div><div data-testid="tweetText" lang="en">Batch two</div>', {url:'https://x.com',runScripts:'outside-only',pretendToBeVisual:true});
+  const w = dom.window, clock = fakeTimers(w);
+  let batchCalls = 0, singleCalls = 0;
+  const positions = [[350,390],[10,50],[60,100]];
+  for (const [i, el] of [...w.document.querySelectorAll('[data-testid="tweetText"]')].entries()) el.getBoundingClientRect = () => ({width:300,height:40,top:positions[i][0],bottom:positions[i][1]});
+  w.IntersectionObserver = translationObserver(w);
+  w.chrome = {runtime: {sendMessage(message, callback) {
+    if (message.type === 'translation:settings') callback({ok:true,enabled:true,hasApiKey:true});
+    else if (message.type === 'translation:request-batch') { batchCalls += 1; callback({ok:false,code:'invalid_translation'}); }
+    else { singleCalls += 1; callback({ok:true,text:`개별:${message.text}`}); }
+  }}, storage: {onChanged: {addListener() {}}}};
+  w.eval(content); await clock.advance(200);
+  assert.equal(batchCalls, 1);
+  assert.equal(singleCalls, 3);
+  assert.deepEqual([...w.document.querySelectorAll('.lakomics-translation')].map(n => n.textContent), ['개별:Fast post', '개별:Batch one', '개별:Batch two']);
+  w.close();
+});
+
+test('long English echo is rejected instead of cached as null; Japanese middle-dot list converted to hyphens is accepted', async () => {
+  const echoed = fixture(legacy, async () => translationReply('This is definitely a real English sentence that was not translated'));
+  assert.equal((await echoed.handle({type:'translation:request',text:'This is definitely a real English sentence that was not translated'})).code, 'invalid_translation');
+
+  const bulleted = fixture(legacy, async () => translationReply('- 사과\n- 바나나'));
+  const result = await bulleted.handle({type:'translation:request',text:'・りんご\n・バナナ'});
+  assert.equal(result.ok, true);
+  assert.equal(result.text, '- 사과\n- 바나나');
+});
+
+test('mislabeled Korean tweet is skipped and long visible tweet is sent alone', () => {
+  const dom = new JSDOM('<div data-testid="tweetText" lang="en">오늘 날씨가 정말 좋네요</div>', {url:'https://x.com',runScripts:'outside-only',pretendToBeVisual:true});
+  const w = dom.window; w.__LAKOMICS_TEST__ = true; w.IntersectionObserver = class {}; w.eval(content);
+  assert.equal(w.LakomicsTranslateContent.needsTranslation(w.document.querySelector('div'), '오늘 날씨가 정말 좋네요'), false);
+  w.close();
+});
+
+test('visible tweet longer than 1200 chars is separated from shorter visible tweets', async () => {
+  const longText = 'Long '.repeat(260).trim();
+  const dom = new JSDOM(`<div data-testid="tweetText" lang="en">Fast post</div><div data-testid="tweetText" lang="en">${longText}</div><div data-testid="tweetText" lang="en">Short post</div>`, {url:'https://x.com',runScripts:'outside-only',pretendToBeVisual:true});
+  const w = dom.window, clock = fakeTimers(w), sent = [];
+  const positions = [[350,390],[10,50],[60,100]];
+  for (const [i, el] of [...w.document.querySelectorAll('[data-testid="tweetText"]')].entries()) el.getBoundingClientRect = () => ({width:300,height:40,top:positions[i][0],bottom:positions[i][1]});
+  w.IntersectionObserver = translationObserver(w);
+  w.chrome = {runtime: {sendMessage(message, callback) {
+    if (message.type === 'translation:settings') return callback({ok:true,enabled:true,hasApiKey:true,concurrency:1});
+    sent.push(message);
+    if (message.type === 'translation:request') callback({ok:true,text:'단건'});
+    else callback({ok:true,items:message.items.map(item => ({id:item.id,ok:true,text:'배치'}))});
+  }}, storage: {onChanged: {addListener() {}}}};
+  w.eval(content); await clock.advance(200);
+  assert.ok(sent.some(m => m.type === 'translation:request' && m.text === longText));
+  assert.ok(sent.every(m => !m.items || m.items.every(i => i.text !== longText)));
+  w.close();
 });

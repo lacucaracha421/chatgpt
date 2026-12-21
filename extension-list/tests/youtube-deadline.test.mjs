@@ -46,8 +46,8 @@ for (const provider of ["anthropic"]) {
         const call = kind === "chunk" ? callChunk : callGlossaryFor;
         const job = call(provider, { apiKey: "fake", model: "fake", chunk: [], transcript: "hello", clock, sleep });
         await assert.rejects(finish(job), (err) => err.code === "timeout" && err.retryable && /시간/.test(err.message));
-        assert.deepEqual(starts, kind === "chunk" ? [0, 91000] : [0, 26000]);
-        assert.equal(clock.now(), kind === "chunk" ? 150000 : 30000);
+        assert.deepEqual(starts, kind === "chunk" ? [0, 41000, 83000] : [0, 26000]);
+        assert.equal(clock.now(), kind === "chunk" ? 120000 : 30000);
         assert.ok(signals.every((signal) => signal.aborted));
       });
     }

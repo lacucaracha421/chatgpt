@@ -6,6 +6,21 @@
   // Independent of X's queue, across all videos and glossary calls.
   let running = 0;
   const waiting = [];
+  const cooldownUntil = new Map();
+  function isCustomClock(clock) { return Boolean(clock && (clock.now || clock.setTimeout || clock.clearTimeout)); }
+  function noteRateLimit(provider, waitMs, clock) {
+    if (isCustomClock(clock)) return;
+    const ms = Number.isFinite(waitMs) && waitMs > 0 ? Math.min(60000, waitMs) : 0;
+    if (!ms) return;
+    cooldownUntil.set(provider, Math.max(cooldownUntil.get(provider) || 0, Date.now() + ms));
+  }
+  async function waitCooldown(provider, budget, sleep, clock) {
+    if (isCustomClock(clock)) return;
+    const remaining = (cooldownUntil.get(provider) || 0) - Date.now();
+    if (remaining <= 0) return;
+    const jitter = Math.floor(Math.random() * 350);
+    await budget.wait(Math.min(60000, remaining + jitter), sleep);
+  }
   async function run(provider, kind, args) {
     let work;
     if (provider === "anthropic") work = kind === "chunk" ? callClaude : callGlossary;
@@ -23,5 +38,7 @@
   globalThis.LakomicsYouTube.provider = {
     callChunk: (provider, args) => run(provider, "chunk", args),
     callGlossaryFor: (provider, args) => run(provider, "glossary", args),
+    noteRateLimit,
+    waitCooldown,
   };
 })();

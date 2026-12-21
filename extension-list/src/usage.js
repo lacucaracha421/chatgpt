@@ -29,8 +29,8 @@
     "gemini-3.1-flash-lite": Object.freeze({ input: 0.25, output: 1.50, cacheRead: 0.025 }),
     "gemini-3.5-flash-lite": Object.freeze({ input: 0.30, output: 2.50 }),
     "gemini-4-hydrogen": Object.freeze({ input: 1.50, output: 7.50, cacheRead: 0.075 }),
-    // Introductory rate through 2026-11-30 ($4/$20 standard starting 2026-12-01).
-    "gemini-4-carbon": Object.freeze({ input: 2.00, output: 10.00, cacheRead: 0.10 }),
+    // Standard rate starting 2026-12-01 ($4/$20; 5% cacheRead).
+    "gemini-4-carbon": Object.freeze({ input: 4.00, output: 20.00, cacheRead: 0.20 }),
   });
   // Neuralwatt Paid energy pricing ($10/kWh standard, 35% off on Flex); KRW reference rate for display.
   const NEURALWATT_USD_PER_KWH = 10, NEURALWATT_FLEX_USD_PER_KWH = 6.5;

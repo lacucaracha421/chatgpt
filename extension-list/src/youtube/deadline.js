@@ -2,7 +2,7 @@
   "use strict";
   (globalThis.LakomicsYouTube ??= {}).deadline = {
     requestBudget(kind = "chunk", clock = {}) {
-      const budget = globalThis.LakomicsTranslationCore.requestBudget(kind === "glossary" ? 30000 : 150000, clock);
+      const budget = globalThis.LakomicsTranslationCore.requestBudget(kind === "glossary" ? 30000 : 120000, clock);
       const localized = async work => {
         try { return await work(); }
         catch (error) {
@@ -12,7 +12,7 @@
       };
       return {
         remaining: budget.remaining,
-        run: work => localized(() => budget.run(work, kind === "glossary" ? 25000 : 90000)),
+        run: work => localized(() => budget.run(work, kind === "glossary" ? 25000 : 40000)),
         wait: (ms, sleep) => localized(() => budget.run(() => sleep(ms), budget.remaining())),
       };
     },
