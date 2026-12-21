@@ -1814,6 +1814,37 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         capture(app, &folder.join("inbox.jpg"));
         tag_import_check(app, folder, &review_db, &first.id).await;
         accuracy_check(app, folder, &review_db, &first.id, x).await;
+        // A generated placement must be reviewable without mixing in the
+        // existing tag recommendation or the manual decision above.
+        let added = review_db.execute(
+            r#"INSERT INTO character_decisions(target_id,asset_id,source_asset_id,asset_hash,decision,
+                target_fingerprint,reference_snapshot,origin,created_at)
+                SELECT ?1,id,id,content_hash,'accepted','fixture',
+                    '{"prediction":{"engine":"personal-v1","score":0.84}}','automatic','2026-12-01'
+                FROM assets a WHERE media_kind='image' AND status='normal'
+                  AND import_source IS NOT 'favorite_cover'
+                  AND NOT EXISTS(SELECT 1 FROM character_decisions WHERE source_asset_id=a.id)
+                  AND NOT EXISTS(SELECT 1 FROM character_references WHERE asset_id=a.id)
+                  AND NOT EXISTS(SELECT 1 FROM character_learned_references WHERE asset_id=a.id)
+                LIMIT 1"#,
+            [first.id.as_str()],
+        ).unwrap();
+        assert_eq!(added, 1);
+        click(x + 366., 86.);
+        delay(80).await;
+        wait_for(app, "personal classification", || !a.get_busy()).await;
+        capture(app, &folder.join("personal-analysis.jpg"));
+        click(x + 744., 136.);
+        delay(80).await;
+        wait_for(app, "personal history", || !a.get_busy()).await;
+        assert!(a.get_decision_history(), "{}", a.get_note());
+        assert_eq!(a.get_decision_total(), 1);
+        assert_eq!(a.get_decision_name(), "하늘");
+        capture(app, &folder.join("personal-history.jpg"));
+        a.invoke_decide("one".into(), Default::default());
+        wait_for(app, "personal undo", || !a.get_busy()).await;
+        assert_eq!(a.get_decision_total(), 0, "{}", a.get_note());
+        assert!(a.get_note().contains("되돌림 1장"), "{}", a.get_note());
         app.invoke_navigate_back();
         app.set_auto_assets(false);
         return;

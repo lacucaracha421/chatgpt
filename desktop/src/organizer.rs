@@ -69,7 +69,7 @@ struct Images {
 fn text<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or_default()
 }
-fn load(root: &Path, id: &str, original: bool) -> Option<Pixels> {
+pub(crate) fn load(root: &Path, id: &str, original: bool) -> Option<Pixels> {
     let asset = crate::library::refresh(root, id).ok().flatten()?;
     let source = crate::layout::Images::catalog(vec![asset]);
     if original {

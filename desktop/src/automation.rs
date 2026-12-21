@@ -7,6 +7,8 @@ use serde_json::Value;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
 
+mod personal;
+
 fn text(value: &Value) -> SharedString {
     value.as_str().unwrap_or_default().into()
 }
@@ -211,6 +213,8 @@ pub fn attach(
 ) {
     let weak = app.as_weak();
     let preview = Rc::new(RefCell::new(None::<String>));
+    let writer = Rc::new(writer);
+    personal::attach(app, root.clone(), writer.clone(), held.clone());
     let generation = Rc::new(std::cell::Cell::new(0u64));
     let refreshing = Rc::new(std::cell::Cell::new(false));
     app.global::<Automation>().on_run(move |action, value| {

@@ -80,11 +80,89 @@ export global Automation {
     in property <int> restart;
     in property <int> revision;
     callback run(string, string);
+    in property <string> decision-kind: "character";
+    in property <bool> decision-history;
+    in property <int> decision-total;
+    in property <int> decision-position;
+    in property <int> decision-bulk;
+    in property <string> decision-name;
+    in property <int> decision-score;
+    in property <image> decision-image;
+    in property <image> decision-example;
+    callback decide(string, string);
 }
 
 component Hint inherits Text {
     x:0px; height:28px; vertical-alignment:center;
     color:Graphite.muted; font-size:Graphite.meta; overflow:elide;
+}
+
+component PersonalDecisions inherits Rectangle {
+    in property <bool> ready;
+    private property <bool> confirm;
+    private property <bool> history: Automation.decision-history;
+    private property <string> kind: Automation.decision-kind;
+    private property <bool> artist: kind=="artist";
+    private property <bool> folder: kind=="folder";
+    private property <bool> has-example: Automation.decision-example.width > 0;
+    private property <bool> has-image: Automation.decision-image.width > 0;
+    private property <bool> can-apply: ready && (history || (has-image && (!artist || has-example)));
+    private property <string> bulk-label: Automation.decision-bulk + (history ? "장 되돌리기" : "장 자동 분류");
+
+    SegmentTrack {
+        x:0px; y:0px; width:276px; height:34px; framed:true;
+        for title[i] in ["캐릭터","수집 폴더","작가"]: Action {
+            private property <string> mode: i==0?"character":i==1?"folder":"artist";
+            x:3px + i*90px; y:3px; width:90px; height:28px; label:title;
+            checkable:true; active:root.kind==self.mode; enabled:root.ready;
+            trigger=>{root.confirm=false;Automation.decide("select",self.mode);}
+        }
+    }
+    Action {x:parent.width - 204px; y:1px; width:92px; height:32px;
+        enabled:root.ready; label:"후보 분석"; trigger=>{root.confirm=false;Automation.decide("scan",root.kind);}}
+    Action {x:parent.width - 108px; y:1px; width:108px; height:32px;
+        enabled:root.ready; label:"적용 기록"; active:root.history; checkable:true;
+        trigger=>{root.confirm=false;Automation.decide("history",root.kind);}}
+    Hint {y:40px; text:root.history?"개인 분류로 적용한 항목 중 현재 되돌릴 수 있는 기록만 표시":
+        root.artist?"그림체와 태그가 비슷한 작가 · 75점 이상 개별 확인":
+        root.folder?"상위 폴더에서 하위 작품으로 이동 · 95점 이상 자동 분류":
+        "캐릭터 미지정 및 자동 미등록 이미지 · 50점 이상 자동 분류";}
+    if Automation.decision-total==0: Rectangle {
+        y:80px; height:parent.height - self.y;
+        Heading {y:0px;label:"분석 환경";}
+        Hint {y:44px;text:"NumPy, SciPy, scikit-learn이 설치된 Python 사용";}
+        Action {x:0px; y:80px; width:142px; height:32px; label:"Python 선택"; enabled:root.ready;
+            trigger=>{Automation.decide("setup","");}}
+    }
+    if Automation.decision-total>0: Rectangle {
+        y:72px; height:parent.height - self.y;
+        Heading {y:0px; label:(root.history?"적용 기록":"분류 후보")+"   "+Automation.decision-position+" / "+Automation.decision-total;}
+        Action {x:parent.width - 128px; y:0px; width:62px; height:32px;label:"이전";
+            enabled:root.ready && !root.confirm && Automation.decision-position>1; trigger=>{Automation.decide("prev","");}}
+        Action {x:parent.width - 62px; y:0px; width:62px; height:32px;label:"다음";
+            enabled:root.ready && !root.confirm && Automation.decision-position<Automation.decision-total; trigger=>{Automation.decide("next","");}}
+        for title[i] in ["대상 이미지",root.artist?"작가의 다른 이미지":"캐릭터 기준 이미지"]: Rectangle {
+            visible:i==0 || root.has-example;
+            x:i*(self.width + 12px); y:38px; height:parent.height - self.y - 88px;
+            width:root.has-example?(parent.width - 12px)/2:parent.width;
+            Hint {y:0px; text:i==0 && !root.has-image?"미리보기 없음":title;}
+            Image {y:30px; width:parent.width; height:max(0px,parent.height - self.y);
+                source:i==0?Automation.decision-image:Automation.decision-example;image-fit:contain;}
+        }
+        Setting {y:parent.height - 86px; height:40px; label:"모델 점수 "+Automation.decision-score+"점"; value:Automation.decision-name;}
+        if !root.confirm: Action {x:parent.width - 134px; y:parent.height - 38px; width:134px; height:34px;
+            enabled:root.can-apply; label:root.history?"이 항목 되돌리기":root.artist?"작가 확정":"이 항목 적용";
+            trigger=>{Automation.decide("one","");}}
+        if !root.confirm && Automation.decision-bulk>0: Action {x:0px; y:parent.height - 38px; width:156px; height:34px;
+            label:root.bulk-label; enabled:root.ready; trigger=>{root.confirm=true;}}
+        if root.confirm: Rectangle {
+            y:parent.height - 38px; height:34px;
+            Hint {width:parent.width - 184px; text:root.bulk-label+" 진행 확인";}
+            Action {x:parent.width - 172px; width:76px; height:34px;label:"취소";trigger=>{root.confirm=false;}}
+            Action {x:parent.width - 92px; width:92px; height:34px;label:"확인";enabled:root.ready;
+                trigger=>{root.confirm=false;Automation.decide("bulk","");}}
+        }
+    }
 }
 
 component AutomationPanel inherits Rectangle {
@@ -102,7 +180,8 @@ component AutomationPanel inherits Rectangle {
     private property <bool> confirm;
     function read() {
         if !root.editable {return;}
-        if root.page==5 {Automation.run("accuracy","");}
+        if root.page==6 {Automation.decide("select",Automation.decision-kind);}
+        else if root.page==5 {Automation.run("accuracy","");}
         else if root.page == 3 {Automation.run("series",root.series);}
         else {Automation.run("read","");}
     }
@@ -112,14 +191,17 @@ component AutomationPanel inherits Rectangle {
     Timer {interval:2s;running:root.ready && root.page==4 && !Automation.history-paused && Automation.history-active;
         triggered=>{Automation.run("history","");}}
     SegmentTrack {
-        x:0px; y:0px; width:324px; height:34px; framed:true;
-        for title[i] in ["기본", "캐릭터 인식", "자동 태그"]: Action {
-            x:3px + i*106px; y:3px; width:106px; height:28px; label:title; active:i == (root.page >= 3 ? 1 : root.page);
+        x:0px; y:0px; width:430px; height:34px; framed:true;
+        for title[i] in ["기본", "캐릭터 인식", "자동 태그", "개인 분류"]: Action {
+            x:3px + i*106px; y:3px; width:106px; height:28px; label:title; active:i == (root.page==6 ? 3 : root.page >= 3 ? 1 : root.page);
             enabled:i==0 || root.editable; busy:Automation.busy; checkable:true;
-            trigger=>{root.page=i; root.confirm=false; root.read();}
+            trigger=>{root.page=i==3?6:i; root.confirm=false; root.read();}
         }
     }
-    if root.editable: Action {x:parent.width - 88px; y:1px; width:88px; height:32px;
+    if root.page==6 && root.editable: PersonalDecisions {
+        y:50px; height:parent.height - self.y - 46px; ready:root.ready;
+    }
+    if root.editable && root.page!=6: Action {x:parent.width - 88px; y:1px; width:88px; height:32px;
         label:"새로고침"; busy:Automation.busy; trigger=>{root.confirm=false;root.read();}}
     if root.page==0: Rectangle {
         y:50px; height:parent.height - self.y;
