@@ -142,6 +142,7 @@ pub fn attach(app: &Trial, root: &Path) -> Option<Arc<Editor>> {
     pairing::attach(app, move || account.inner.extension_pairing_link());
     connection::attach(app, editor.clone());
     app.set_server_ready(true);
+    crate::pc_tools::exchange::start(editor.clone());
     // A newly received video should not wait for two idle gallery turns.
     // The ordinary idle worker still owns any deferred or excess work.
     let (videos, incoming) = mpsc::sync_channel::<String>(4);

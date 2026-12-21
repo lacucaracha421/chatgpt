@@ -56,6 +56,7 @@ pub(super) async fn check(app: &Trial, folder: &Path, case: &str) {
         "issues" => issues(app, folder, &db).await,
         "jobs" => jobs(app, folder, &db).await,
         "uploads" => uploads(app, folder, &db).await,
+        "exchange-settings" => exchange_settings(app, folder).await,
         "activity" => activity(app, folder, &db).await,
         "metadata" => metadata(app, folder, &db).await,
         "library" => switch(app, folder).await,
@@ -517,4 +518,38 @@ async fn activity(app: &Trial, folder: &Path, db: &rusqlite::Connection) {
     })
     .await;
     println!("Activity pause, resume, dismiss and retry passed");
+}
+
+async fn exchange_settings(app: &Trial, folder: &Path) {
+    use app_lib::pc_exchange::{self as api, DirectReceive};
+    let ui = app.global::<PcTools>();
+    assert_eq!(api::revision(), 0);
+    ui.invoke_open("exchange-settings".into());
+    assert!(ui.get_status().contains("서버 동기화"));
+    app.set_server_ready(true);
+    crate::pc_tools::exchange::show_settings(
+        app,
+        api::Settings {
+            configured: true,
+            state: "ready",
+            message: None,
+            direct: DirectReceive::Blocked,
+        },
+        "",
+    );
+    assert!(ui.get_masked());
+    ui.set_value("example".into());
+    for op in ["save", "remove", "allow"] {
+        ui.invoke_act(op.into());
+        assert_eq!(ui.get_pending().as_str(), format!("confirm-{op}"));
+        ui.invoke_back();
+    }
+    ui.set_value(Default::default());
+    delay(90).await;
+    capture(app, &folder.join("exchange-settings.jpg"));
+    ui.set_value("fixture".into());
+    ui.invoke_close();
+    assert!(ui.get_value().is_empty());
+    assert_eq!(api::revision(), 0);
+    println!("Isolated key, removal and private-network prompts cancelled without a host");
 }

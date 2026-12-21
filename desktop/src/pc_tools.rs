@@ -11,6 +11,7 @@ use std::{
 
 mod metadata;
 mod activity;
+pub(crate) mod exchange;
 mod uploads;
 mod jobs;
 mod sync_issues;
@@ -139,6 +140,7 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
             "issues" if app.get_allow_asset_edit() => sync_issues::handle(&app, &state, &action),
             "jobs" if app.get_allow_asset_edit() => jobs::handle(&app, &state, &action),
             "uploads" if app.get_allow_asset_edit() => uploads::handle(&app, &state, &action),
+            "exchange-settings" => exchange::settings(&app, &action),
             "activity" => activity::handle(&app, &state, &action),
             "library" => switch::handle(&app, &state, &action),
             "backups" if app.get_allow_asset_edit() => backups::handle(&app, &state, &action),

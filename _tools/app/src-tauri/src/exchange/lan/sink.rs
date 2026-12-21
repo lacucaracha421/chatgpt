@@ -21,7 +21,7 @@ pub(in crate::exchange) struct DirectSink {
 }
 type Ready = (Arc<crate::library::sync_hold::Gate>, PathBuf, PathBuf);
 impl DirectSink {
-    pub(in crate::exchange) fn new(app: AppHandle) -> Self {
+    pub(in crate::exchange) fn new(app: Host) -> Self {
         Self {
             ready: Box::new(move || {
                 let context = context(&app).map_err(|_| Reply::error(503, "notReceiving"))?;

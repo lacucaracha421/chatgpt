@@ -15,7 +15,7 @@ use serde::Serialize;
 /// What the UI needs to know about direct receive on this PC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) enum DirectReceive {
+pub enum DirectReceive {
     Unknown,
     Allowed,
     /// The firewall would drop a tablet's connection (no allow rule, or a program block rule).
@@ -28,7 +28,7 @@ pub(crate) enum DirectReceive {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) enum OpenOutcome {
+pub enum OpenOutcome {
     Opened,
     /// The user declined the administrator prompt.
     Cancelled,
@@ -37,7 +37,7 @@ pub(crate) enum OpenOutcome {
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct OpenResult {
+pub struct OpenResult {
     pub outcome: OpenOutcome,
     pub state: DirectReceive,
 }

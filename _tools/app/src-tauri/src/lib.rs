@@ -14,6 +14,7 @@ mod collectible_cors;
 mod commands;
 mod link_preview;
 mod exchange;
+pub use exchange::native as pc_exchange;
 mod extension_api;
 mod http_agent;
 pub mod library;

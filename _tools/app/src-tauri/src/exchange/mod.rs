@@ -22,6 +22,8 @@ mod client;
 mod files;
 mod firewall;
 mod lan;
+pub mod native;
+use native::Host;
 mod thumbnail;
 mod zip;
 
@@ -380,7 +382,7 @@ struct Runtime {
     state: Mutex<State>,
     receiver: Condvar,
     sender: Condvar,
-    app: OnceLock<AppHandle>,
+    app: OnceLock<Host>,
 }
 
 fn runtime() -> &'static Runtime {
@@ -709,7 +711,7 @@ fn snapshot(state: &State, folder: Option<String>) -> Snapshot {
 }
 
 /// A snapshot whose received rows are checked on disk after the lock is released.
-fn current_snapshot(app: &AppHandle) -> Snapshot {
+fn current_snapshot(app: &Host) -> Snapshot {
     let folder = save_dir(app).map(|dir| dir.display().to_string());
     let (mut snapshot, paths) = {
         let state = lock();
@@ -726,11 +728,14 @@ fn current_snapshot(app: &AppHandle) -> Snapshot {
     snapshot
 }
 
-fn app() -> Option<&'static AppHandle> {
+fn app() -> Option<&'static Host> {
     runtime().app.get()
 }
 
-fn save_dir(app: &AppHandle) -> Option<PathBuf> {
+fn save_dir(app: &Host) -> Option<PathBuf> {
+    let Host::Tauri(app) = app else {
+        return app.native_downloads();
+    };
     let paths = app.path();
     paths
         .download_dir()
@@ -811,8 +816,12 @@ fn emit() {
         crate::activities::finish(&format!("transfer-receive:{}", row.transfer_id), None);
     }
     let unseen = payload.unseen;
-    let _ = app.emit(EVENT, payload);
-    crate::workload::set_received_indicator(app, unseen);
+    if let Host::Tauri(handle) = app {
+        let _ = handle.emit(EVENT, payload);
+        crate::workload::set_received_indicator(handle, unseen);
+    } else {
+        native::changed(unseen);
+    }
 }
 
 /// Failed activity rows are terminal history: `activities::finish` only finishes
@@ -865,13 +874,10 @@ struct Context {
     key: String,
 }
 
-fn endpoint(app: &AppHandle) -> Result<String, Availability> {
-    let library = app
-        .state::<crate::commands::AppState>()
-        .current_library()
-        .ok_or_else(|| {
-            Availability::unavailable("라이브러리를 열면 보내기/받기를 쓸 수 있습니다.")
-        })?;
+fn endpoint(app: &Host) -> Result<String, Availability> {
+    let library = app.library().ok_or_else(|| {
+        Availability::unavailable("라이브러리를 열면 보내기/받기를 쓸 수 있습니다.")
+    })?;
     let root = library.root().to_path_buf();
     let cached = {
         let state = lock();
@@ -929,11 +935,10 @@ fn token() -> Result<String, Availability> {
     }
 }
 
-fn context(app: &AppHandle) -> Result<Context, Availability> {
+fn context(app: &Host) -> Result<Context, Availability> {
     let base = endpoint(app)?;
     let library = app
-        .state::<crate::commands::AppState>()
-        .current_library()
+        .library()
         .ok_or_else(|| Availability::unavailable("라이브러리를 열어 주세요."))?;
     context_with(&library, &base, token, || lock().stored.device_id.clone())
 }
@@ -1211,7 +1216,7 @@ impl Receiver {
 
     fn pass(
         &mut self,
-        app: &AppHandle,
+        app: &Host,
         context: &Context,
         forced: bool,
         held: Option<Held>,
@@ -1329,7 +1334,10 @@ fn set_availability(availability: Availability) {
 
 /// 5 s while the main window is shown, 15 s while it is hidden in the tray or minimised,
 /// 60 s in lightweight mode.
-fn poll_interval(app: &AppHandle) -> Duration {
+fn poll_interval(app: &Host) -> Duration {
+    let Host::Tauri(app) = app else {
+        return pass_interval(native::in_background(), crate::workload::is_restricted());
+    };
     let background = app.get_webview_window("main").is_none_or(|window| {
         !window.is_visible().unwrap_or(true) || window.is_minimized().unwrap_or(false)
     });
@@ -1367,7 +1375,7 @@ fn prepare_receiver_pass(
     Ok((current, forced || changed, held))
 }
 
-fn receiver_loop(app: AppHandle) {
+fn receiver_loop(app: Host) {
     let mut receiver = Receiver {
         registered: None,
         lan: LanState::default(),
@@ -1721,7 +1729,7 @@ fn land(
 
 /// Save one inbox item. Transient failures return `Err` (the pass backs off); anything
 /// else is shown on the row and waits for the user.
-fn receive(app: &AppHandle, context: &Context, item: &InboxItem) -> Result<(), ApiError> {
+fn receive(app: &Host, context: &Context, item: &InboxItem) -> Result<(), ApiError> {
     drop(context.client.gate.permit().map_err(|_| ApiError::Held)?);
     let (ledger, skip, parts) = {
         let state = lock();
@@ -2414,7 +2422,7 @@ fn finish(completed: Transfer) -> Result<(), ApiError> {
     Ok(())
 }
 
-fn sender_loop(app: AppHandle) {
+fn sender_loop(app: Host) {
     loop {
         match next_work() {
             Work::Cancel(transfer_id) => {
@@ -2538,33 +2546,26 @@ fn settle(cancel: &Arc<AtomicBool>, result: Result<(), ApiError>) {
 /// Load the local state and start the receiver and sender threads. Called once from
 /// `setup`, after the tray exists.
 pub(crate) fn start(app: AppHandle) {
-    let path = app
-        .path()
-        .app_config_dir()
-        .ok()
-        .map(|dir| dir.join(STATE_FILE));
-    let parts = app
-        .path()
-        .app_local_data_dir()
-        .ok()
-        .map(|dir| dir.join(PARTS_FOLDER));
+    let config = app.path().app_config_dir().ok();
+    let local = app.path().app_local_data_dir().ok();
+    start_host(Host::Tauri(app), config, local);
+}
+
+fn start_host(app: Host, config: Option<PathBuf>, local: Option<PathBuf>) {
+    if runtime().app.set(app.clone()).is_err() {
+        return;
+    }
+    let path = config.as_ref().map(|dir| dir.join(STATE_FILE));
+    let parts = local.as_ref().map(|dir| dir.join(PARTS_FOLDER));
     if let Some(parts) = &parts {
         // Orphans from transfers that expired while the app was closed.
         files::sweep_parts(parts, None, STALE_PART);
     }
-    let lan_parts = app
-        .path()
-        .app_local_data_dir()
-        .ok()
-        .map(|dir| dir.join("exchange-lan-parts"));
+    let lan_parts = local.as_ref().map(|dir| dir.join("exchange-lan-parts"));
     if let Some(parts) = &lan_parts {
         files::sweep_parts(parts, None, STALE_PART);
     }
-    let zips = app
-        .path()
-        .app_local_data_dir()
-        .ok()
-        .map(|dir| dir.join(ZIPS_FOLDER));
+    let zips = local.as_ref().map(|dir| dir.join(ZIPS_FOLDER));
     if let Some(zips) = &zips {
         // Temporary zips never outlive a run; an unfinished folder send rebuilds its zip.
         let _ = fs::remove_dir_all(zips);
@@ -2597,11 +2598,7 @@ pub(crate) fn start(app: AppHandle) {
         state.parts = parts;
         state.lan_parts = lan_parts;
         state.zips = zips;
-        state.thumbs = app
-            .path()
-            .app_local_data_dir()
-            .ok()
-            .map(|dir| dir.join(thumbnail::FOLDER));
+        state.thumbs = local.as_ref().map(|dir| dir.join(thumbnail::FOLDER));
         // Unfinished sends from the last run wait for 재시도: their files may have moved.
         let restored: Vec<SendJob> = state
             .stored
@@ -2623,12 +2620,9 @@ pub(crate) fn start(app: AppHandle) {
         state.jobs = restored;
         persist(&state);
     }
-    let _ = runtime().app.set(app.clone());
     let device_id = lock().stored.device_id.clone();
-    match app
-        .path()
-        .app_config_dir()
-        .map_err(io::Error::other)
+    match config
+        .ok_or_else(|| io::Error::other("configuration directory unavailable"))
         .and_then(|dir| lan::identity::load(&dir, &device_id, &lan::identity::OsKeyStore))
     {
         Ok(identity) => {
@@ -2661,7 +2655,7 @@ pub(crate) fn start(app: AppHandle) {
 
 #[tauri::command]
 pub(crate) async fn exchange_snapshot(app: AppHandle) -> Snapshot {
-    current_snapshot(&app)
+    current_snapshot(&Host::Tauri(app))
 }
 
 /// Split files into server batches of at most [`MAX_BATCH_FILES`].
@@ -2940,7 +2934,7 @@ pub(crate) async fn exchange_open_folder(app: AppHandle) -> Result<(), String> {
 /// tray entry's action (run off the main thread).
 pub(crate) fn open_folder(app: &AppHandle) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    let dir = save_dir(app).ok_or("다운로드 폴더를 찾을 수 없습니다.")?;
+    let dir = save_dir(&Host::Tauri(app.clone())).ok_or("다운로드 폴더를 찾을 수 없습니다.")?;
     fs::create_dir_all(&dir).map_err(|_| "다운로드 폴더를 만들지 못했습니다.".to_owned())?;
     mark_seen();
     app.opener()
@@ -2951,6 +2945,10 @@ pub(crate) fn open_folder(app: &AppHandle) -> Result<(), String> {
 /// Save (or, with `None`, delete) this PC's own exchange token and resume at once.
 #[tauri::command]
 pub(crate) async fn exchange_set_token(token: Option<String>) -> Result<(), String> {
+    set_token(token)
+}
+
+fn set_token(token: Option<String>) -> Result<(), String> {
     let result = match token.as_deref().map(str::trim) {
         Some(value) if !value.is_empty() => crate::library::credential::set_exchange_token(value),
         _ => crate::library::credential::delete_exchange_token(),

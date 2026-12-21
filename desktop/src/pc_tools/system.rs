@@ -270,6 +270,7 @@ pub(crate) fn start(app: &Trial) -> System {
             }
         }
         let hidden = HIDDEN.get() || app.window().is_minimized();
+        app_lib::pc_exchange::set_background(hidden);
         let focused = app
             .window()
             .with_winit_window(|w| w.has_focus())

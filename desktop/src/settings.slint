@@ -618,6 +618,11 @@ export component SettingsPage inherits Rectangle {
                             label: "설정 열기"; enabled: PcTools.available && !PcTools.busy;
                             trigger => {PcTools.open("system");} }
                     }
+                    Setting {y: 136px; label: "기기 간 파일 전송";
+                        Action {x: parent.width - 142px; width: 142px; height: Graphite.row-height;
+                            label: "전용 키·직접 수신"; enabled: PcTools.available && root.ready && !PcTools.busy;
+                            trigger => {PcTools.open("exchange-settings");}}
+                    }
                     Setting {y: 88px; label: "동기화 문제와 취소된 변경";
                         Action {x: parent.width - 142px; width: 142px; height: Graphite.row-height;
                             label: "문제 확인"; enabled: PcTools.writable && !PcTools.busy;
