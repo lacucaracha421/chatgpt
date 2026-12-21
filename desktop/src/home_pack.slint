@@ -1,10 +1,14 @@
 import { AlbumCard, AlbumFace } from "album_face.slint";
 import { Action } from "controls.slint";
+import { Wrapper, CardBack } from "pack_wrapper.slint";
 import { DailyPack } from "home_cards.slint";
 import { Graphite } from "graphite.slint";
 
 export struct PackChoice { id:string, title:string, expiry:string, caption:string, op:string }
 export global Packs {
+    in property <image> cover;
+    in-out property <bool> opening;
+    in-out property <string> preview;
     in-out property <bool> wanted;
     in-out property <bool> opened;
     in-out property <bool> busy;
@@ -26,7 +30,155 @@ component Title inherits Text {
     vertical-alignment:center;overflow:elide;
 }
 
+// Drag threshold, edge velocity and timing match BoosterPack and PackOpening.
+component OpeningStage inherits Rectangle {
+    in property <bool> reduced-motion;
+    in property <bool> editable;
+    in property <bool> masked;
+    in property <length> slot;
+    callback back();
+    callback privacy();
+    private property <bool> opening: Packs.opening;
+    private property <bool> dealing: opening && Packs.cards.length == 5;
+    private property <bool> ready: editable && !Packs.busy && !opening;
+    private property <duration> release;
+    private property <duration> elapsed: dealing ? animation-tick() - release : 0ms;
+    private property <float> progress;
+    private property <bool> pulled;
+    Timer { interval: 16ms; running: root.opening && !root.pulled; triggered => { root.pulled = true; } }
+    private property <float> tear: pulled ? 1 : progress;
+    animate tear { duration: grip.dragging || root.reduced-motion ? 0ms : root.opening ? 440ms : 420ms; easing: cubic-bezier(0.45, 0, 0.3, 1); }
+    private property <float> rise: ease((elapsed - 360ms) / 520ms);
+    private property <float> drop: ease((elapsed - 880ms) / 360ms);
+    private property <float> settle: ease((elapsed - 1000ms) / 460ms);
+    private property <length> pack-width: min(190px, self.width * 0.32, (self.height - 144px) / 2);
+    private property <length> mouth: self.height / 2 - 0.892 * pack-width;
+    private property <length> inside: min(slot, pack-width * 0.84);
+    private property <length> peak: max(mouth - inside * 0.168, inside * 0.7 + 8px);
+    private property <length> resting-y: self.height / 2 - 14px;
+    private property <length> pile-y: (mouth + inside * 0.7 + 6px) * (1 - rise) + peak * (rise - settle) + resting-y * settle;
+    private property <float> shine: hover.has-hover && ready && !grip.dragging && !reduced-motion ? clamp(hover.mouse-x / pack-width, 0, 1) : -1;
+    pure function ease(t:float) -> float {
+        return 1 - pow(1 - clamp(t, 0, 1), 3);
+    }
+    function finish() {
+        Packs.opening = false;
+        Packs.preview = "";
+    }
+    function commit() {
+        if ready { Packs.act("open", Packs.preview); }
+    }
+    init => {
+        release = animation-tick();
+        keys.focus();
+    }
+    changed opening => {
+        pulled = opening;
+        root.progress = 0;
+    }
+    changed dealing => { if dealing { release = animation-tick(); } }
+    private property <bool> done: dealing && (elapsed >= 2320ms || reduced-motion);
+    changed done => { if done { finish(); } }
+    clip: true;
+    background: @radial-gradient(circle, #1a1c26, #0c0d12 60%, #060709);
+    if root.dealing: Rectangle {
+        for i in 5: CardBack {
+            private property <float> t: clamp((root.elapsed - 1460ms - i * 120ms) / 380ms, 0, 1);
+            private property <float> spread: root.ease(t);
+            private property <float> arc: 4 * t * (1 - t);
+            width: (root.inside + (root.slot - 4px - root.inside) * root.settle) * (1 + arc * 0.06);
+            height: self.width * 1.4;
+            x: (parent.width - self.width) / 2 + (i - 2) * (root.slot + 14px) * spread;
+            y: root.pile-y - self.height / 2 - 18px * arc + (4 - i) * 1px * (1 - spread);
+            transform-rotation: (i - 2) * 1deg * (1 - spread) + (mod(i,2) == 0 ? -4deg : 4deg) * arc;
+        }
+    }
+    sleeve := Wrapper {
+        width: root.pack-width; height: self.width * 2;
+        y: (root.height - self.height) / 2 + root.drop * 120px;
+        opacity: 1 - root.drop;
+        art: root.masked ? @image-url("") : Packs.cover;
+        tear: root.tear; lift: root.rise; shine: root.shine;
+        transform-rotation: root.shine >= 0 ? (root.shine - 0.5) * 6deg : 0deg;
+    }
+    hover := TouchArea {
+        width: root.pack-width; height: self.width * 2;
+        enabled: root.ready;
+        clicked => { keys.focus(); }
+    }
+    if root.ready && !grip.dragging: Title {
+        y: sleeve.y - 54px; height: 32px;
+        text: "윗띠를 누르거나 오른쪽으로 밀어서 뜯기";
+        horizontal-alignment: center; color: Graphite.ink;
+    }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.F8 { root.privacy(); return accept; }
+            if e.text == Key.Escape { root.back(); return accept; }
+            if e.text == Key.Return || e.text == Key.Space {
+                if !e.repeat { root.commit(); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+    grip := TouchArea {
+        width: root.pack-width * 1.16; height: root.pack-width * 0.38;
+        y: sleeve.y - root.pack-width * 0.10;
+        enabled: root.ready; mouse-cursor: dragging ? grabbing : grab;
+        accessible-role: button; accessible-label: "5장 팩 뜯기"; accessible-enabled: root.ready;
+        accessible-action-default => { root.commit(); }
+        property <bool> dragging;
+        private property <bool> moved-far;
+        private property <duration> last-time;
+        private property <length> last-x;
+        private property <float> speed;
+        pure function distance() -> length {
+            return sqrt(pow((self.mouse-x - self.pressed-x) / 1px, 2) + pow((self.mouse-y - self.pressed-y) / 1px, 2)) * 1px;
+        }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.cancel {
+                dragging = false; root.progress = 0;
+            } else if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                keys.focus(); dragging = true; moved-far = false;
+                speed = 0; last-x = self.mouse-x; last-time = animation-tick();
+            } else if dragging && e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                dragging = false;
+                if (!moved-far && distance() <= 6px) || root.progress >= 0.76 ||
+                    (root.progress > 0.12 && speed > 1.1 && animation-tick() - last-time <= 100ms) {
+                    root.commit();
+                }
+                root.progress = 0;
+            }
+        }
+        moved => {
+            if dragging {
+                if distance() > 6px { moved-far = true; }
+                speed = speed * 0.6 + 0.4 * ((self.mouse-x - last-x) / 1px) / max(1, (animation-tick() - last-time) / 1ms);
+                last-x = self.mouse-x; last-time = animation-tick();
+                root.progress = clamp((self.mouse-x - self.pressed-x) / (root.pack-width * 0.92), 0, 1);
+            }
+        }
+    }
+    if !root.dealing: Title {
+        y: parent.height - 54px; height: 32px;
+        horizontal-alignment: center; text: Packs.note;
+    }
+    if root.dealing: Action {
+        y: parent.height - 70px; width: 156px; height: 38px;
+        label: "연출 건너뛰기"; trigger => { root.finish(); Packs.act("skip",""); }
+        shortcut(e) => {
+            if e.text == Key.F8 { root.privacy(); return accept; }
+            if e.text == Key.Escape { root.back(); return accept; }
+            return reject;
+        }
+    }
+}
+
 export component PackPanel inherits Rectangle {
+    in property <bool> masked;
+    private property <bool> staging: Packs.preview != "";
+    private property <length> card-size: min(206px,(self.width - 112px)/5,(self.height - Graphite.title-height - 206px)/1.4);
     in property <bool> editable;
     in property <bool> reduced-motion;
     callback back();
@@ -47,10 +199,16 @@ export component PackPanel inherits Rectangle {
         Title {x:24px;width:140px;text:"오늘의 카드";color:Graphite.ink;font-size:Graphite.heading;font-weight:600;}
         Action {x:parent.width - 242px;width:118px;height:32px;label:"카드 앨범";busy:Packs.busy;
             trigger=>{root.album();} shortcut(e)=>{root.key(e)}}
-        Action {x:parent.width - 116px;width:100px;height:32px;label:root.draw?"팩 목록":"뒤로   Esc";
+        Action {x:parent.width - 116px;width:100px;height:32px;label:root.staging || root.draw?"팩 목록":"뒤로   Esc";
             trigger=>{root.back();} shortcut(e)=>{root.key(e)}}
     }
-    if !root.draw: Rectangle {
+    if root.staging: OpeningStage {
+        y: Graphite.title-height; height: parent.height - self.y;
+        slot: root.card-size; editable: root.editable; masked: root.masked;
+        reduced-motion: root.reduced-motion;
+        back => { root.back(); } privacy => { root.privacy(); }
+    }
+    if !root.draw && !root.staging: Rectangle {
         y:Graphite.title-height + 16px;
         width:min(760px,root.width - 64px);height:parent.height - self.y - 20px;
         Title {x:0px;y:0px;height:36px;width:parent.width - 120px;text:Packs.note;}
@@ -64,8 +222,10 @@ export component PackPanel inherits Rectangle {
                 y:i*108px;height:108px;
                 Rectangle { y:0px;height:1px;background:Graphite.border; }
                 if choice.op=="open": DailyPack {
-                    x:14px;width:44px;height:82px;
-                    open=>{if root.editable {Packs.act(choice.op,choice.id);}}privacy=>{root.privacy();}dismiss=>{root.back();}
+                    x:14px;width:44px;height:88px;
+                    enabled: root.editable && !Packs.busy; reduced-motion: root.reduced-motion;
+                    art: root.masked ? @image-url("") : Packs.cover;
+                    open=>{Packs.preview = choice.id;}privacy=>{root.privacy();}dismiss=>{root.back();}
                 }
                 if choice.op=="read": Rectangle {
                     x:10px;width:52px;height:74px;border-radius:Graphite.frame-radius;
@@ -81,9 +241,9 @@ export component PackPanel inherits Rectangle {
             }
         }
     }
-    if root.draw: Rectangle {
+    if root.draw && !root.staging: Rectangle {
         y:Graphite.title-height;height:root.height - self.y;
-        private property <length> size:min(206px,(self.width - 112px)/5,(self.height - 206px)/1.4);
+        private property <length> size:root.card-size;
         Title {
             y:24px;height:36px;horizontal-alignment:center;font-size:Graphite.heading;
             text:Packs.note!="" ? Packs.note : root.turning ?
@@ -108,11 +268,7 @@ export component PackPanel inherits Rectangle {
                 Rectangle {
                     y:2px;width:max(1px,(parent.width - 4px)*abs(1 - 2*parent.turn));height:parent.height - 36px;
                     if parent.face: AlbumFace {card:card;}
-                    if !parent.face: Rectangle {
-                        border-radius:Graphite.frame-radius;background:@linear-gradient(155deg,#383552,#151428);
-                        border-width:1px;border-color:#bca478;
-                        Title {text:"◆";color:#e6d0a4;font-size:24px;horizontal-alignment:center;}
-                    }
+                    if !parent.face: CardBack { width: parent.width; height: parent.height; }
                 }
                 if face && (Packs.can-choose || Packs.chosen[i]): Title {
                     y:parent.height - 32px;height:30px;horizontal-alignment:center;

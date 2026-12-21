@@ -1,8 +1,8 @@
 //! Only explicit pack actions call the existing card service. Persist the
 //! operation ID before a mutation. On a lost response, read the server's
 //! decision before allowing another attempt, even after a process restart.
-use super::account::Card;
-use crate::{library, PackChoice, Packs, Trial};
+use super::{account::Card, cover};
+use crate::{library, works, PackChoice, Packs, Trial};
 use app_lib::library::home::{self, PackRequest};
 use serde_json::{Value, json};
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -11,7 +11,10 @@ use std::{
     fs,
     path::{Path, PathBuf},
     rc::Rc,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 type Service = Arc<dyn Fn(PackRequest<'_>) -> Option<Value> + Send + Sync>;
@@ -270,6 +273,80 @@ fn list(ui: &Packs, value: &Value, last: &str) {
     });
 }
 
+// The cover can use signed media, but only after a state request for this
+// origin. Never hold the mutation lock or delay the draw on an image fetch.
+fn load_cover(app: &Trial, root: Option<PathBuf>, value: &Value, generation: Arc<AtomicUsize>) {
+    let ticket = generation.fetch_add(1, Ordering::Relaxed) + 1;
+    let ui = app.global::<Packs>();
+    ui.set_cover(Default::default());
+    if app.get_safe_only() || !value["unopened"].as_array().is_some_and(|v| !v.is_empty()) {
+        return;
+    }
+    // Reuse the visible Home print until the daily images arrive.
+    ui.set_cover(app.get_home_pack_art());
+    let ids: Vec<String> = value["cover"]["assetIds"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .take(7)
+        .map(str::to_owned)
+        .collect();
+    let origin = app.get_album_origin();
+    let approved = origin.to_string();
+    let (tx, rx) = futures_channel::oneshot::channel();
+    let current = generation.clone();
+    std::thread::spawn(move || {
+        let mut pictures = Vec::new();
+        for id in ids {
+            if current.load(Ordering::Relaxed) != ticket {
+                return;
+            }
+            let photo = if let Some(root) = &root {
+                library::refresh(root, &id)
+                    .ok()
+                    .flatten()
+                    .and_then(|item| item.bytes(false).ok())
+                    .and_then(|bytes| works::decode_image(&bytes, 768, false))
+                    .or_else(|| {
+                        if current.load(Ordering::Relaxed) != ticket {
+                            return None;
+                        }
+                        let (db, _guards) = library::account_connection(root)?;
+                        let bytes = home::album_art(&db, &approved, &id)?;
+                        works::decode_image(&bytes, 768, false)
+                    })
+            } else {
+                works::decode(None, &id, 640)
+            };
+            pictures.push(photo);
+        }
+        let photos = pictures
+            .iter()
+            .map(|p| p.as_ref().map(cover::Art::Card))
+            .collect::<Vec<_>>();
+        let _ = tx.send(cover::compose(&photos, 640));
+    });
+    let weak = app.as_weak();
+    slint::spawn_local(async move {
+        let Ok(pixels) = rx.await else { return };
+        let Some(app) = weak.upgrade() else { return };
+        let ui = app.global::<Packs>();
+        if generation.load(Ordering::Relaxed) == ticket
+            && ui.get_opened()
+            && !ui.get_opening()
+            && app.get_album_open()
+            && !app.get_safe_only()
+            && !app.get_private_mode()
+            && app.get_album_origin() == origin
+        {
+            ui.set_cover(slint::Image::from_rgba8(pixels));
+        }
+    })
+    .unwrap();
+}
+
 pub fn attach(app: &Trial, root: Option<PathBuf>) {
     bind(app, root, None);
 }
@@ -277,6 +354,8 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
 fn bind(app: &Trial, root: Option<PathBuf>, fixture: Option<(PathBuf, Service)>) {
     let session = Rc::new(RefCell::new(Session::default()));
     let in_flight = Arc::new(Mutex::new(()));
+    let covers = Arc::new(AtomicUsize::new(0));
+    let reset_cover = covers.clone();
     let ui = app.global::<Packs>();
     let (s, weak) = (session.clone(), app.as_weak());
     ui.on_reset(move || {
@@ -287,6 +366,10 @@ fn bind(app: &Trial, root: Option<PathBuf>, fixture: Option<(PathBuf, Service)>)
         };
         let app = weak.unwrap();
         let ui = app.global::<Packs>();
+        reset_cover.fetch_add(1, Ordering::Relaxed);
+        ui.set_cover(Default::default());
+        ui.set_preview(Default::default());
+        ui.set_opening(false);
         ui.set_opened(false);
         ui.set_busy(false);
         ui.set_confirm(false);
@@ -306,6 +389,7 @@ fn bind(app: &Trial, root: Option<PathBuf>, fixture: Option<(PathBuf, Service)>)
             || app.get_album_loading()
             || origin.is_empty()
             || ui.get_busy()
+            || ui.get_opening()
         {
             return;
         }
@@ -321,7 +405,8 @@ fn bind(app: &Trial, root: Option<PathBuf>, fixture: Option<(PathBuf, Service)>)
             "list" => {}
             "open" | "read" => {
                 use slint::Model;
-                if !ui.get_opened()
+                if ui.get_cards().row_count() != 0
+                    || !ui.get_opened()
                     || !ui
                         .get_choices()
                         .iter()
@@ -358,6 +443,12 @@ fn bind(app: &Trial, root: Option<PathBuf>, fixture: Option<(PathBuf, Service)>)
             ui.set_note(STORAGE.into());
             return;
         };
+        ui.set_opening(op == "open" && !app.get_reduced_motion());
+        ui.set_preview(if op == "open" {
+            arg.clone()
+        } else {
+            Default::default()
+        });
         state.ticket += 1;
         let ticket = state.ticket;
         let (tx, rx) = futures_channel::oneshot::channel();
@@ -371,6 +462,8 @@ fn bind(app: &Trial, root: Option<PathBuf>, fixture: Option<(PathBuf, Service)>)
             .into(),
         );
         let is_fixture = fixture.is_some();
+        let cover_root = (!is_fixture).then(|| root.clone());
+        let covers = covers.clone();
         let action = op.to_string();
         let lock = in_flight.clone();
         std::thread::spawn(move || {
@@ -401,6 +494,7 @@ fn bind(app: &Trial, root: Option<PathBuf>, fixture: Option<(PathBuf, Service)>)
                         ..Default::default()
                     };
                     list(&ui, &value, &last);
+                    load_cover(&app, cover_root, &value, covers);
                 }
                 Ok(Reply::Result(draw)) => {
                     ui.set_cards(ModelRc::new(VecModel::from(
@@ -414,7 +508,13 @@ fn bind(app: &Trial, root: Option<PathBuf>, fixture: Option<(PathBuf, Service)>)
                             })
                             .collect::<Vec<_>>(),
                     )));
-                    let reveal_all = op != "open" || draw.raw["alreadyOpened"] == true;
+                    let reveal_all = op != "open"
+                        || draw.raw["alreadyOpened"] == true
+                        || app.get_reduced_motion();
+                    if reveal_all {
+                        ui.set_opening(false);
+                        ui.set_preview(Default::default());
+                    }
                     s.shown = [reveal_all; 5];
                     s.choices = std::array::from_fn(|i| draw.raw["cards"][i]["kept"] == true);
                     s.result = draw.raw;
@@ -429,7 +529,10 @@ fn bind(app: &Trial, root: Option<PathBuf>, fixture: Option<(PathBuf, Service)>)
                         Default::default()
                     });
                 }
-                Err(reason) => ui.set_note(reason.into()),
+                Err(reason) => {
+                    ui.set_opening(false);
+                    ui.set_note(reason.into());
+                }
             }
         })
         .unwrap();
@@ -449,6 +552,7 @@ pub(crate) fn check_session(app: &Trial, root: &Path) {
                     json!({"unopened":[],"pendingKeep":[],"savedToday":6,"bonusThreshold":10});
                 if saved.is_null() {
                     list["unopened"] = json!([{"id":id}]);
+                    list["cover"] = json!({"assetIds":["art0","art1","art2","art3","art4"]});
                 } else if saved["keptAt"].is_null() {
                     list["pendingKeep"] = json!([{"packId":id,"expiresAt":"2026-11-01T15:00:00Z"}]);
                 }

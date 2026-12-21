@@ -1,0 +1,129 @@
+// Print plates from cards/printAssets.ts. All copies of the seal share the
+// same coordinate system, so the print stays aligned across the moving cut.
+component Seal inherits Rectangle {
+    background: @linear-gradient(90deg, #8f86c8, #c9c3ee 30%, #7a70b8 60%, #b8b0e6);
+    Rectangle { background: @linear-gradient(180deg, #ffffff66, #ffffff11 45%, #0006); }
+    for j in 32: Rectangle {
+        x: j * root.width / 32; width: root.width / 32;
+        background: @linear-gradient(90deg, #fff9, #0006 30%, #fff4 56%, #0005 78%, #fff4);
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: #fff6; }
+}
+
+component Print inherits Text {
+    color: white; font-weight: 800;
+    horizontal-alignment: center; vertical-alignment: center;
+}
+
+export component Wrapper inherits Rectangle {
+    in property <image> art;
+    in property <float> tear;
+    in property <float> lift;
+    in property <float> shine: -1;
+    private property <length> seam: self.height * 0.054;
+    private property <length> cut: self.width * min(1, 0.022 + tear);
+    private property <length> w: self.width;
+
+    Rectangle {
+        y: root.seam; height: root.height - self.y; clip: true;
+        background: @linear-gradient(180deg, #1a2a78, #101a52 60%, #0a0f36 78%, #070b28);
+        drop-shadow-color: #0009; drop-shadow-blur: 18px; drop-shadow-offset-y: 9px;
+        Image { y: -root.seam; height: root.height * 0.76; source: root.art; image-fit: fill; }
+        if root.art.width == 0: Path {
+            width: root.w * 0.4; height: self.width * 1.125; y: root.w * 0.5;
+            viewbox-width: 32; viewbox-height: 36; fill: #e2c98a;
+            commands: "M3 7h5v23H3zM13 2h5v32h-5zM23 6h5v23h-5z";
+        }
+        if root.width > 90px: Rectangle {
+            y: root.w * 0.017; height: root.w * 0.14;
+            Rectangle {
+                x: root.w * 0.045; y: 0px; width: root.w * 0.22; height: root.w * 0.055;
+                background: #060a28ab; border-width: 0.7px; border-color: #fffe;
+                Print { text: "LKM-01"; font-size: root.w * 0.038; }
+            }
+            Print {
+                x: root.w * 0.045; y: root.w * 0.06; height: root.w * 0.07;
+                text: "라쿠믹스"; font-size: root.w * 0.056; horizontal-alignment: left;
+                stroke: #0a0f36; stroke-width: 1px; stroke-style: outside;
+            }
+            Rectangle {
+                x: root.w * 0.746; y: 0px; width: root.w * 0.21; height: root.w * 0.053;
+                background: white;
+                Print { text: "LAKOMICS"; font-size: root.w * 0.032; color: #111; }
+            }
+            Print {
+                x: root.w * 0.65; width: root.w * 0.305; y: root.w * 0.06; height: root.w * 0.05;
+                text: "수집용 부스터 팩"; font-size: root.w * 0.04; horizontal-alignment: right;
+                stroke: #0a0f36; stroke-width: 1px; stroke-style: outside;
+            }
+        }
+        for i in 2: Print {
+            y: root.w * (i == 0 ? 1.106 : 1.094); height: root.w * 0.23;
+            text: "수집의 밤"; font-size: root.w * 0.194; font-weight: 900;
+            letter-spacing: -root.w * 0.008;
+            stroke: i == 0 ? #0c0618 : #ffdb78;
+            stroke-width: root.w * (i == 0 ? 0.023 : 0.009); stroke-style: outside;
+            color: i == 0 ? #0c0618 : @linear-gradient(180deg, #fff0d2, #ff6a52 24%, #b60f1c 55%, #ff5933);
+        }
+        Print {
+            y: root.w * 1.343; height: root.w * 0.13; text: "LAKOMICS";
+            font-size: root.w * 0.11; font-weight: 900; letter-spacing: root.w * 0.003;
+            color: @linear-gradient(180deg, #fff, #c7dcff 47%, #6677b1 55%, #f1f5ff);
+        }
+        Print {
+            y: root.w * 1.48; height: root.w * 0.053; text: "CARD COLLECTION";
+            font-size: root.w * 0.039; letter-spacing: root.w * 0.009;
+        }
+        Print {
+            y: root.w * 1.536; height: root.w * 0.047; text: "라쿠믹스 카드 컬렉션";
+            font-size: root.w * 0.034; color: #ffd84a;
+        }
+        Rectangle {
+            y: root.w * 1.65; height: root.w * 0.077; width: root.w * 0.89;
+            Rectangle {
+                x: 0px; width: parent.width * 0.38; background: #d7262c; border-radius: self.height / 2;
+                Print { text: "카드 컬렉션"; font-size: root.w * 0.044; }
+            }
+            Print { x: root.w * 0.38; width: root.w * 0.48; text: "1팩 5장 들이"; font-size: root.w * 0.053; }
+        }
+        Print {
+            y: root.w * 1.746; height: root.w * 0.05; text: "© Lakomics · 개인 수집용 · LKM-01";
+            font-size: root.w * 0.029; color: #fffb;
+        }
+        if root.width > 90px: Image {
+            y: -root.seam; height: root.height; image-fit: fill;
+            source: @image-url("pack/pk-wrinkle.svg"); opacity: 0.48;
+        }
+        Rectangle { background: @linear-gradient(90deg, #0009, #0002 4%, #ffffff29 7.5%, transparent 14%, transparent 86%, #fff2 92.5%, #0002 96%, #0009); }
+        if root.shine >= 0: Rectangle {
+            width: parent.width * 2; x: (root.shine - 1) * root.w;
+            background: @linear-gradient(112deg, transparent 38%, #ff8cc827 44%, #ffe88c30 48%, #8cffd727 52%, #8cbeff27 56%, transparent 62%);
+        }
+        Seal { y: parent.height - self.height; height: root.w * 0.08; transform-rotation: 180deg; }
+    }
+    // The unbroken portion stays in place. Rotate the loose end at the tear.
+    for i in 2: Rectangle {
+        x: i == 0 ? root.cut : 0px;
+        width: i == 0 ? root.width - root.cut : root.cut;
+        y: i == 0 ? 0px : -root.tear * root.w * 0.04 - root.lift * root.w * 0.45;
+        height: root.seam; clip: true;
+        opacity: i == 0 ? 1 : 1 - root.lift;
+        transform-origin: { x: self.width, y: self.height };
+        transform-rotation: i == 0 ? 0deg : min(1, root.tear * 5) * 16deg + root.tear * 8deg + root.lift * 32deg;
+        Rectangle {
+            x: i == 0 ? -root.cut : 0px; width: root.w; background: #504791;
+            Image { y: 0px; height: root.height * 0.76; source: root.art; image-fit: fill; }
+            Seal { y: 0px; height: root.w * 0.082; }
+        }
+    }
+    if root.tear > 0: Rectangle {
+        y: root.seam - self.height / 2; x: 0px;
+        height: root.w * 0.18; width: root.w * (0.25 + 0.8 * root.tear);
+        background: @radial-gradient(circle, #fff2d6f2, #ffd69666 42%, transparent 72%);
+        opacity: root.tear * (1 - root.lift);
+    }
+}
+
+export component CardBack inherits Image {
+    source: @image-url("pack/back-a-art.svg"); image-fit: fill;
+}

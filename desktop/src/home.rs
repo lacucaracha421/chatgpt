@@ -465,6 +465,7 @@ fn render(app: &Trial, state: &Rc<RefCell<State>>, revalidate: bool) {
     if !keep {
         data.preview_date = None;
         data.keys.clear();
+        app.set_home_pack_art(Default::default());
         app.set_home_previews(Default::default());
     }
     present(app, &mut data);
@@ -474,6 +475,7 @@ fn render(app: &Trial, state: &Rc<RefCell<State>>, revalidate: bool) {
         return;
     }
     let date = data.selected;
+    let masked = app.get_safe_only();
     let root = data.root.clone();
     let fixture = data.fixture.clone();
     let weak = app.as_weak();
@@ -487,6 +489,18 @@ fn render(app: &Trial, state: &Rc<RefCell<State>>, revalidate: bool) {
         std::thread::spawn(move || {
             let result = previews(root.as_deref(), fixture.as_deref(), date, || {
                 guard.load(Ordering::Relaxed) == ticket
+            })
+            .map(|rows| {
+                use super::home_album::cover;
+                let art = (!masked && guard.load(Ordering::Relaxed) == ticket).then(|| {
+                    let photos = rows
+                        .iter()
+                        .take(7)
+                        .map(|(_, _, image)| Some(cover::Art::Thumbnail(image)))
+                        .collect::<Vec<_>>();
+                    cover::compose(&photos, 160)
+                });
+                (rows, art)
             });
             let _ = tx.send(result);
         });
@@ -499,7 +513,12 @@ fn render(app: &Trial, state: &Rc<RefCell<State>>, revalidate: bool) {
                 return;
             }
             match result {
-                Ok(Ok(rows)) => {
+                Ok(Ok((rows, art))) => {
+                    app.set_home_pack_art(
+                        art.filter(|_| !app.get_safe_only())
+                            .map(Image::from_rgba8)
+                            .unwrap_or_default(),
+                    );
                     let mut data = state.borrow_mut();
                     data.preview_date = Some(date);
                     data.keys.clear();
@@ -519,6 +538,7 @@ fn render(app: &Trial, state: &Rc<RefCell<State>>, revalidate: bool) {
                     let mut data = state.borrow_mut();
                     data.preview_date = None;
                     data.keys.clear();
+                    app.set_home_pack_art(Default::default());
                     app.set_home_previews(Default::default());
                     app.set_day_failed(true);
                 }
@@ -572,6 +592,7 @@ fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
         data.releases = Schedule::default();
         data.plan.clear();
         data.notes.payments.clear();
+        app.set_home_pack_art(Default::default());
         app.set_home_previews(Default::default());
         app.set_month_view(Default::default());
         super::home_covers::load(app, data.root.as_deref());

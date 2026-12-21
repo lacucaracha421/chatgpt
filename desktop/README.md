@@ -410,8 +410,15 @@ original asset and character folder. 원화 보기 uses the local image or a
 signed remote ticket when needed. With asset editing enabled, trash and
 restore move all copies of one tier. Pack mutations also require asset editing.
 Choose 카드팩 to request the sealed packs and unfinished results from the
-displayed origin. 개봉 opens one specific pack. Turn individual cards, reveal
-all but the best, or skip the animation. Select cards and confirm the keep,
+displayed origin. Before connecting, the Home shortcut uses already loaded
+day previews. After approval the wrapper uses up to seven images from the
+server's daily cover, preferring local thumbnails. Safe mode hides this art.
+Click a sealed thumbnail for the large preview. Tap the seal, press Enter or
+Space, or drag the seal to the right to open the pack. A short, slow drag
+snaps back without opening. The 개봉 button starts the same tear directly.
+The five cards rise out of the wrapper and spread face down. Reduced motion
+shows the results immediately. Turn individual cards, reveal all but the
+best, or skip the animation. Select cards and confirm the keep,
 choose 나중에 or explicitly finish without keeping any. Opening and keeping
 use separate retry IDs stored under the desktop configuration directory
 before the request. The service owns the result. The local record contains

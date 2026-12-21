@@ -14,6 +14,8 @@ export struct MonthView {
 }
 
 export component HomeLinks inherits Rectangle {
+    in property <image> pack-art;
+    in property <bool> reduced-motion;
     in property <int> release-tab:-1;
     in property <bool> release-ready;
     in property <bool> failed;
@@ -75,7 +77,8 @@ export component HomeLinks inherits Rectangle {
         y: memo.y + memo.height; height: max(0px, parent.height - self.y); clip: true;
         Rectangle { x: 16px; y: 0px; width: parent.width - 32px; height: 1px; background: Graphite.border; }
         if self.height >= 64px: DailyPack {
-            height: min(114px, parent.height - 14px); width: self.height * 0.53;
+            height: min(114px, parent.height - 14px); width: self.height / 2;
+            art: root.pack-art; reduced-motion: root.reduced-motion;
             open => {root.cards(true);} privacy => {root.privacy();} dismiss => {root.dismiss();}
         }
     }

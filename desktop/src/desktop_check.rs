@@ -2800,8 +2800,52 @@ async fn check_packs(app: &Trial, folder: &std::path::Path) {
     act("list", "");
     wait("available pack", idle).await;
     let choice = packs.get_choices().row_data(0).unwrap();
-    act("open", &choice.id);
-    wait("open pack", idle).await;
+    let motion = app.get_motion_choice();
+    app.set_motion_choice(1);
+    wait("daily cover", || packs.get_cover().size().width == 640).await;
+    let (w, h) = (app.get_view_width(), app.get_view_height());
+    let button = PointerEventButton::Left;
+    click(app, (w - 760.) / 2. + 36., 52. + 16. + 52. + 54., button);
+    wait("preview sealed pack", || packs.get_preview() == choice.id).await;
+    delay(100).await;
+    capture(app, &folder.join("pack-cover.jpg"));
+    let width = 190f32.min((h - 52. - 144.) / 2.);
+    let start = LogicalPosition::new(w / 2. - width * 0.4, (h + 52.) / 2. - width * 0.94);
+    for distance in [0.4, 0.82] {
+        let end = LogicalPosition::new(start.x + distance * width, start.y);
+        let window = app.window();
+        window.dispatch_event(WindowEvent::PointerMoved { position: start });
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position: start,
+            button,
+        });
+        window.dispatch_event(WindowEvent::PointerMoved { position: end });
+        delay(155).await;
+        if distance < 0.5 {
+            capture(app, &folder.join("pack-peel.jpg"));
+        }
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position: end,
+            button,
+        });
+        if distance < 0.5 {
+            delay(450).await;
+            assert!(
+                idle()
+                    && packs.get_cards().row_count() == 0
+                    && !folder.join("check-pack.json").exists()
+            );
+        }
+    }
+    wait("open pack", || idle() && packs.get_opening()).await;
+    delay(720).await;
+    capture(app, &folder.join("pack-rise.jpg"));
+    delay(915).await;
+    capture(app, &folder.join("pack-deal.jpg"));
+    wait("finish deal", || {
+        !packs.get_opening() && packs.get_preview().is_empty()
+    })
+    .await;
     assert_eq!(packs.get_cards().row_count(), 5, "{}", packs.get_note());
     act("flip", "0");
     act("best", "");
@@ -2835,6 +2879,34 @@ async fn check_packs(app: &Trial, folder: &std::path::Path) {
         "최근 결과"
     );
     packs.invoke_reset();
+    assert_eq!(packs.get_cover().size().width, 0);
+    // The list button starts the tear without another click on the seal.
+    packs::check_session(app, folder);
+    act("list", "");
+    wait("automatic pack", || {
+        idle() && packs.get_cover().size().width == 640
+    })
+    .await;
+    click(app, (w + 760.) / 2. - 64., 174., button);
+    wait("automatic tear", || idle() && packs.get_opening()).await;
+    delay(215).await;
+    capture(app, &folder.join("pack-auto.jpg"));
+    click(app, w / 2., h - 51., button);
+    wait("skip deal", || {
+        !packs.get_opening() && packs.get_revealed() == 5
+    })
+    .await;
+    packs.invoke_reset();
+    // A direct open with motion disabled reveals all five immediately.
+    packs::check_session(app, folder);
+    app.set_motion_choice(2);
+    act("list", "");
+    wait("reduced motion pack", idle).await;
+    act("open", &choice.id);
+    wait("open without motion", idle).await;
+    assert!(!packs.get_opening() && packs.get_revealed() == 5 && packs.get_can_choose());
+    app.set_motion_choice(motion);
+    packs.invoke_reset();
     app.invoke_toggle_privacy();
     assert!(!app.get_album_open());
     app.invoke_toggle_privacy();
@@ -2842,7 +2914,7 @@ async fn check_packs(app: &Trial, folder: &std::path::Path) {
     packs::attach(app, None);
     app.set_allow_asset_edit(before);
     delay(80).await;
-    println!("Daily pack, best-last reveal, pending selection, persisted retry and lost reply recovery passed");
+    println!("Daily cover, partial tear cancellation, deal, reduced motion, best-last reveal, pending selection, persisted retry and lost reply recovery passed");
 }
 
 #[cfg(feature = "home-account")]

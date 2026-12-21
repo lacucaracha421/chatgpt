@@ -388,6 +388,7 @@ export component Trial inherits Window {
     private property <bool> from-unfiled-review;
     in property <MonthView> month-view;
     in property <[DayPreview]> home-previews;
+    in property <image> home-pack-art;
     in-out property <string> quick-memo;
     in-out property <string> day-memo;
     in property <[AttentionRow]> entries;
@@ -668,7 +669,7 @@ export component Trial inherits Window {
     in property <[Detail]> details;
     in property <bool> system-reduced-motion;
     in-out property <int> motion-choice;
-    private property <bool> reduced-motion: motion-choice == 0 ? system-reduced-motion : motion-choice == 2;
+    out property <bool> reduced-motion: motion-choice == 0 ? system-reduced-motion : motion-choice == 2;
     in property <string> app-version;
     in-out property <int> app-zoom: 100;
     in property <int> effective-zoom: 100;
@@ -1830,6 +1831,8 @@ export component Trial inherits Window {
             }
         }
         if root.home-open && !root.board-open && !root.private-mode: HomeLinks {
+            pack-art: root.safe-only ? @image-url("") : root.home-pack-art;
+            reduced-motion: root.reduced-motion;
             library: root.library;
             notes-connected: root.notes-connected; notes-status: root.notes-status;
             notes-loading: root.notes-loading; notes-writable: root.notes-writable;
@@ -2667,10 +2670,12 @@ export component Trial inherits Window {
         }
     }
     if root.cards-open: CardAlbum {
+        art: root.safe-only ? @image-url("") : root.home-pack-art;
         pack: root.show-pack; opened <=> root.pack-opened; reduced-motion: root.reduced-motion;
         dismiss => {root.close-extra();} privacy => {root.toggle-privacy();}
     }
     album := AlbumPanel {
+        masked:root.safe-only;
         editable:root.allow-asset-edit;
         reduced-motion:root.reduced-motion;
         visible: root.album-open && !root.private-mode;

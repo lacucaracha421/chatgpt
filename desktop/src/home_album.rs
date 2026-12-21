@@ -1,6 +1,7 @@
 //! The origin probe is local only. A page is fetched after the album button
 //! approves that exact origin; closing the album forgets the whole session.
 use super::Trial;
+pub(crate) mod cover;
 #[cfg(feature = "home-account")]
 pub(crate) mod packs;
 #[cfg(not(feature = "home-account"))]

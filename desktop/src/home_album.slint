@@ -26,6 +26,7 @@ component Info inherits Text {
 }
 export component AlbumPanel inherits Rectangle {
     in property <bool> editable;
+    in property <bool> masked;
     private property <bool> choosing;
     progress := BusyDelay { active: root.loading; }
     in property <bool> reduced-motion;
@@ -50,6 +51,11 @@ export component AlbumPanel inherits Rectangle {
     changed page => { selected = -1; }
     public function back() {
         if Packs.opened {
+            if Packs.preview != "" && !Packs.busy {
+                Packs.opening = false;
+                Packs.preview = "";
+                return;
+            }
             if Packs.confirm {Packs.confirm=false;return;}
             if Packs.cards.length>0 { Packs.act("list",""); }
             else { Packs.reset(); if connected {CardIndex.act("refresh","");} }
@@ -270,6 +276,7 @@ export component AlbumPanel inherits Rectangle {
             trigger=>{CardIndex.face=0;}shortcut(e)=>{root.key(e)}}
     }
     if Packs.opened: PackPanel {
+        masked:root.masked;
         editable:root.editable;
         reduced-motion:root.reduced-motion;
         back=>{root.back();} privacy=>{root.privacy();}
