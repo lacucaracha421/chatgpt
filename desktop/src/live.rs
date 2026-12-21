@@ -124,8 +124,7 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
     app.invoke_browse(Default::default(), false, false, 0);
     ready(app, || !app.get_loading()).await;
     assert_eq!(app.get_total(), first_count);
-    app.set_assets_sidebar_open(true);
-    app.set_assets_sidebar_tab(1);
+    app.set_info_open(true);
     let facts_start = Instant::now();
     app.invoke_choose(0, false, false);
     ready(app, || app.get_facts_owner() == 0).await;
@@ -142,7 +141,7 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
         app.invoke_browse_tag(0);
         ready(app, || !app.get_loading()).await;
         assert!(app.get_total() > 0 && app.get_tag_filters().row_data(0).unwrap().key == tag.key);
-        app.set_assets_sidebar_tab(1);
+        app.set_info_open(true);
         app.invoke_choose(0, false, false);
         ready(app, || app.get_facts_owner() == 0).await;
         assert!(app.get_tags().iter().any(|t| t.key == tag.key));
@@ -187,7 +186,6 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
         }
     }
     app.set_info_open(false);
-    app.set_assets_sidebar_tab(0);
     ready(app, || app.get_facts_owner() < 0).await;
     assert!(app.get_facts().source.is_empty());
     app.invoke_open_find();

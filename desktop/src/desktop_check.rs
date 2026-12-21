@@ -148,9 +148,7 @@ async fn compare(app: &Trial, folder: &std::path::Path) {
         click(app, 268., 155., PointerEventButton::Left);
         click(app, width as f32 - 130., 26., PointerEventButton::Left);
         wait("reference inspector", || {
-            (app.get_info_open()
-                || (app.get_assets_sidebar_open() && app.get_assets_sidebar_tab() == 1))
-                && app.get_facts_owner() == 0
+            app.get_info_open() && app.get_facts_owner() == 0
         })
         .await;
         delay(240).await;
@@ -1859,11 +1857,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(clipboard.borrow().as_str(), "https://example.org/art/1");
         type_text("i");
         delay(230).await;
-        assert!(
-            app.get_assets_sidebar_open()
-                && app.get_assets_sidebar_tab() == 1
-                && app.get_facts_index() == -1
-        );
+        assert!(app.get_info_open() && app.get_facts_index() == -1);
         capture(app, &folder.join("multi-info.jpg"));
         key(Key::Escape);
         delay(230).await;
@@ -1911,36 +1905,50 @@ pub fn run(app: &Trial, folder: PathBuf) {
             "Multi-select, focused navigation, selected viewer, masking and folder reset passed"
         );
         assert!(app.get_direct_only() && app.get_total() == 252);
-        // Click the scope toggle ("이 폴더만" -> "하위 포함") in the right AssetsSidebar.
-        click(app, 1231., 122., Left);
+        click(app, 254., 263., Left);
         assert!(!app.get_direct_only() && app.get_total() == 756);
-        assert!(app.get_assets_sidebar_open());
-        assert_eq!(app.get_shelf_span(), 0.);
         delay(160).await;
         capture(app, &folder.join("folders.jpg"));
-        capture(app, &folder.join("folders-sidebar.jpg"));
-        // Verify photo-first scrolling moves the grid immediately with no filmstrip shift.
-        let base_h = app.get_grid_height();
+        let expanded = app.get_grid_height();
         let wheel = |delta_y| {
             window.dispatch_event(WindowEvent::PointerScrolled {
-                position: LogicalPosition::new(560., 420.),
+                position: LogicalPosition::new(640., 420.),
                 delta_x: 0.,
                 delta_y,
             });
         };
-        wheel(-200.);
+        wheel(-60.);
         delay(160).await;
-        assert_eq!(app.get_grid_height(), base_h);
-        assert!(app.get_offset() > 0.);
+        assert!((app.get_grid_height() - expanded - 60.).abs() < 1.);
+        assert_eq!(app.get_offset(), 0.);
+        wheel(-300.);
+        delay(160).await;
+        let compact = app.get_grid_height();
+        wheel(60.);
+        delay(160).await;
+        assert_eq!(app.get_grid_height(), compact);
+        let anchor = app.get_offset();
+        assert!(anchor > 0. && (compact - expanded + anchor - 300.).abs() < 1.);
         capture(app, &folder.join("folders-scrolled.jpg"));
+        click(app, 1200., 76., Left);
+        delay(220).await;
+        assert_eq!(
+            (app.get_grid_height(), app.get_offset()),
+            (expanded, anchor)
+        );
+        wheel(-60.);
+        delay(220).await;
+        assert_eq!(app.get_grid_height(), compact);
+        assert!((app.get_offset() - anchor - 60.).abs() < 1.);
         app.invoke_scroll_to(0.);
-        // Reorder folders via the left tree index.
+        assert_eq!(app.get_grid_height(), expanded);
         drag_folder(app, (80., 351.), (80., 308.), false).await;
         assert_eq!(app.get_folders().row_data(1).unwrap().id, "water");
         capture(app, &folder.join("folder-order.jpg"));
-        // Select subfolder 'mountains' from the right AssetsSidebar row (below 'water').
-        assert_eq!(app.get_folders().row_data(1).unwrap().id, "water");
-        click(app, 1120., 198., Left);
+        drag_folder(app, (290., 155.), (474., 155.), true).await;
+        assert_eq!(app.get_folders().row_data(1).unwrap().id, "mountains");
+        assert_eq!(app.get_folder_id(), "landscape");
+        click(app, 308., 155., Left);
         assert_eq!(app.get_folder_id(), "mountains");
         delay(70).await;
         capture(app, &folder.join("subfolder.jpg"));
@@ -1950,12 +1958,12 @@ pub fn run(app: &Trial, folder: PathBuf) {
         click(
             app,
             app.get_sidebar_width() + app.get_grid_width() / 2.,
-            425.,
+            445.,
             Left,
         );
         assert_eq!(app.get_folder_id(), "mountains");
         assert_eq!((app.get_media_filter(), app.get_total()), (0, 252));
-        click(app, 80., 283., Left);
+        click(app, 251., 72., Left);
         assert_eq!(app.get_folder_id(), "landscape");
         delay(60).await;
         click(app, 20., 283., Left);
@@ -2079,16 +2087,11 @@ pub fn run(app: &Trial, folder: PathBuf) {
             app.get_previews().row_data(0).unwrap().size().width > 0
         })
         .await;
-        click(app, 405., 146., Left);
-        assert_eq!(app.get_assets_sidebar_tab(), 1);
-        click(app, app.get_sidebar_width() + 4., 180., Left);
-        assert_eq!(app.get_assets_sidebar_tab(), 0);
+        // Clicking a tile without info open must NOT auto-open Inspector.
         click(app, 275., 180., Left);
-        assert!(
-            app.get_assets_sidebar_open()
-                && app.get_assets_sidebar_tab() == 1
-                && app.get_reveal_info()
-        );
+        assert!(!app.get_info_open());
+        click(app, 1150., 26., Left);
+        assert!(app.get_info_open() && app.get_reveal_info());
         delay(250).await;
         assert_eq!(app.get_facts_owner(), 0);
         assert!(!app.get_facts().source.is_empty());
@@ -2105,15 +2108,10 @@ pub fn run(app: &Trial, folder: PathBuf) {
         .await;
         assert!(app.get_siblings().row_data(1).unwrap().active);
         capture(app, &folder.join("info.jpg"));
-        window.dispatch_event(WindowEvent::PointerScrolled {
-            position: LogicalPosition::new(1080., 430.),
-            delta_x: 0.,
-            delta_y: -80.,
-        });
-        click(app, 1080., 707., Left);
+        click(app, 1080., 612., Left);
         delay(80).await;
         capture(app, &folder.join("tags.jpg"));
-        click(app, 1080., 779., Left);
+        click(app, 1080., 684., Left);
         assert_eq!(app.get_tag_filters().row_data(0).unwrap().key, "lake");
         assert_eq!(app.get_total(), 252);
         delay(250).await;
@@ -2148,7 +2146,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         delay(240).await;
-        click(app, 1055., 712., Left);
+        click(app, 1055., 540., Left);
         assert!(app.get_original().size().width > 0);
         wait("post viewer", || {
             app.get_post_mode() && app.get_loaded() == 0
@@ -2180,7 +2178,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         wait("inspector after post", || app.get_facts_owner() == 1).await;
         println!("Same-post viewer, tag search, privacy and filtered return passed");
         wait("post inspector layout", || app.get_grid_settled()).await;
-        click(app, 1252., 488., Left);
+        click(app, 1252., 318., Left);
         assert!(app.get_copied() && clipboard.borrow().as_str() == app.get_facts().source.as_str());
         key(Key::F8);
         assert!(!app.get_reveal_info());
@@ -2189,7 +2187,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         wait("inspector restored", || app.get_facts_owner() == 1).await;
         wait("restored inspector layout", || app.get_grid_settled()).await;
         let artist = app.get_facts().artist_id;
-        click(app, 1067., 396., Left);
+        click(app, 1067., 224., Left);
         assert!(!app.get_info_open());
         assert_eq!(app.get_group_id(), artist);
         assert_eq!(app.get_area(), 1);

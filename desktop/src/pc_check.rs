@@ -178,6 +178,9 @@ pub fn run(app: &Trial, folder: PathBuf) {
         app.window()
             .dispatch_event(WindowEvent::WindowActiveChanged(true));
         wait_for(app, "asset grid layout", || app.get_grid_settled()).await;
+        delay(80).await;
+        app.window()
+            .dispatch_event(WindowEvent::WindowActiveChanged(true));
         let sample_has_audio = app.get_has_sound();
         let point = |x, y| {
             app.window().dispatch_event(WindowEvent::PointerMoved {
@@ -192,6 +195,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
         point(app.get_sidebar_width() + 40., 144.);
         wait_for(app, "release hover", || app.get_frame_number() == 0).await;
         app.invoke_open_at(4);
+        app.window()
+            .dispatch_event(WindowEvent::WindowActiveChanged(true));
         wait_for(app, "video", || app.get_frame_number() >= 4).await;
         key(Key::Space);
         let frame = app.get_frame_number();
@@ -812,14 +817,13 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     app.invoke_close_viewer();
     println!("Cached translation, refresh, dwell and late adjacent response passed");
 
-    app.set_assets_sidebar_open(true);
-    app.set_assets_sidebar_tab(1);
+    app.set_info_open(true);
     app.invoke_choose(0, false, false);
     wait_for(app, "creator", || app.get_facts_owner() == 0).await;
     delay(270).await;
     let editor = app.global::<super::Metadata>();
     capture(app, &folder.join("creator-panel.jpg"));
-    super::desktop_check::click(app, 1250., 346., slint::platform::PointerEventButton::Left);
+    super::desktop_check::click(app, 1250., 174., slint::platform::PointerEventButton::Left);
     delay(90).await;
     assert!(editor.get_editing());
     commit(app, "새 작가");
@@ -956,7 +960,7 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         !app.get_loading() && app.get_total() == 2
     })
     .await;
-    app.set_assets_sidebar_tab(1);
+    app.set_info_open(true);
     app.invoke_choose(1, false, false);
     wait_for(app, "similar artist", || {
         app.get_facts_owner() == 1 && app.get_facts().references.row_count() == 1
@@ -980,7 +984,6 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     })
     .await;
     assert!(app.get_facts().candidate_id.is_empty());
-    app.set_assets_sidebar_tab(0);
     app.set_info_open(false);
     delay(230).await;
     app.invoke_select_page();
@@ -1445,14 +1448,14 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
             .position(|v| v == 3)
             .expect("failed poster is visible");
         capture(app, &folder.join("poster-failed.jpg"));
-        app.set_assets_sidebar_tab(1);
+        app.set_info_open(true);
         app.invoke_choose(failed as i32, false, false);
         wait_for(app, "failed video details", || {
             app.get_facts_owner() == failed as i32
         })
         .await;
         assert!(!app.get_facts_failed() && !app.get_related_failed());
-        app.set_assets_sidebar_tab(0);
+        app.set_info_open(false);
         let transfer = app.global::<super::Transfer>();
         transfer.invoke_prepare_video(failed as i32);
         let started = Instant::now();
@@ -1674,12 +1677,13 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     })
     .await;
     delay(80).await;
-    capture(app, &folder.join("series-slim.jpg"));
-    hub.set_hub_open(true);
+    assert_eq!(hub.get_shelf_rows(), 1);
+    capture(app, &folder.join("series-film-1row.jpg"));
+    hub.set_shelf_rows(0);
     delay(80).await;
-    capture(app, &folder.join("series-hub.jpg"));
-    press(app, Key::Escape);
-    assert!(!hub.get_hub_open());
+    capture(app, &folder.join("series-film-folded.jpg"));
+    hub.set_shelf_rows(1);
+    delay(80).await;
     let first = hub.get_members().row_data(0).unwrap();
     assert_eq!(first.count, 1);
     assert!(first.manual);
@@ -2169,33 +2173,28 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         group_ready_after_save() && hub.get_current().id == group.id && app.get_grid_settled()
     })
     .await;
-    let card_y = |id: &str| {
-        let cards = hub.get_cards();
-        let row = hub
-            .invoke_sidebar_indices(cards.clone())
-            .iter()
-            .position(|i| cards.row_data(i as usize).unwrap().id == id)
-            .unwrap();
-        let filters =
-            1 + usize::from(hub.get_confirm_count() > 0)
-                + usize::from(hub.get_has_extras()) + usize::from(hub.get_proposal_count() > 0);
-        104. + 38. * (filters + row) as f32 + 8. + 18.
+    let card_x = |id: &str| {
+        app.get_sidebar_width()
+            + 16.
+            + 162.
+                * hub
+                    .get_cards()
+                    .iter()
+                    .position(|r| r.id == id)
+                    .unwrap() as f32
     };
-    let x = app.get_sidebar_width() + app.get_grid_width() + 80.;
-    let y1 = card_y(first.id.as_str());
-    let y2 = card_y(next.id.as_str());
-    super::desktop_check::drag_folder(app, (x, y1), (x, y2 + 10.), false).await;
+    let x1 = card_x(first.id.as_str());
+    let x2 = card_x(next.id.as_str());
+    super::desktop_check::drag_folder(app, (x1 + 40., 142.), (x2 + 112., 142.), true).await;
     wait_for(app, "reorder within group", group_ready_after_save).await;
     assert_eq!(grouped(), [next.id.clone(), first.id.clone()]);
     async fn carry(app: &Trial, start: f32, x: f32, y: f32, path: &std::path::Path) {
         let button = slint::platform::PointerEventButton::Left;
         let window = app.window();
-        let position = slint::LogicalPosition::new(x, start);
+        let position = slint::LogicalPosition::new(start, 142.);
         window.dispatch_event(WindowEvent::PointerMoved { position });
         window.dispatch_event(WindowEvent::PointerPressed { position, button });
-        window.dispatch_event(WindowEvent::PointerMoved {
-            position: slint::LogicalPosition::new(x + 9., start),
-        });
+        delay(310).await;
         let position = slint::LogicalPosition::new(x, y);
         window.dispatch_event(WindowEvent::PointerMoved { position });
         delay(60).await;
@@ -2205,9 +2204,9 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     }
     carry(
         app,
-        card_y(next.id.as_str()),
-        x,
-        122.,
+        card_x(next.id.as_str()) + 40.,
+        card_x(next.id.as_str()) + 40.,
+        74.,
         &folder.join("group-lift-out.jpg"),
     )
     .await;
@@ -2217,16 +2216,16 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     assert!(actions.get_can_undo());
     carry(
         app,
-        card_y(next.id.as_str()),
-        x,
-        card_y(group.id.as_str()),
+        card_x(next.id.as_str()) + 40.,
+        card_x(group.id.as_str()) + 60.,
+        142.,
         &folder.join("group-drop-in.jpg"),
     )
     .await;
     wait_for(app, "drop on group", group_ready_after_save).await;
     assert_eq!(grouped(), order);
     assert!(actions.get_can_undo());
-    println!("Sidebar reordering, group exit and group entry with a pointer passed");
+    println!("Filmstrip reordering, group exit and group entry with a pointer passed");
     // One new photo, two possible identities. Switching the selected person
     // and holding the whole photo must leave both decisions pending.
     let photo: String = review_db
@@ -2389,7 +2388,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     })
     .await;
     assert_eq!(app.get_total(), 1);
-    app.set_assets_sidebar_tab(1);
+    app.set_info_open(true);
     app.invoke_choose(0, false, false);
     wait_for(app, "character actions", || app.get_facts_owner() == 0).await;
     assert!(app
@@ -2407,7 +2406,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     })
     .await;
     assert!(actions.get_op().is_empty(), "{}", actions.get_problem());
-    app.set_assets_sidebar_tab(0);
+    app.set_info_open(false);
     assert_eq!(hub.get_extras(), 1);
     hub.invoke_select("extras".into(), "".into());
     wait_for(app, "extras bucket", || {
@@ -2600,10 +2599,9 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     assert_eq!(hub.get_current().id, first.id);
     assert!(app.get_total() > 0 && app.get_total() == hub.get_current().count);
     capture(app, &folder.join("find-character-gallery.jpg"));
-    assert!(app.get_assets_sidebar_open());
-    app.set_assets_sidebar_tab(1);
+    app.set_info_open(true);
     app.invoke_navigate_back();
-    assert_eq!(app.get_assets_sidebar_tab(), 0);
+    assert!(!app.get_info_open());
     assert_eq!(hub.get_current().id, first.id);
     app.invoke_navigate_back();
     wait_for(app, "parent group after search", arrived).await;

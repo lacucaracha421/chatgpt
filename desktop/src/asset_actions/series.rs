@@ -459,8 +459,6 @@ fn sync(app: &Trial, library: &Rc<Library>, shared: &Shared) -> SharedString {
         ui.set_confirm_count(-1);
         ui.set_has_extras(false);
         ui.set_show_proposals(false);
-        ui.set_hub_open(false);
-        ui.set_hub_query(Default::default());
         ui.set_groups(Default::default());
         ui.set_refs(Default::default());
         ui.set_current(Default::default());
@@ -868,12 +866,12 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
         for (label, n) in [
             ("캐릭터", members),
             ("그룹", groups),
-            ("미등록", i32::from(extras)),
+            ("미지정", i32::from(extras)),
             ("제안", proposals),
             ("폴더", folders),
         ] {
             if n > 0 {
-                parts.push(if label == "미등록" {
+                parts.push(if label == "미지정" {
                     label.to_owned()
                 } else {
                     format!("{label} {n}")
@@ -881,23 +879,6 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
             }
         }
         parts.join(" · ").into()
-    });
-    ui.on_hub_indices(|cards, query| {
-        let q = query.trim().to_lowercase();
-        rows(cards.iter().enumerate().filter_map(|(i, card)| {
-            if !q.is_empty()
-                && !card.name.to_lowercase().contains(&q)
-                && !card.description.to_lowercase().contains(&q)
-            {
-                return None;
-            }
-            Some(i as i32)
-        }))
-    });
-    ui.on_sidebar_indices(|cards| {
-        rows(cards.iter().enumerate().filter_map(|(i, card)| {
-            matches!(card.kind.as_str(), "group" | "character").then_some(i as i32)
-        }))
     });
     ui.on_folder_indices(|folders, ids| {
         let ids = ids.iter().collect::<std::collections::HashSet<_>>();
