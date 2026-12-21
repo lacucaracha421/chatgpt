@@ -31,6 +31,13 @@ Rebuild the native binary once when required. Reuse existing fixtures and
 results for unchanged behavior. For shared changes and releases, follow the
 [repository verification policy](../AGENTS.md#verification) alongside these checks.
 
+Use 설정 → 라이브러리 → 메타데이터 가져오기 to inspect a folder with
+one V3 `lakomics-x-metadata*.json` file. Review skipped files before
+importing. Import reuses classification paths and may replace an exact
+duplicate's source and collection date. The last inspected folder is
+available for another scan in the same library. For the isolated import
+check, use `LAKOMICS_CHECK_TOOLS=metadata` with `--pc-check`.
+
 Set `LAKOMICS_CHECK_WORKS=1` for the collection editor and shelf checks
 within `--pc-check`. They use an isolated catalog with generated works and media.
 

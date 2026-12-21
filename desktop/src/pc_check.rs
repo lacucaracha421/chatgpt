@@ -2,6 +2,8 @@
 #[cfg(feature = "home-account")]
 mod manga;
 #[cfg(feature = "home-account")]
+mod tools;
+#[cfg(feature = "home-account")]
 mod work_editor;
 #[cfg(feature = "home-account")]
 use work_editor::work_editor_check;
@@ -86,6 +88,13 @@ pub fn run(app: &Trial, folder: PathBuf) {
         .await;
         assert_eq!(app.get_previews().row_data(2).unwrap().size().width, 0);
         assert_eq!(app.get_thumb_decodes(), 83);
+        #[cfg(feature = "home-account")]
+        if let Ok(case) = std::env::var("LAKOMICS_CHECK_TOOLS") {
+            tools::check(app, &folder, &case).await;
+            std::fs::write(folder.join("complete.txt"), "PC trial completed\n").unwrap();
+            app.hide().unwrap();
+            return;
+        }
         #[cfg(feature = "home-account")]
         if std::env::var_os("LAKOMICS_CHECK_WORKS").is_some()
             || std::env::var_os("LAKOMICS_CHECK_ARTISTS").is_some()

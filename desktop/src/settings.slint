@@ -1,6 +1,7 @@
 import { BusyDelay } from "busy.slint";
 import { Graphite, SegmentTrack } from "graphite.slint";
 import { Action } from "controls.slint";
+import { PcTools, ToolPanel } from "tools.slint";
 import { Connection, ConnectionPanel } from "connection.slint";
 import { Toggle } from "options.slint";
 import { Comics } from "comics.slint";
@@ -378,7 +379,7 @@ export component SettingsPage inherits Rectangle {
     private property <int> section:initial-section;
     private property <bool> policy;
     private property <bool> catalog-tools;
-    changed section => {policy=false;catalog-tools=false;Connection.close();}
+    changed section => {policy=false;catalog-tools=false;Connection.close();PcTools.close();}
     private property <[string]> sections: ["자주 쓰는 것", "자동 작업", "화면", "라이브러리", "연결", "망가", "정보"];
     private property <[string]> icons: [
         "M8 1L10 5.5L15 6L11 9.5L12.5 14.5L8 12L3.5 14.5L5 9.5L1 6L6 5.5Z",
@@ -398,7 +399,8 @@ export component SettingsPage inherits Rectangle {
     keys := FocusScope {
         enabled: root.pairing-mode == 0;
         key-pressed(e) => {
-            if e.text == Key.Escape && Connection.page!=0 {Connection.back();}
+            if e.text == Key.Escape && PcTools.page!="" {PcTools.back();}
+            else if e.text == Key.Escape && Connection.page!=0 {Connection.back();}
             else if e.text == Key.Escape && root.catalog-tools {root.catalog-tools=false;}
             else if e.text == Key.Escape && root.policy {root.policy=false;}
             else if e.text == Key.Escape {root.back();}
@@ -445,6 +447,8 @@ export component SettingsPage inherits Rectangle {
             Rectangle { y: 51px; height: 1px; background: Graphite.border; }
             content := Rectangle {
                 width: min(800px,parent.width - 56px); y: 70px; height: parent.height - self.y;
+                if PcTools.page != "": ToolPanel {}
+                if PcTools.page == "": Rectangle {
                 if root.section == 0: Rectangle {
                     Heading { y: 0px; label: "모드"; }
                     Toggle { y: 44px; label: "비공개 모드"; hint: "F8"; flip => {root.privacy();} }
@@ -517,6 +521,11 @@ export component SettingsPage inherits Rectangle {
                 if root.section == 3: Rectangle {
                     init=>{if Comics.editable {Comics.local-action("status","");}}
                     Heading { y: 0px; label: "현재 라이브러리"; }
+                    Action {
+                        x: parent.width - 190px; y: 0px; width: 190px; height: 32px;
+                        label: "메타데이터 가져오기"; enabled: PcTools.writable && !root.safe-only && !PcTools.busy;
+                        trigger => {PcTools.open("metadata");}
+                    }
                     if Comics.editable: Rectangle {
                         y:398px; height:110px;
                         Heading { y:0px; label:"망가 폴더"; }
@@ -643,6 +652,7 @@ export component SettingsPage inherits Rectangle {
                     Heading { y: 204px; label: "페이지"; }
                     Choice { y: 240px; label: "여백"; items: ["좁게","보통","넓게"]; selected: Comics.margin-preset; choose(i) => {Comics.margin-preset=i;} }
                     Choice { y: 288px; label: "페이지 간격"; items: ["없음","좁게","넓게"]; selected: Comics.gap-preset; choose(i) => {Comics.gap-preset=i;} }
+                }
                 }
             }
         }

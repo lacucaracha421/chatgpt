@@ -345,6 +345,7 @@ pub fn attach(
         if app.get_allow_asset_edit() {
             crate::archive::attach(app, directory.clone(), writer.clone());
         }
+        crate::pc_tools::attach(app, directory.clone(), writer.clone());
         crate::automation::attach(app, directory, move || get(), recognition.clone());
     }
     #[cfg(feature = "home-account")]

@@ -119,6 +119,7 @@ fn view_settings(app: &Trial) -> Value {
         "duration": app.get_preferred_duration(),
         "info": app.get_preferred_info(),
         "sidebarLibrary": library_key(app),
+        "metadataFolder": app.global::<super::PcTools>().get_recent_folder().as_str(),
         "openedFolders": app.global::<super::IndexTree>().get_opened_folders().iter()
             .map(|id| id.to_string()).collect::<Vec<_>>(),
         "closedAlbums": app.global::<super::IndexTree>().get_closed_albums().iter()
@@ -171,6 +172,10 @@ fn load_view(app: &Trial, path: &Path) {
             .set_postponed_keys(slint::ModelRc::new(slint::VecModel::from(keys)));
     }
     if view["sidebarLibrary"].as_str() == Some(library_key(app).as_str()) {
+        if let Some(folder) = view["metadataFolder"].as_str() {
+            app.global::<super::PcTools>()
+                .set_recent_folder(folder.into());
+        }
         let ids = |field: &str| {
             let values = view[field]
                 .as_array()
@@ -379,7 +384,8 @@ fn restore_window(app: &Trial, path: &Path, view: Option<PathBuf>) {
             }
             let connection = app.global::<super::Connection>();
             let secrets = app.global::<super::Secrets>();
-            if connection.get_busy()
+            if app.global::<super::PcTools>().get_busy()
+                || connection.get_busy()
                 || connection.get_running()
                 || secrets.get_pending()
                 || app.global::<super::Vault>().get_busy()

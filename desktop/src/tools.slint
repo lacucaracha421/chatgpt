@@ -1,0 +1,107 @@
+import { ListView } from "std-widgets.slint";
+import { Graphite } from "graphite.slint";
+import { Action } from "controls.slint";
+
+export struct ToolRow {
+    label: string, detail: string, action: string, verb: string, alternate: string, secondary: string,
+    disabled: bool, warning: bool,
+}
+
+export global PcTools {
+    in property <bool> available;
+    in property <bool> writable;
+    in-out property <string> page;
+    in property <string> heading;
+    in property <string> status;
+    in property <[ToolRow]> rows;
+    in property <bool> busy;
+    in-out property <string> pending;
+    in property <string> question;
+    in property <string> approve;
+    in property <string> recent-folder;
+    callback act(string);
+    public function open(id: string) {
+        if busy && id != page {return;}
+        pending = "";
+        page = id;
+        act("load");
+    }
+    public function close() {
+        pending = "";
+        page = "";
+    }
+    public function back() {
+        if pending != "" {pending = "";}
+        else {close();}
+    }
+    public function submit() {
+        let op = pending;
+        pending = "";
+        if op != "" && !busy {act(op);}
+    }
+}
+
+export component ToolPanel inherits Rectangle {
+    background: Graphite.bg;
+    TouchArea {scroll-event(_) => {return accept;}}
+    Text {
+        x: 0px; y: 0px; width: parent.width - 112px; height: 32px;
+        text: PcTools.heading; color: Graphite.ink; font-size: Graphite.heading; font-weight: 600;
+        vertical-alignment: center; overflow: elide;
+    }
+    Action {
+        x: parent.width - 102px; y: 0px; width: 102px; height: 32px;
+        icon: "M10 3L5 8L10 13"; label: "돌아가기"; trigger => {PcTools.back();}
+    }
+    Text {
+        x: 0px; y: 36px; width: parent.width; height: 48px; text: PcTools.status;
+        color: Graphite.secondary; font-size: Graphite.label; vertical-alignment: center; wrap: word-wrap; overflow: elide;
+    }
+    ListView {
+        x: 0px; y: 92px; height: parent.height - 108px;
+        for row in PcTools.rows: Rectangle {
+            width: parent.width; height: 68px;
+            private property <length> limit: self.width - (row.action == "" ? 12px : row.alternate == "" ? 154px : 282px);
+            Rectangle { y: 0px; height: 1px; background: Graphite.border; }
+            Text {
+                x: 0px; y: row.detail == "" ? 20px : 9px; width: parent.limit; height: 26px; vertical-alignment: center;
+                text: row.label; color: row.warning ? Graphite.danger : Graphite.ink; font-size: Graphite.body; overflow: elide;
+            }
+            if row.detail != "": Text {
+                x: 0px; y: 35px; width: parent.limit; height: 24px; vertical-alignment: center;
+                text: row.detail; color: Graphite.muted; font-size: Graphite.meta; overflow: elide;
+            }
+            if row.alternate != "": Action {
+                x: parent.width - 272px; y: 18px; width: 128px; height: 32px; label: row.secondary;
+                enabled: !PcTools.busy && PcTools.pending == "";
+                trigger => {PcTools.act(row.alternate);}
+            }
+            if row.action != "": Action {
+                x: parent.width - 142px; y: 18px; width: 142px; height: 32px; label: row.verb;
+                enabled: !row.disabled && !PcTools.busy && PcTools.pending == "";
+                trigger => {PcTools.act(row.action);}
+            }
+        }
+    }
+    if PcTools.pending != "": Rectangle {
+        background: #0008;
+        TouchArea {clicked => {PcTools.back();} scroll-event(_) => {return accept;}}
+        Rectangle {
+            width: min(470px,parent.width - 24px); height: 202px; background: Graphite.panel;
+            border-radius: Graphite.dialog-radius; border-color: Graphite.strong; border-width: 1px;
+            TouchArea {}
+            Text {
+                x: 20px; y: 14px; width: parent.width - 40px; height: 116px; text: PcTools.question;
+                wrap: word-wrap; font-size: Graphite.body; color: Graphite.ink; vertical-alignment: center;
+            }
+            Action {
+                x: parent.width - 264px; y: 148px; width: 80px; height: 34px; label: "취소";
+                init => {self.focus();} trigger => {PcTools.back();}
+            }
+            Action {
+                x: parent.width - 180px; y: 148px; width: 160px; height: 34px; label: PcTools.approve;
+                active: true; trigger => {PcTools.submit();}
+            }
+        }
+    }
+}
