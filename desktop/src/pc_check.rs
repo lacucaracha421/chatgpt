@@ -2326,9 +2326,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     );
     wait_for(app, "suggested character form", || !o.get_busy()).await;
     assert_eq!(o.get_mode(), "preview", "{}", o.get_problem());
-    if o.get_count() == 0 {
-        o.invoke_run("outside".into(), -1);
-    }
+    assert!(o.get_outside());
     wait_for(app, "suggested character grid", || {
         !o.get_busy()
             && o.get_candidates()

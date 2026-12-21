@@ -250,6 +250,7 @@ fn present_with_art(app: &Trial, state: &State, prior: &Series) {
         .filter(|r| r.kind != "proposal" && r.cover.size().width > 0)
         .map(|r| (r.id.clone(), r))
         .collect::<std::collections::HashMap<_, _>>();
+    let proposals = tags::cards(ui.get_cards(), state).filter(|_| show);
     ui.set_cards(rows(
         state
             .data
@@ -277,13 +278,7 @@ fn present_with_art(app: &Trial, state: &State, prior: &Series) {
                 }
                 row
             })
-            .chain(
-                state
-                    .proposals
-                    .iter()
-                    .filter(|p| show && !state.postponed.contains(&p.tag))
-                    .map(tags::Proposal::card),
-            ),
+            .chain(proposals),
     ));
 }
 
@@ -429,9 +424,9 @@ fn sync(app: &Trial, library: &Rc<Library>, shared: &Shared) -> SharedString {
         return Default::default();
     }
     ui.invoke_extras_scope(Default::default());
-    st.proposals.clear();
-    ui.set_proposal_count(0);
     if !same {
+        st.proposals.clear();
+        ui.set_proposal_count(0);
         let actions = app.global::<AssetActions>();
         if !actions.get_group_undo().is_empty() {
             actions.set_group_undo(Default::default());

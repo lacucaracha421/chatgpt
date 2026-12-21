@@ -42,6 +42,7 @@ struct State {
     series_name: String,
     photo: usize,
     include_outside: bool,
+    from_sidebar: bool,
     excluded: HashSet<String>,
     groups: Vec<Value>,
     group: Value,
@@ -551,7 +552,7 @@ impl State {
                     .sort_by_key(|item| item["insideSeries"] != true);
                 self.groups = group_options(root, text(&row, "id"))?;
                 self.group = Value::Null;
-                self.include_outside = false;
+                self.include_outside = true;
                 self.excluded.clear();
                 self.link_tag = true;
                 self.series_name = text(&row, "name").to_owned();
@@ -685,6 +686,10 @@ impl State {
                 };
                 let count = call(if op == "merge" { "merge" } else { "register" }, &request)?;
                 self.changed = true;
+                if self.from_sidebar {
+                    self.mode.clear();
+                    return Ok(());
+                }
                 self.mode = "suggest".into();
                 self.preview = Value::Null;
                 self.options.clear();
@@ -1480,6 +1485,11 @@ impl Controller {
                 }
                 owner.session.replace(Some(editor));
             }
+            if state.from_sidebar && state.mode.is_empty() && result.is_ok() {
+                owner.state.replace(state);
+                owner.clear(&app);
+                return;
+            }
             ui.set_busy(false);
             owner.candidates(&ui, &state);
             state.present(&app, images);
@@ -1567,6 +1577,7 @@ pub fn attach(
         }
         owner.state.replace(State {
             mode: "pick".into(),
+            from_sidebar: true,
             scope: scope.to_string(),
             tag: tag.to_string(),
             options: vec![json!({"id":scope.as_str(),"name":name.as_str()})],

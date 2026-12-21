@@ -30,6 +30,31 @@ impl Proposal {
     }
 }
 
+// Keep decoded art across refreshes, even if a newly registered character
+// shifts the proposal rows. The caller clears cards when changing series.
+pub(super) fn cards(
+    current: slint::ModelRc<SeriesCard>,
+    state: &State,
+) -> impl Iterator<Item = SeriesCard> + '_ {
+    let mut art = current
+        .iter()
+        .filter(|row| row.kind == "proposal" && row.cover.size().width > 0)
+        .map(|row| (row.id, (row.cover, row.mosaic)))
+        .collect::<std::collections::HashMap<_, _>>();
+    state
+        .proposals
+        .iter()
+        .filter(|p| !state.postponed.contains(&p.tag))
+        .map(move |p| {
+            let mut row = p.card();
+            if let Some((cover, mosaic)) = art.remove(&row.id) {
+                row.cover = cover;
+                row.mosaic = mosaic;
+            }
+            row
+        })
+}
+
 fn request(
     db: &Library,
     app: &Trial,
@@ -153,14 +178,10 @@ pub(super) fn load(app: &Trial, db: &Library, state: Shared, generation: usize) 
                 if changed {
                     let loaded = cards.iter().take_while(|r| r.kind != "proposal").count();
                     let mut next = cards.iter().take(loaded).collect::<Vec<_>>();
-                    next.extend(
-                        st.proposals
-                            .iter()
-                            .filter(|p| !st.postponed.contains(&p.tag))
-                            .map(Proposal::card),
-                    );
+                    next.extend(self::cards(cards.clone(), &st));
                     ui.set_proposal_count((next.len() - loaded) as i32);
                     ui.set_cards(rows(next.into_iter()));
+                    ui.set_art_revision(ui.get_art_revision().wrapping_add(1));
                 }
             } else {
                 ui.set_proposal_count(

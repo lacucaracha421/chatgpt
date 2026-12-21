@@ -720,6 +720,19 @@ fn read_snapshot(app: &Trial, state: &Rc<RefCell<State>>) {
             Ok((Ok(mut saved), releases, tasks)) => {
                 // Keep the open review's row index stable.
                 if app.get_task_index() < 0 {
+                    // The snapshot only counts photo pairs. Keep the last combined row
+                    // until prepare_reviews has refreshed both photos and proposals.
+                    let mut tasks = tasks;
+                    if app.get_allow_asset_edit() && !app.get_safe_only() {
+                        if let Some(last) =
+                            local_tasks(&app, &[]).into_iter().find(|r| r.0 == "확인")
+                        {
+                            if let Ok(rows) = &mut tasks {
+                                rows.retain(|r| r.0 != "확인");
+                                rows.insert(0, last);
+                            }
+                        }
+                    }
                     attention(&app, tasks);
                     show_queues(&app, &data.plan);
                 }
