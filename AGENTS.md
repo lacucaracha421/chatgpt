@@ -58,8 +58,15 @@ This is the shared entry point for Codex, Gemini and other hosts. Read the neare
 - Use [lakomics-development](.agents/skills/lakomics-development/SKILL.md) to locate components and contracts, and [lakomics-ui](.agents/skills/lakomics-ui/SKILL.md) for the Rust/Slint interface. See the [project skill index](.agents/skills/README.md).
 - When delegation is permitted, assign only independent, substantive work. Parallel edits require disjoint write sets. Serialize overlapping changes. Workers and reviewers never delegate further.
 - The controller owns scope, integration, and final claims. Brief each worker with a bounded goal, context, exact read/write scope, constraints, acceptance criteria, and required evidence.
-- Use supported host tools only. If delegation is unavailable, work inline and state the review scope. Include the revision, existing edits, checks and outstanding decisions in handoffs.
+- Use supported host tools only. If delegation is unavailable, work inline and state the review scope, subject to [UI/UX ownership](#uiux-ownership). Include the revision, existing edits, checks and outstanding decisions in handoffs.
 - For Graphite screens, use the [expanded PC left sidebar](docs/agents/graphite-workspace.md#left-sidebar-reference) as the visual reference for matching controls across the workspace and tablet. Follow [corners by role](docs/agents/graphite-workspace.md#corners-by-role) and the shared tokens. [Top Deck and Cassettepunk](docs/agents/theme-cassettepunk-spec.md) apply only to retained layouts outside Graphite. The tablet theme rollout remains tracked separately.
+
+### UI/UX ownership
+
+- Route UI/UX work to Gemini by default, including the visible part of mixed tasks. Gemini owns user flows, layout, styling, copy, interaction, accessibility, UI implementation and visual revisions. Apply the PC-first and tablet rules above. Keep review-only requests read-only.
+- When Codex coordinates, agree on data, events and screen states before editing. Codex handles backend and domain logic, integration, final review, client checks and commits. Give Gemini the affected UI files and observable acceptance criteria. Request the changed paths, visual evidence where practical and any unverified states. Return design fixes to Gemini.
+- Prefer Antigravity CLI (`agy`) with Orchestrator selected when available. Use a supported workspace editing session with the assigned scope and existing quota safeguards. A Gemini lead session handles UI/UX directly. Do not recursively launch agents. The `gemini-collaboration` consultation helper accepts synthetic briefs only and cannot implement repository changes.
+- If Gemini cannot edit, continue independent work and report the blocker. Leave UI/UX changes pending for Gemini unless the user authorizes a substitute. Distinguish consultation, implementation and verification in the handoff.
 
 ## Verification
 
