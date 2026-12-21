@@ -11,6 +11,7 @@ use std::{
 
 mod metadata;
 mod activity;
+pub(crate) mod pet;
 pub(crate) mod exchange;
 mod uploads;
 mod jobs;
@@ -31,6 +32,7 @@ struct Session {
     activity: activity::Center,
     uploads: uploads::Manager,
     exchange: exchange::Manager,
+    pet: Rc<pet::Controller>,
 }
 
 fn row(
@@ -122,6 +124,7 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
         activity: Default::default(),
         uploads: Default::default(),
         exchange: Default::default(),
+        pet: Default::default(),
     });
     system::bind(&state);
     jobs::attach(app, &state);
@@ -139,6 +142,7 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
             return;
         }
         match ui.get_page().as_str() {
+            "pet" => pet::handle(&app, &state.pet, &action),
             "system" => system::handle(&app, &action),
             "issues" if app.get_allow_asset_edit() => sync_issues::handle(&app, &state, &action),
             "jobs" if app.get_allow_asset_edit() => jobs::handle(&app, &state, &action),

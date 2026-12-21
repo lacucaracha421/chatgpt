@@ -21,6 +21,7 @@ pub mod library;
 pub mod perf_log;
 mod performance;
 mod desktop_pet;
+pub use desktop_pet::native as pc_pet;
 mod pet_archive;
 mod pet_window;
 mod motion;

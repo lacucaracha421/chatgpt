@@ -123,7 +123,7 @@ pub(crate) fn sync(app: &AppHandle, enabled: bool, size: u32) -> Result<(), Stri
 }
 
 #[cfg(windows)]
-fn fullscreen() -> bool {
+pub(crate) fn fullscreen() -> bool {
     use windows_sys::Win32::UI::Shell::{
         SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE,
         QUNS_RUNNING_D3D_FULL_SCREEN,
@@ -139,7 +139,7 @@ fn fullscreen() -> bool {
 }
 
 #[cfg(not(windows))]
-fn fullscreen() -> bool {
+pub(crate) fn fullscreen() -> bool {
     false
 }
 

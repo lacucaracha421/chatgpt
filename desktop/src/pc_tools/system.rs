@@ -15,6 +15,14 @@ thread_local! {
 pub(super) fn bind(state: &Rc<Session>) {
     EDITOR.with(|editor| editor.replace(Rc::downgrade(state)));
 }
+pub(crate) fn pet() -> Option<Rc<super::pet::Controller>> {
+    EDITOR.with(|e| e.borrow().upgrade().map(|s| s.pet.clone()))
+}
+pub(crate) fn finish_pet() {
+    if let Some(controller) = pet() {
+        controller.stop();
+    }
+}
 fn trim() {
     if let Some(owner) = EDITOR
         .with_borrow(|s| s.upgrade())
@@ -218,6 +226,7 @@ fn tray() -> Option<TrayIcon> {
     let menu = Menu::with_items(&[
         &MenuItem::with_id("open", "Lakomics 열기", true, None),
         &MenuItem::with_id("light", "절약 모드 전환", true, None),
+        &MenuItem::with_id("pet", "바탕화면 펫 표시 전환", true, None),
         &MenuItem::with_id("quit", "완전 종료", true, None),
     ])
     .ok()?;
@@ -244,8 +253,15 @@ pub(crate) fn start(app: &Trial) -> System {
     let weak = app.as_weak();
     let timer = Timer::default();
     let mut last = None;
+    let mut restoring_pet = true;
     timer.start(TimerMode::Repeated, Duration::from_millis(220), move || {
         let Some(app) = weak.upgrade() else { return };
+        if restoring_pet {
+            if let Some(controller) = pet() {
+                restoring_pet = false;
+                super::pet::restore(&app, &controller);
+            }
+        }
         for event in TrayIconEvent::receiver().try_iter() {
             if matches!(
                 event,
@@ -262,6 +278,11 @@ pub(crate) fn start(app: &Trial) -> System {
             match event.id.as_ref() {
                 "open" => restore(&app),
                 "light" => handle(&app, "light"),
+                "pet" => {
+                    if let Some(controller) = pet() {
+                        super::pet::handle(&app, &controller, "toggle");
+                    }
+                }
                 "quit" => {
                     quit(&app);
                     return;

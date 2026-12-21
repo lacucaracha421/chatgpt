@@ -17,6 +17,11 @@ export global PcTools {
     in property <[ToolRow]> rows;
     in property <bool> busy;
     in property <int> active-jobs;
+    in property <image> pet-sheet;
+    in property <int> pet-frame;
+    in property <int> pet-row;
+    in property <string> pet-caption;
+    in property <bool> pet-ready;
     in property <int> unread;
     in property <string> peer;
     in property <string> peer-name;
@@ -85,8 +90,29 @@ export component ToolPanel inherits Rectangle {
         label: "전송 설정"; enabled: !PcTools.busy && PcTools.pending == "";
         trigger => {PcTools.act("settings");}
     }
+    if PcTools.page == "pet": Rectangle {
+        x: 0px; y: 42px; width: parent.width; height: 144px;
+        if PcTools.pet-ready: Image {
+            width: 120px; height: 130px; y: 4px; x: 0px;
+            source: PcTools.pet-sheet;
+            source-clip-x: PcTools.pet-frame * 192; source-clip-y: PcTools.pet-row * 208;
+            source-clip-width: 192; source-clip-height: 208;
+        }
+        Text {
+            x: 144px; y: 0px; height: 32px; width: parent.width - 144px;
+            text: PcTools.pet-caption; font-size: Graphite.body; font-weight: 600; color: Graphite.ink;
+            vertical-alignment: center; overflow: elide;
+        }
+        for item[i] in ["이전 동작", "다시 재생", "다음 동작"]: Action {
+            x: 144px + i * min(120px, (parent.width - 144px) / 3); y: 88px;
+            width: min(112px, (parent.width - 144px) / 3 - 6px); height: 34px;
+            label: item; enabled: PcTools.pet-ready && !PcTools.busy;
+            trigger => {PcTools.act(i == 0 ? "prev" : i == 2 ? "next" : "replay");}
+        }
+    }
     Text {
-        x: 0px; y: 36px; width: parent.width; height: 48px; text: PcTools.status;
+        x: PcTools.page == "pet" ? 144px : 0px; y: PcTools.page == "pet" ? 74px : 36px;
+        width: parent.width - self.x; height: 48px; text: PcTools.status;
         color: Graphite.secondary; font-size: Graphite.label; vertical-alignment: center; wrap: word-wrap; overflow: elide;
     }
     if PcTools.input-action != "": Rectangle {
@@ -112,7 +138,7 @@ export component ToolPanel inherits Rectangle {
         }
     }
     ListView {
-        x: 0px; y: PcTools.input-action != "" ? 140px : 92px; height: parent.height - self.y - 16px;
+        x: 0px; y: PcTools.page == "pet" ? 190px : PcTools.input-action != "" ? 140px : 92px; height: parent.height - self.y - 16px;
         for row in PcTools.rows: Rectangle {
             width: parent.width; height: 68px;
             private property <length> limit: self.width - (row.action == "" ? 12px : row.alternate == "" ? 154px : 282px);

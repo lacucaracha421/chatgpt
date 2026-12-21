@@ -4,25 +4,26 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Mutex};
 use tauri::{AppHandle, Emitter, Manager};
 
-const BUILTIN: &str = "kim-pine";
+pub mod native;
+pub const BUILTIN: &str = "kim-pine";
 const CHANGED: &str = "desktop-pet://changed";
 // All changes run on the blocking pool; never hold this lock on the window thread.
 static CHANGES: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct Playback {
-    speed: u16,
-    repeat: bool,
+pub struct Playback {
+    pub speed: u16,
+    pub repeat: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub(crate) struct Settings {
-    enabled: bool,
-    pet_id: String,
-    size: u32,
-    follow_lakomics: bool,
-    motions: BTreeMap<u8, Playback>,
+pub struct Settings {
+    pub enabled: bool,
+    pub pet_id: String,
+    pub size: u32,
+    pub follow_lakomics: bool,
+    pub motions: BTreeMap<u8, Playback>,
 }
 
 impl Default for Settings {
@@ -49,7 +50,11 @@ pub(crate) struct Patch {
 
 impl Settings {
     fn normalize(&mut self, app: &AppHandle) {
-        if self.pet_id != BUILTIN && !pet_archive::exists(app, &self.pet_id) {
+        self.normalize_with(|id| pet_archive::exists(app, id));
+    }
+
+    fn normalize_with(&mut self, exists: impl FnOnce(&str) -> bool) {
+        if self.pet_id != BUILTIN && !exists(&self.pet_id) {
             self.pet_id = BUILTIN.into();
         }
         self.size = self.size.clamp(96, 288);

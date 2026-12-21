@@ -444,6 +444,8 @@ fn restore_window(app: &Trial, path: &Path, view: Option<PathBuf>) {
                 return CloseRequestResponse::KeepWindowShown;
             }
         }
+        #[cfg(feature = "home-account")]
+        crate::pc_tools::system::finish_pet();
         CloseRequestResponse::HideWindow
     });
 }

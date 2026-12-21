@@ -56,6 +56,7 @@ pub(super) async fn check(app: &Trial, folder: &Path, case: &str) {
         "issues" => issues(app, folder, &db).await,
         "jobs" => jobs(app, folder, &db).await,
         "uploads" => uploads(app, folder, &db).await,
+        "pet" => pet(app, folder).await,
         "exchange" => exchange(app, folder).await,
         "exchange-settings" => exchange_settings(app, folder).await,
         "activity" => activity(app, folder, &db).await,
@@ -678,4 +679,86 @@ async fn exchange(app: &Trial, folder: &Path) {
     println!(
         "Multi-file drop and cancel, target filtering, progress and receipt actions passed offline"
     );
+}
+
+async fn pet(app: &Trial, folder: &Path) {
+    use app_lib::pc_activity::Job;
+    use slint::winit_030::winit::event::WindowEvent;
+    let ui = app.global::<PcTools>();
+    let path = folder.join("config/library-machine.json");
+    crate::library::comics::MACHINE_FILE
+        .set(Some(path.clone()))
+        .unwrap();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let ctrl = crate::pc_tools::system::pet().unwrap();
+    app.set_motion_choice(1);
+    ui.invoke_open("pet".into());
+    wait_for(app, "read pet settings", || !ui.get_busy()).await;
+    assert!(ui.get_pet_ready(), "{}", ui.get_status());
+    assert!(!ctrl.live());
+    if let Some(zip) = std::env::var_os("LAKOMICS_CHECK_PET_ZIP") {
+        let _ = crate::drop_preview::event(app, &WindowEvent::DroppedFile(zip.into()));
+        wait_for(app, "import pet", || !ui.get_busy()).await;
+        assert!(
+            ui.get_rows().iter().any(|r| r.action.starts_with("select:")
+                && r.action != "select:kim-pine"
+                && r.disabled),
+            "{}",
+            ui.get_status()
+        );
+    }
+    ui.invoke_act("faster".into());
+    wait_for(app, "playback speed", || !ui.get_busy()).await;
+    ui.invoke_act("repeat".into());
+    wait_for(app, "play once", || !ui.get_busy()).await;
+    assert!(ui.get_pet_caption().contains("125%"));
+    wait_for(app, "last pose", || ui.get_pet_frame() == 5).await;
+    ui.invoke_act("replay".into());
+    wait_for(app, "preview replay", || ui.get_pet_frame() < 2).await;
+    ui.invoke_act("toggle".into());
+    wait_for(app, "show pet", || !ui.get_busy()).await;
+    assert!(ctrl.live(), "{}", ui.get_status());
+    delay(320).await;
+    let initial = ctrl.size().unwrap();
+    ui.invoke_act("smaller".into());
+    wait_for(app, "resize overlay", || {
+        !ui.get_busy()
+            && ctrl
+                .size()
+                .is_some_and(|sz| sz.width > 0 && sz.width < initial.width)
+    })
+    .await;
+    ui.invoke_act("reset".into());
+    delay(430).await;
+    assert!(path.with_file_name("desktop-pet-position.json").exists());
+    let mut job = Job::start("test-work", "pc_job", "로컬 백업", None);
+    delay(400).await;
+    assert_eq!(
+        ctrl.motion(),
+        Some(0),
+        "Short work should not interrupt the pet"
+    );
+    wait_for(app, "pet working", || ctrl.motion() == Some(7)).await;
+    ui.invoke_act("next".into());
+    assert_eq!(ui.get_pet_row(), 8);
+    assert_eq!(ctrl.motion(), Some(7));
+    delay(100).await;
+    capture(app, &folder.join("pet.jpg"));
+    job.complete(&Ok::<(), &str>(()));
+    wait_for(app, "pet completion", || ctrl.motion() == Some(8)).await;
+    ui.invoke_act("follow".into());
+    wait_for(app, "unlink activity", || {
+        !ui.get_busy() && ctrl.motion() == Some(0)
+    })
+    .await;
+    ui.invoke_act("toggle".into());
+    wait_for(app, "hide pet", || !ui.get_busy()).await;
+    assert!(!ctrl.live());
+    let persisted: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    let pet = &persisted["desktopPet"];
+    assert_eq!(pet["size"], 144);
+    assert_eq!(pet["motions"]["7"]["speed"], 125);
+    assert_eq!(pet["motions"]["7"]["repeat"], false);
+    assert_eq!(pet["enabled"], false);
+    println!("Pet overlay, position, per-motion settings and task feedback passed");
 }

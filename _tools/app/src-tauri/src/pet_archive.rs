@@ -29,11 +29,11 @@ struct Manifest {
 }
 
 #[derive(Serialize, Deserialize)]
-pub(crate) struct PetInfo {
-    id: String,
-    name: String,
-    description: String,
-    rows: u32,
+pub struct PetInfo {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub rows: u32,
 }
 
 fn directory(app: &AppHandle) -> Result<PathBuf, String> {
@@ -75,7 +75,7 @@ fn entry(zip: &mut ZipArchive<BufReader<File>>, name: &str, limit: u64) -> Resul
     bounded(file, limit).map_err(|_| BAD_ZIP.into())
 }
 
-fn validate_sheet(sheet: &[u8]) -> Result<u32, String> {
+fn decode_sheet(sheet: &[u8]) -> Result<(u32, image::RgbaImage), String> {
     let format = image::guess_format(sheet).map_err(|_| BAD_SHEET)?;
     if !matches!(format, ImageFormat::WebP | ImageFormat::Png) {
         return Err(BAD_SHEET.into());
@@ -105,7 +105,16 @@ fn validate_sheet(sheet: &[u8]) -> Result<u32, String> {
             }
         }
     }
-    Ok(rows)
+    Ok((rows, rgba))
+}
+
+pub(crate) fn pc_sheet(dir: &Path, id: &str) -> Option<image::RgbaImage> {
+    if !valid_id(id) {
+        return None;
+    }
+    let bytes = bounded(File::open(dir.join(id)).ok()?, MAX_SHEET).ok()?;
+    let (_, image) = decode_sheet(&bytes).ok()?;
+    Some(image)
 }
 
 fn save(path: &Path, data: &[u8]) -> Result<(), String> {
@@ -116,7 +125,7 @@ fn save(path: &Path, data: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-fn import(dir: &Path, path: &Path) -> Result<PetInfo, String> {
+pub(crate) fn import(dir: &Path, path: &Path) -> Result<PetInfo, String> {
     if !path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
@@ -160,7 +169,7 @@ fn import(dir: &Path, path: &Path) -> Result<PetInfo, String> {
         &format!("{base}{}", relative.trim_start_matches("./")),
         MAX_SHEET,
     )?;
-    let rows = validate_sheet(&sheet)?;
+    let (rows, _) = decode_sheet(&sheet)?;
     let id = Sha256::digest(&sheet)
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -186,7 +195,7 @@ fn import(dir: &Path, path: &Path) -> Result<PetInfo, String> {
     Ok(pet)
 }
 
-fn list(dir: &Path) -> Result<Vec<PetInfo>, String> {
+pub(crate) fn list(dir: &Path) -> Result<Vec<PetInfo>, String> {
     let files = match fs::read_dir(dir) {
         Ok(files) => files,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),

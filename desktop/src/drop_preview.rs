@@ -79,6 +79,24 @@ fn preview(path: &Path) -> Option<Preview> {
 pub fn event(app: &Trial, event: &WindowEvent) -> EventResult {
     #[cfg(feature = "home-account")]
     if app.get_settings_open()
+        && app.global::<crate::PcTools>().get_page() == "pet"
+        && matches!(
+            event,
+            WindowEvent::DroppedFile(_)
+                | WindowEvent::HoveredFile(_)
+                | WindowEvent::HoveredFileCancelled
+        )
+    {
+        if let WindowEvent::DroppedFile(path) = event {
+            if !app.get_private_mode() {
+                app.global::<crate::PcTools>()
+                    .invoke_act(format!("import:{}", path.display()).into());
+            }
+        }
+        return EventResult::PreventDefault;
+    }
+    #[cfg(feature = "home-account")]
+    if app.get_settings_open()
         && app.global::<crate::PcTools>().get_page() == "exchange"
         && matches!(
             event,
