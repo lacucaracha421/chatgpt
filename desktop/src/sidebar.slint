@@ -142,6 +142,9 @@ export component Sidebar inherits Rectangle {
     callback memos();
     in property <bool> server-enabled;
     callback status();
+    in property <bool> exchange-enabled;
+    in property <int> unread;
+    callback exchange();
     in property <bool> more-enabled;
     in property <bool> more-active;
     callback more-menu();
@@ -299,14 +302,17 @@ export component Sidebar inherits Rectangle {
         x: root.collapsed ? 11px : 8px + index * (root.tool-width + root.tool-gap);
         y: root.foot + 9px + (root.collapsed ? index * 34px : 0px);
         width: index == 3 ? 30px : root.tool-width; height: 30px;
-        label: entry.name; enabled: root.available && (index == 0 || (index == 2 && root.server-enabled) || (index == 3 && root.more-enabled));
+        label: entry.name; enabled: root.available && (index == 0 || (index == 1 && root.exchange-enabled) || (index == 2 && root.server-enabled) || (index == 3 && root.more-enabled));
         selected: (index == 0 && root.notes) || (index == 3 && root.more-active);
         busy: root.loading;
-        activate => {if index == 3 {root.more-menu();} else if index == 2 {root.status();} else {root.memos();}}
+        activate => {if index == 3 {root.more-menu();} else if index == 2 {root.status();} else if index == 1 {root.exchange();} else {root.memos();}}
         shortcut(e) => {root.shortcut(e)}
         Glyph {
             x: (parent.width - self.width - (root.show-tools && index < 3 ? 26px : 0px)) / 2;
             width: 16px; height: 16px; commands: entry.icon;
+        }
+        if index == 1 && root.unread > 0: Rectangle {
+            x: parent.width - 9px; y: 3px; width: 6px; height: 6px; border-radius: 3px; background: Graphite.focus;
         }
         if root.show-tools && index < 3: Text {
             x: (parent.width - 42px) / 2 + 20px;

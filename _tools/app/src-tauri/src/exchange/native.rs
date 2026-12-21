@@ -102,3 +102,50 @@ pub fn refresh() -> Result<(), String> {
     wake_receiver();
     Ok(())
 }
+
+pub use super::{Availability, DeviceView, OutgoingRow, IncomingRow, ReceivedRow, Snapshot};
+
+pub fn view(seen: bool) -> Result<Snapshot, String> {
+    let host = active()?;
+    if seen {
+        mark_seen();
+    }
+    Ok(current_snapshot(host))
+}
+pub fn send(paths: Vec<PathBuf>, device: String) -> Result<usize, String> {
+    let host = active()?;
+    context(host).map_err(|e| e.message.unwrap_or_else(|| "서버 연결 확인 필요".into()))?;
+    if lock().availability.state != "ready" {
+        return Err("전송 서버 연결 확인 필요".into());
+    }
+    enqueue(paths, Some(device))
+}
+pub fn control(verb: &str, id: &str) -> Result<(), String> {
+    active()?;
+    let current = snapshot(&lock(), None);
+    let out = current.outgoing.iter().find(|r| r.transfer_id == id);
+    let incoming = current.incoming.iter().find(|r| r.transfer_id == id);
+    match verb {
+        "cancel" if out.is_some_and(|r| r.cancellable && r.state != "failed") => cancel(id.into()),
+        "clear" if out.is_some_and(|r| r.cancellable && r.state == "failed") => cancel(id.into()),
+        "decline" if incoming.is_some() => cancel(id.into()),
+        "retry"
+            if out.is_some_and(|r| r.retryable)
+                || incoming.is_some_and(|r| r.state == "failed") =>
+        {
+            retry(id.into())
+        }
+        _ => return Err("전송 상태 변경됨 · 새로고침 필요".into()),
+    }
+    Ok(())
+}
+pub fn receipt(id: &str) -> Result<PathBuf, String> {
+    active()?;
+    received_path(id)
+}
+pub fn folder() -> Result<PathBuf, String> {
+    let path = save_dir(active()?).ok_or("다운로드 폴더 확인 필요")?;
+    fs::create_dir_all(&path).map_err(|_| "다운로드 폴더 생성 실패")?;
+    mark_seen();
+    Ok(path)
+}

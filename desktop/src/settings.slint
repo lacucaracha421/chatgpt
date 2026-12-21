@@ -439,7 +439,7 @@ export component SettingsPage inherits Rectangle {
             x: root.rail; width: parent.width - self.x;
             WindowMoveArea { x: 0px; y: 0px; width: parent.width - 108px; height: Graphite.title-height; }
             Text {
-                x: 22px; y: 0px; height: Graphite.title-height; text: root.sections[root.section]; font-weight: 600;
+                x: 22px; y: 0px; height: Graphite.title-height; text: PcTools.page == "exchange" || PcTools.page == "exchange-settings" ? "기기 간 전송" : root.sections[root.section]; font-weight: 600;
                 font-size: Graphite.heading; color: Graphite.ink; vertical-alignment: center;
             }
             for name[i] in ["창 최소화",root.expanded ? "이전 크기로":"창 최대화","창 닫기"]: Action {

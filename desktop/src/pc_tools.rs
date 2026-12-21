@@ -30,6 +30,7 @@ struct Session {
     jobs: jobs::Manager,
     activity: activity::Center,
     uploads: uploads::Manager,
+    exchange: exchange::Manager,
 }
 
 fn row(
@@ -120,11 +121,13 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
         jobs: Default::default(),
         activity: Default::default(),
         uploads: Default::default(),
+        exchange: Default::default(),
     });
     system::bind(&state);
     jobs::attach(app, &state);
     activity::attach(app, &state);
     uploads::attach(app, &state);
+    exchange::attach(app, &state);
     let ui = app.global::<PcTools>();
     ui.set_available(true);
     ui.set_writable(app.get_allow_asset_edit());
@@ -140,6 +143,7 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
             "issues" if app.get_allow_asset_edit() => sync_issues::handle(&app, &state, &action),
             "jobs" if app.get_allow_asset_edit() => jobs::handle(&app, &state, &action),
             "uploads" if app.get_allow_asset_edit() => uploads::handle(&app, &state, &action),
+            "exchange" => exchange::handle(&app, &state, &action),
             "exchange-settings" => exchange::settings(&app, &action),
             "activity" => activity::handle(&app, &state, &action),
             "library" => switch::handle(&app, &state, &action),

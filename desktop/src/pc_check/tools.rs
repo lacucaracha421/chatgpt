@@ -56,6 +56,7 @@ pub(super) async fn check(app: &Trial, folder: &Path, case: &str) {
         "issues" => issues(app, folder, &db).await,
         "jobs" => jobs(app, folder, &db).await,
         "uploads" => uploads(app, folder, &db).await,
+        "exchange" => exchange(app, folder).await,
         "exchange-settings" => exchange_settings(app, folder).await,
         "activity" => activity(app, folder, &db).await,
         "metadata" => metadata(app, folder, &db).await,
@@ -552,4 +553,129 @@ async fn exchange_settings(app: &Trial, folder: &Path) {
     assert!(ui.get_value().is_empty());
     assert_eq!(api::revision(), 0);
     println!("Isolated key, removal and private-network prompts cancelled without a host");
+}
+
+async fn exchange(app: &Trial, folder: &Path) {
+    use app_lib::pc_exchange::{
+        Availability, DeviceView, Snapshot, OutgoingRow, IncomingRow, ReceivedRow, revision,
+    };
+    use slint::winit_030::winit::event::WindowEvent;
+    let ui = app.global::<PcTools>();
+    app.invoke_show_exchange();
+    assert_eq!(ui.get_page(), "exchange");
+    assert_eq!(revision(), 0);
+    app.set_server_ready(true);
+    let at = Some("2026-12-20T02:00:00Z".to_owned());
+    let peer = Some("tablet".to_owned());
+    let device = Some("태블릿".to_owned());
+    let mut view = Snapshot {
+        self_name: Some("이 PC".into()),
+        availability: Availability {
+            state: "ready",
+            message: None,
+            needs_token: false,
+        },
+        devices: vec![
+            DeviceView {
+                device_id: "tablet".into(),
+                name: "태블릿".into(),
+                kind: "tablet".into(),
+            },
+            DeviceView {
+                device_id: "phone".into(),
+                name: "휴대폰".into(),
+                kind: "phone".into(),
+            },
+        ],
+        received: vec![ReceivedRow {
+            transfer_id: "landed".into(),
+            batch_id: None,
+            from_device: peer.clone(),
+            from_name: device.clone(),
+            file_name: "풍경.jpg".into(),
+            size_bytes: 234114,
+            received_at: at.clone().unwrap(),
+            exists: true,
+            route: Some("lan"),
+        }],
+        incoming: vec![IncomingRow {
+            transfer_id: "receive".into(),
+            batch_id: None,
+            from_device: peer.clone(),
+            from_name: device.clone(),
+            created_at: at.clone(),
+            file_name: "그림 모음.zip".into(),
+            size_bytes: 536870912,
+            done: 134217728,
+            state: "downloading",
+            message: None,
+        }],
+        outgoing: vec![OutgoingRow {
+            transfer_id: "send".into(),
+            batch_id: None,
+            to_device: peer,
+            to_name: device,
+            created_at: at,
+            file_name: "사진.png".into(),
+            size_bytes: 463444,
+            done: 0,
+            state: "failed",
+            message: Some("네트워크 연결 끊김".into()),
+            note: None,
+            retryable: true,
+            cancellable: true,
+            route: None,
+        }],
+        token_configured: true,
+        unseen: 0,
+        folder: Some("다운로드 / Lakomics".into()),
+    };
+    let mut other = view.outgoing[0].clone();
+    other.transfer_id = "other".into();
+    other.file_name = "제외.jpg".into();
+    other.to_device = Some("phone".into());
+    view.outgoing.push(other);
+    let render = crate::pc_tools::exchange::render;
+    render(app, view.clone(), "");
+    let rows = || ui.get_rows().iter().collect::<Vec<_>>();
+    assert!(!rows().iter().any(|r| r.label.contains("제외.jpg")));
+    assert!(rows().iter().any(|r| r.detail.contains("25%")));
+    assert!(rows()
+        .iter()
+        .any(|r| r.action == "open:landed" && r.alternate == "reveal:landed"));
+    assert!(rows()
+        .iter()
+        .any(|r| r.action == "retry:send" && r.alternate == "clear:send"));
+    delay(100).await;
+    capture(app, &folder.join("exchange.jpg"));
+    for op in ["open:landed", "decline:receive", "clear:send"] {
+        ui.invoke_act(op.into());
+        assert_eq!(ui.get_pending().as_str(), format!("confirm:{op}"));
+        ui.invoke_back();
+    }
+    let file = folder.join("메모.txt");
+    let sub = folder.join("앨범");
+    fs::write(&file, b"test").unwrap();
+    fs::create_dir(&sub).unwrap();
+    for p in [&file, &sub] {
+        let _ = crate::drop_preview::event(app, &WindowEvent::DroppedFile(p.clone()));
+    }
+    assert_eq!(ui.get_pending(), "send");
+    assert!(ui.get_question().contains("태블릿") && ui.get_question().contains("2개"));
+    delay(100).await;
+    capture(app, &folder.join("send.jpg"));
+    ui.invoke_back();
+    assert!(file.is_file() && sub.is_dir());
+    ui.set_inbox_only(true);
+    render(app, view.clone(), "");
+    assert!(!rows().iter().any(|r| r.action == "retry:send"));
+    ui.set_inbox_only(false);
+    ui.set_peer("phone".into());
+    render(app, view, "");
+    assert!(rows().iter().any(|r| r.label.contains("제외.jpg")));
+    assert!(!rows().iter().any(|r| r.action == "open:landed"));
+    assert_eq!(revision(), 0);
+    println!(
+        "Multi-file drop and cancel, target filtering, progress and receipt actions passed offline"
+    );
 }

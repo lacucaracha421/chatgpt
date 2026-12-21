@@ -326,11 +326,11 @@ struct PendingCancel {
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct Availability {
+pub struct Availability {
     /// `starting`, `ready`, `offline` (retrying) or `unavailable` (needs the user).
-    state: &'static str,
-    message: Option<String>,
-    needs_token: bool,
+    pub state: &'static str,
+    pub message: Option<String>,
+    pub needs_token: bool,
 }
 
 impl Availability {
@@ -451,82 +451,82 @@ fn jitter(max: Duration) -> Duration {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct DeviceView {
-    device_id: String,
-    name: String,
-    kind: String,
+pub struct DeviceView {
+    pub device_id: String,
+    pub name: String,
+    pub kind: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct OutgoingRow {
-    transfer_id: String,
+pub struct OutgoingRow {
+    pub transfer_id: String,
     /// Files sent together share it (server rows of older servers may lack it).
-    batch_id: Option<String>,
+    pub batch_id: Option<String>,
     /// The receiving device.
-    to_device: Option<String>,
-    file_name: String,
-    size_bytes: u64,
-    to_name: Option<String>,
+    pub to_device: Option<String>,
+    pub file_name: String,
+    pub size_bytes: u64,
+    pub to_name: Option<String>,
     /// `queued`, `zipping`, `hashing`, `uploading`, `waiting`, `delivered`, `expired`,
     /// `cancelled`, `interrupted` or `failed`.
-    state: &'static str,
-    done: u64,
-    message: Option<String>,
+    pub state: &'static str,
+    pub done: u64,
+    pub message: Option<String>,
     /// Extra information that is not a failure (files left out of a folder zip).
-    note: Option<String>,
-    retryable: bool,
-    cancellable: bool,
-    created_at: Option<String>,
+    pub note: Option<String>,
+    pub retryable: bool,
+    pub cancellable: bool,
+    pub created_at: Option<String>,
     /// How a direct send travelled (`lan` or `tailscale`); absent for the server path.
     #[serde(skip_serializing_if = "Option::is_none")]
-    route: Option<&'static str>,
+    pub route: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct IncomingRow {
-    transfer_id: String,
-    batch_id: Option<String>,
-    from_device: Option<String>,
-    created_at: Option<String>,
-    file_name: String,
-    size_bytes: u64,
-    from_name: Option<String>,
+pub struct IncomingRow {
+    pub transfer_id: String,
+    pub batch_id: Option<String>,
+    pub from_device: Option<String>,
+    pub created_at: Option<String>,
+    pub file_name: String,
+    pub size_bytes: u64,
+    pub from_name: Option<String>,
     /// `downloading` or `failed`.
-    state: &'static str,
-    done: u64,
-    message: Option<String>,
+    pub state: &'static str,
+    pub done: u64,
+    pub message: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ReceivedRow {
-    transfer_id: String,
-    batch_id: Option<String>,
-    from_device: Option<String>,
-    file_name: String,
-    size_bytes: u64,
-    from_name: Option<String>,
-    received_at: String,
-    exists: bool,
+pub struct ReceivedRow {
+    pub transfer_id: String,
+    pub batch_id: Option<String>,
+    pub from_device: Option<String>,
+    pub file_name: String,
+    pub size_bytes: u64,
+    pub from_name: Option<String>,
+    pub received_at: String,
+    pub exists: bool,
     /// How a direct transfer arrived (`lan` or `tailscale`); absent for the server path.
     #[serde(skip_serializing_if = "Option::is_none")]
-    route: Option<&'static str>,
+    pub route: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct Snapshot {
-    availability: Availability,
-    self_name: Option<String>,
-    devices: Vec<DeviceView>,
-    outgoing: Vec<OutgoingRow>,
-    incoming: Vec<IncomingRow>,
-    received: Vec<ReceivedRow>,
-    unseen: usize,
-    folder: Option<String>,
-    token_configured: bool,
+pub struct Snapshot {
+    pub availability: Availability,
+    pub self_name: Option<String>,
+    pub devices: Vec<DeviceView>,
+    pub outgoing: Vec<OutgoingRow>,
+    pub incoming: Vec<IncomingRow>,
+    pub received: Vec<ReceivedRow>,
+    pub unseen: usize,
+    pub folder: Option<String>,
+    pub token_configured: bool,
 }
 
 fn outbox_row(transfer: &Transfer, note: Option<&String>) -> OutgoingRow {
@@ -2675,6 +2675,10 @@ pub(crate) async fn exchange_send(
     paths: Vec<String>,
     to_device: Option<String>,
 ) -> Result<usize, String> {
+    enqueue(paths.into_iter().map(PathBuf::from).collect(), to_device)
+}
+
+fn enqueue(paths: Vec<PathBuf>, to_device: Option<String>) -> Result<usize, String> {
     let (target, target_name) = {
         let state = lock();
         let others: Vec<&Device> = state
@@ -2694,8 +2698,7 @@ pub(crate) async fn exchange_send(
     };
     // Read metadata before taking the lock. Each folder becomes one zip.
     let mut files = Vec::new();
-    for raw in paths {
-        let path = PathBuf::from(&raw);
+    for path in paths {
         let Ok(meta) = fs::metadata(&path) else {
             continue;
         };
@@ -2762,6 +2765,9 @@ pub(crate) async fn exchange_send(
 /// is downloading.
 #[tauri::command]
 pub(crate) async fn exchange_cancel(transfer_id: String) {
+    cancel(transfer_id);
+}
+fn cancel(transfer_id: String) {
     {
         let mut state = lock();
         if let Some(index) = state
@@ -2811,6 +2817,9 @@ pub(crate) async fn exchange_cancel(transfer_id: String) {
 
 #[tauri::command]
 pub(crate) async fn exchange_retry(transfer_id: String) {
+    retry(transfer_id);
+}
+fn retry(transfer_id: String) {
     {
         let mut state = lock();
         if let Some(job) = state.jobs.iter_mut().find(|job| {
@@ -3464,6 +3473,48 @@ mod tests {
         assert!(availability.needs_token);
         assert_eq!(availability.message.as_deref(), Some(TOKEN_REQUIRED));
         assert_eq!(availability_for(&ApiError::Network).0.state, "offline");
+    }
+
+    #[test]
+    fn native_exchange_drop_queues_one_target_and_cancels_without_touching_sources() {
+        // No worker or credentials. Restore process state after exercising the real journal.
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join(STATE_FILE);
+        let photo = temp.path().join("사진.png");
+        let album = temp.path().join("앨범");
+        fs::write(&photo, b"image").unwrap();
+        fs::create_dir(&album).unwrap();
+        let old = {
+            let mut s = lock();
+            let prev = (
+                s.path.replace(path.clone()),
+                std::mem::take(&mut s.stored),
+                std::mem::take(&mut s.devices),
+            );
+            s.devices = vec![
+                lan_device("one", false, false),
+                lan_device("two", false, false),
+            ];
+            prev
+        };
+        assert_eq!(
+            enqueue(vec![photo.clone(), album.clone()], Some("two".into())).unwrap(),
+            2
+        );
+        let saved = Stored::load(&path);
+        assert_eq!(saved.sends.len(), 2);
+        assert_eq!(saved.sends[0].batch_id, saved.sends[1].batch_id);
+        assert!(saved.sends.iter().all(|r| r.to_device == "two"));
+        assert_eq!(saved.sends[1].folder.as_ref(), Some(&album));
+        assert_eq!(saved.sends[1].file_name, "앨범.zip");
+        for item in saved.sends {
+            cancel(item.transfer_id);
+        }
+        assert!(Stored::load(&path).sends.is_empty());
+        assert!(photo.is_file() && album.is_dir());
+        let mut s = lock();
+        s.cancels.clear();
+        (s.path, s.stored, s.devices) = old;
     }
 
     #[test]

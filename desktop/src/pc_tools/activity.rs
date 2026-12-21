@@ -20,6 +20,7 @@ fn group(a: &Activity) -> usize {
 }
 fn route(a: &Activity) -> Option<&'static str> {
     match a.kind.as_str() {
+        "transfer_send" | "transfer_receive" => Some("exchange"),
         "pc_backup" => Some("backups"),
         "metadata_import" => Some("metadata"),
         "cloud_upload" | "cloud_upload_problem" => Some("uploads"),

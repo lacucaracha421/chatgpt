@@ -1342,6 +1342,11 @@ export component Trial inherits Window {
         else if cleanup-page==1 {Similarity.leave();}
         else if cleanup-page==2 || cleanup-page==4 {Recovery.leave();}
     }
+    public function show-exchange() {
+        if !PcTools.available || PcTools.busy || safe-only || private-mode {return;}
+        show-settings();
+        if settings-open {PcTools.open("exchange");}
+    }
     function show-settings() {
         if !library || private-mode || drop-open || current>=0 || board-open || cleanup-page!=0
             || release-open || work-dialog || Comics.page>=0 || memo-open || confirm-sync || memo-failed {return;}
@@ -1725,6 +1730,9 @@ export component Trial inherits Window {
         memos => {root.show-board();}
         server-enabled: root.server-enabled;
         status => {root.cancel-peek();root.server-panel=true;keys.focus();}
+        exchange-enabled: PcTools.available && !PcTools.busy && !root.safe-only && !root.board-open;
+        unread: root.safe-only || root.private-mode ? 0 : PcTools.unread;
+        exchange => {root.show-exchange();}
         more-enabled: root.library && !root.board-open;
         more-active: root.more-menu || root.cleanup-page>0;
         more-menu => {root.cancel-peek();root.more-menu=true;keys.focus();}

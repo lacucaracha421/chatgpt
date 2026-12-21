@@ -17,6 +17,12 @@ export global PcTools {
     in property <[ToolRow]> rows;
     in property <bool> busy;
     in property <int> active-jobs;
+    in property <int> unread;
+    in property <string> peer;
+    in property <string> peer-name;
+    in property <bool> can-send;
+    in property <bool> inbox-only;
+    in-out property <bool> exchange-return;
     in-out property <string> pending;
     in property <string> question;
     in property <string> approve;
@@ -43,9 +49,11 @@ export global PcTools {
         pending = "";
         reset-input();
         page = "";
+        exchange-return = false;
     }
     public function back() {
         if pending != "" {pending = "";}
+        else if page == "exchange-settings" && exchange-return {open("exchange");}
         else {close();}
     }
     public function submit() {
@@ -59,13 +67,23 @@ export component ToolPanel inherits Rectangle {
     background: Graphite.bg;
     TouchArea {scroll-event(_) => {return accept;}}
     Text {
-        x: 0px; y: 0px; width: parent.width - 112px; height: 32px;
+        x: 0px; y: 0px; width: parent.width - (PcTools.page == "exchange" ? 328px : 112px); height: 32px;
         text: PcTools.heading; color: Graphite.ink; font-size: Graphite.heading; font-weight: 600;
         vertical-alignment: center; overflow: elide;
     }
     Action {
         x: parent.width - 102px; y: 0px; width: 102px; height: 32px;
         icon: "M10 3L5 8L10 13"; label: "돌아가기"; trigger => {PcTools.back();}
+    }
+    if PcTools.page == "exchange": Action {
+        x: parent.width - 318px; y: 0px; width: 102px; height: 32px;
+        label: "새로고침"; enabled: !PcTools.busy && PcTools.pending == "";
+        trigger => {PcTools.act("reload");}
+    }
+    if PcTools.page == "exchange": Action {
+        x: parent.width - 210px; y: 0px; width: 102px; height: 32px;
+        label: "전송 설정"; enabled: !PcTools.busy && PcTools.pending == "";
+        trigger => {PcTools.act("settings");}
     }
     Text {
         x: 0px; y: 36px; width: parent.width; height: 48px; text: PcTools.status;

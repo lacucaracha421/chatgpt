@@ -77,6 +77,24 @@ fn preview(path: &Path) -> Option<Preview> {
 }
 
 pub fn event(app: &Trial, event: &WindowEvent) -> EventResult {
+    #[cfg(feature = "home-account")]
+    if app.get_settings_open()
+        && app.global::<crate::PcTools>().get_page() == "exchange"
+        && matches!(
+            event,
+            WindowEvent::DroppedFile(_)
+                | WindowEvent::HoveredFile(_)
+                | WindowEvent::HoveredFileCancelled
+        )
+    {
+        if let WindowEvent::DroppedFile(path) = event {
+            if !app.get_private_mode() && !app.get_safe_only() {
+                app.global::<crate::PcTools>()
+                    .invoke_act(format!("drop:{}", path.display()).into());
+            }
+        }
+        return EventResult::PreventDefault;
+    }
     if app.get_board_open()
         && app.global::<crate::NoteUI>().get_editing()
         && matches!(
