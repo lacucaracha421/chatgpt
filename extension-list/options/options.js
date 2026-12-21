@@ -271,18 +271,22 @@
   function relationships() {
     const x = provider(translation.model), image = provider(translation.imageModel);
     const yt = ytProvider($("youtube-model")?.value || youtube.model);
+    const ytGlossaryModel = $("youtube-glossaryModel")?.value || youtube.glossaryModel || "";
+    const ytGlossaryProvider = ytGlossaryModel ? ytProvider(ytGlossaryModel) : null;
     keyMeta("translation-model-key-meta", x);
     keyMeta("translation-fallback-key-meta", provider(translation.fallbackModel), Boolean(translation.fallbackModel));
     keyMeta("image-model-key-meta", image, imageOptions.imageEnabled);
     keyMeta("translation-enabled-key-meta", x, $("translation-enabled").checked && !hasKey(x));
     keyMeta("youtube-enabled-key-meta", yt, $("youtube-enabled").checked && !hasKey(yt), `${providerLabel(yt)} `);
     keyMeta("youtube-model-key-meta", yt);
+    keyMeta("youtube-glossaryModel-key-meta", ytGlossaryProvider, Boolean(ytGlossaryProvider));
     const glossaryRow = $("youtube-glossarySonnet")?.closest(".row");
     if (glossaryRow) glossaryRow.hidden = yt !== "anthropic";
     const uses = [
       ["X 번역", x, $("translation-enabled").checked],
       ["보조 모델", translation.fallbackModel ? provider(translation.fallbackModel) : null, $("translation-enabled").checked],
       ["이미지 번역", image, imageOptions.imageEnabled], ["YouTube 자막", yt, $("youtube-enabled").checked],
+      ["YouTube 용어 목록", ytGlossaryProvider, $("youtube-enabled").checked && Boolean(ytGlossaryProvider)],
     ];
     let needed = false;
     for (const p of PROVIDERS) {
@@ -441,7 +445,7 @@
     $("image-count").textContent = `${imageOptions.excludedHosts.length}개`; relationships();
   }
   const youtubeChecks = ["enabled", "translate", "localAsr", "speakerColors", "speakers", "glossarySonnet", "showOriginal", "rolling"];
-  const youtubeSelects = ["model", "register", "fontScale", "position"];
+  const youtubeSelects = ["model", "glossaryModel", "register", "fontScale", "position"];
   function subtitlePreview() {
     const node = $("youtube-preview"); node.style.setProperty("--fs", $("youtube-fontScale").value);
     node.classList.toggle("raised", $("youtube-position").value === "raised");

@@ -311,7 +311,7 @@ test('options save/load every YouTube field, share dictionary, and show server c
   const doc = first.window.document;
   assert.equal(doc.getElementById('youtube-clear-server-row').hidden, true);
   const fields = { enabled: false, model: 'claude-sonnet-5-5', translate: false, register: 'banmal',
-    speakers: true, glossarySonnet: true, fontScale: 1.3, position: 'raised', showOriginal: true, rolling: false, localAsr: false, speakerColors: false };
+    speakers: true, glossarySonnet: true, glossaryModel: 'gemini:gemini-4-hydrogen', fontScale: 1.3, position: 'raised', showOriginal: true, rolling: false, localAsr: false, speakerColors: false };
   for (const [key, value] of Object.entries(fields)) {
     const node = doc.getElementById('youtube-' + key);
     if (typeof value === 'boolean') node.checked = value; else node.value = String(value);

@@ -26,7 +26,8 @@ async function fixture({ key = true, settings = {}, video = false, collector = t
   };
   const image = w.document.querySelector('img'), text = w.document.querySelector('p');
   image.getBoundingClientRect = () => ({ left: 100, right: 300, top: 50, bottom: 250, width: 200, height: 200 });
-  let midpointTarget = image, settingsChanged;
+  let midpointTarget = image;
+  const settingsListeners = [];
   w.document.elementFromPoint = (x, y) => { f.midpoint = { x, y }; return midpointTarget; };
   const candidate = { element: image, source: 'generic', type: video ? 'video' : 'image', mediaUrl: image.src, sourceUrl: w.location.href };
   w.LakomicsForumSource = { findCandidate: target => collector && target === image ? candidate : null, findGenericCandidate: () => null };
@@ -36,7 +37,7 @@ async function fixture({ key = true, settings = {}, video = false, collector = t
     if (message.type === 'collector:state') return { ok: true, state: { classifications: { entries: [{ id: 'one', name: 'One', parentId: null }] }, profile: { preferences: { autoLikeOnSave: false } } } };
     return { ok: true };
   };
-  w.chrome = { runtime: { getURL: path => path, sendMessage(message, callback) { messages.push(message); const response = reply(message); callback?.(response); return Promise.resolve(response); } }, storage: { local: { get: async () => ({ 'lakomics:context-menu:v1': settings }) }, onChanged: { addListener(listener) { settingsChanged = listener; } } } };
+  w.chrome = { runtime: { getURL: path => path, sendMessage(message, callback) { messages.push(message); const response = reply(message); callback?.(response); return Promise.resolve(response); } }, storage: { local: { get: async () => ({ 'lakomics:context-menu:v1': settings }) }, onChanged: { addListener(listener) { settingsListeners.push(listener); } } } };
   w.fetch = async () => ({ ok: true, text: async () => '' });
   for (const source of sources.slice(0, -1)) w.eval(source);
   w.LakomicsContextPage = { create: () => ({ state: () => pageState, activate: context => { pageCalls.push(context); pageState = pageState === 'on' ? 'hidden' : 'on'; }, destroy() {} }) };
@@ -45,7 +46,7 @@ async function fixture({ key = true, settings = {}, video = false, collector = t
   const f = { w, image, text, candidate, roots, mounts, messages, pageCalls, midpoint: null,
     get state() { return pageState; },
     target(value) { midpointTarget = value; },
-    settings(value) { settingsChanged({ 'lakomics:context-menu:v1': { newValue: value } }, 'local'); },
+    settings(value, key = 'lakomics:context-menu:v1') { for (const listener of settingsListeners) listener({ [key]: { newValue: value } }, 'local'); },
     pointer(type, id = 1, x = 100, y = 100, target = image, input = 'touch') {
       const event = new w.MouseEvent(type, { bubbles: true, composed: true, cancelable: true, button: 0, clientX: x, clientY: y });
       Object.defineProperties(event, { pointerType: { value: input }, pointerId: { value: id }, timeStamp: { value: now } });
@@ -108,4 +109,19 @@ test('the arc offers outward-drag translation only for a still https image and r
   assert.equal(noKey.mounts[0].onTranslate({ isTrusted: true }), true); await noKey.advance(0);
   assert.equal(noKey.messages.some(message => message.type === 'context:settings'), true);
   assert.equal(noKey.messages.some(message => message.type === 'translation:image'), false); noKey.close();
+});
+
+test('image translation caches settings across clicks and invalidates on translation settings change', async () => {
+  const f = await fixture();
+  f.pointer('pointerdown'); await f.advance(501);
+  assert.equal(f.mounts[0].onTranslate({ isTrusted: true }), true); await f.advance(0);
+  assert.equal(f.messages.filter(m => m.type === 'translation:settings').length, 1);
+
+  assert.equal(f.mounts[0].onTranslate({ isTrusted: true }), true); await f.advance(0);
+  assert.equal(f.messages.filter(m => m.type === 'translation:settings').length, 1, 'reuses cached settings');
+
+  f.settings({}, 'lakomics:translation:v1');
+  assert.equal(f.mounts[0].onTranslate({ isTrusted: true }), true); await f.advance(0);
+  assert.equal(f.messages.filter(m => m.type === 'translation:settings').length, 2, 're-fetches settings after translation settings change');
+  f.close();
 });

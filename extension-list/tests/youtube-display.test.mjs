@@ -44,3 +44,17 @@ test('clean captions still split long text without losing content or endpoints',
     for (let i = 1; i < cues.length; i++) assert.equal(cues[i - 1].endMs, cues[i].startMs);
   }
 });
+
+test('extreme runaway translated cue (> 84 chars over >= 7s) splits proportionally and stays idempotent', () => {
+  const longText = '이것은 수동 자막이나 로컬 음성 인식에서 가끔 발생할 수 있는 아주 긴 번역 문장입니다. 화면에 세 줄 네 줄로 표시되지 않도록 적당한 길이로 나누어 보여주어야 합니다.';
+  const orig = 'This is a very long translated subtitle sentence that can sometimes happen on manual captions or local recognition and should be split cleanly.';
+  const input = { startMs: 0, endMs: 12000, text: longText, orig };
+  const cues = splitDisplayCues([input]);
+  assert.ok(cues.length >= 2);
+  assert.ok(cues.every(c => c.text.length <= 44));
+  assert.equal(cues[0].startMs, 0);
+  assert.equal(cues.at(-1).endMs, 12000);
+  assert.equal(cues.map(c => c.orig).join(' '), orig);
+  assert.ok(cues.every(c => typeof c.splitLine === 'string'));
+  assert.deepEqual(splitDisplayCues(cues), cues);
+});

@@ -5,20 +5,26 @@
 
 // Prefer sentence ends, then larger start-time gaps; ties go to the later cut.
 // Reserve a minimum tail by rebalancing the last cut, rather than growing a request.
-function chunkUnits(units, maxWords = 600) {
+function chunkUnits(units, maxWords = 600, { firstMaxWords } = {}) {
   const limit = Math.min(240, Math.max(1, Math.floor(maxWords) || 1));
+  const firstLimit = Number.isFinite(firstMaxWords) && firstMaxWords > 0
+    ? Math.min(limit, Math.max(1, Math.floor(firstMaxWords)))
+    : limit;
   const minLen = Math.max(1, Math.floor(limit / 2));
   const minTail = Math.min(30, minLen);
   const sentenceEnd = /[.!?。！？…][\s"'\p{Pe}\p{Pf}]*$/u;
   const chunks = [];
   let start = 0;
 
-  while (units.length - start > limit) {
-    const lastCut = Math.min(start + limit, units.length - minTail);
+  while (units.length - start > (chunks.length === 0 ? firstLimit : limit)) {
+    const curLimit = chunks.length === 0 ? firstLimit : limit;
+    const curMinLen = Math.max(1, Math.floor(curLimit / 2));
+    const curMinTail = Math.min(30, minLen);
+    const lastCut = Math.min(start + curLimit, units.length - curMinTail);
     let cut = lastCut;
     let bestGap = -1;
     let bestSentenceEnd = false;
-    for (let c = start + minLen; c <= lastCut; c++) {
+    for (let c = start + curMinLen; c <= lastCut; c++) {
       const gap = units[c].startMs - units[c - 1].startMs;
       const endsSentence = sentenceEnd.test(units[c - 1].text);
       if ((endsSentence && !bestSentenceEnd) ||

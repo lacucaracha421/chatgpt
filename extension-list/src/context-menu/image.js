@@ -397,7 +397,7 @@
       const right = Math.min(area.x + area.w, (viewport.offsetLeft || 0) + viewport.width), bottom = Math.min(area.y + area.h, (viewport.offsetTop || 0) + viewport.height);
       if (right <= left || bottom <= top) return [];
       const points = toolbar ? [[0, 0], [1, 0], [.5, .5], [0, 1], [1, 1]]
-        : Array.from({ length: 25 }, (_, i) => [i % 5 / 4, Math.floor(i / 5) / 4]);
+        : Array.from({ length: 16 }, (_, i) => [i % 4 / 3, Math.floor(i / 4) / 3]);
       for (const [px, py] of points) {
         const x = left + .5 + (right - left - 1) * px, y = top + .5 + (bottom - top - 1) * py;
         // Closed shadow roots retarget hits to their host; skip the whole stack
@@ -464,7 +464,27 @@
       const d = frame?.drawn;
       if (!gone && (scanNeighbours || !overlay.neighbours)) overlay.neighbours = pillNeighbours(session, view).map(r => ({ ...r, x: r.x - view.x, y: r.y - view.y }));
       const neighbours = gone ? [] : overlay.neighbours.map(r => ({ ...r, x: r.x + view.x, y: r.y + view.y }));
-      const occluders = gone ? [] : pageOccluders(image, view);
+      const OCCLUDER_THROTTLE_MS = 80;
+      if (gone) {
+        overlay.occluders = [];
+        win.clearTimeout(overlay.occluderTimer); overlay.occluderTimer = 0;
+      } else if (!checkOnly) {
+        overlay.occluders = pageOccluders(image, view);
+        win.clearTimeout(overlay.occluderTimer); overlay.occluderTimer = 0;
+      } else {
+        const now = Date.now();
+        if (now - overlay.scrollProbeAt >= OCCLUDER_THROTTLE_MS) {
+          overlay.occluders = pageOccluders(image, view);
+          overlay.scrollProbeAt = now;
+          win.clearTimeout(overlay.occluderTimer); overlay.occluderTimer = 0;
+        } else if (!overlay.occluderTimer) {
+          overlay.occluderTimer = win.setTimeout(() => {
+            overlay.occluderTimer = 0;
+            if (session.overlay === overlay && !overlay.surface.closed) placeNotes(session, { checkOnly: true, scanNeighbours: false });
+          }, OCCLUDER_THROTTLE_MS);
+        }
+      }
+      const occluders = gone ? [] : overlay.occluders;
       const viewport = surfaces.viewport();
       const geometry = JSON.stringify([viewport.width, viewport.height, viewport.offsetLeft, viewport.offsetTop, documentCoordinates, gone, session.pickerOpen, x, y, view?.w, view?.h, d && [d.x - view.x, d.y - view.y, d.w, d.h], neighbours.map(r => [r.x - view.x, r.y - view.y, r.w, r.h])]);
       if (checkOnly && overlay.geometry === geometry) {
@@ -598,9 +618,14 @@
       if (!keepPlacement) placePill(session, view, neighbours);
       const pillRect = () => ({ x: view.x + parseFloat(overlay.pill.style.left) - overlay.pillWidth, y: view.y + parseFloat(overlay.pill.style.top), w: overlay.pillWidth, h: overlay.pillHeight });
       let pill = pillRect();
-      const covered = pageOccluders(session.context.image, pill, true);
       const viewport = surfaces.viewport(), left = viewport.offsetLeft || 0, top = viewport.offsetTop || 0;
       const pictureVisible = view.x + view.w > left && view.y + view.h > top && view.x < left + viewport.width && view.y < top + viewport.height;
+      if (!pictureVisible) {
+        if (overlay.pill.style.visibility !== "hidden") overlay.pill.style.visibility = "hidden";
+        if (doc.elementsFromPoint) clipNotes(session, view, occluders, pill);
+        return;
+      }
+      const covered = pageOccluders(session.context.image, pill, true);
       const outside = pill.x < left || pill.y < top || pill.x + pill.w > left + viewport.width || pill.y + pill.h > top + viewport.height;
       if (pictureVisible && (covered.length || outside)) {
         const obstacles = [...occluders, ...covered];
@@ -707,7 +732,7 @@
       for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend", "contextmenu", "dragstart", "click"]) {
         box.addEventListener(type, event => { event.stopPropagation(); if (type === "contextmenu" || type === "dragstart") event.preventDefault(); });
       }
-      const overlay = { surface, box, items: [], key: "", held: false, suppress: false, original: false, card: null, pill: null, peekButton: null };
+      const overlay = { surface, box, items: [], key: "", held: false, suppress: false, original: false, card: null, pill: null, peekButton: null, scrollProbeAt: -Infinity, occluders: [], occluderTimer: 0 };
       session.overlay = overlay;
       lines.forEach(line => {
         if (!line.box) return;
@@ -827,7 +852,7 @@
       doc.removeEventListener("scroll", overlay.scroll, true); win.removeEventListener("resize", overlay.follow); win.removeEventListener("orientationchange", overlay.follow);
       doc.removeEventListener("load", overlay.follow, true); doc.removeEventListener("loadedmetadata", overlay.follow, true);
       win.visualViewport?.removeEventListener("resize", overlay.follow); win.visualViewport?.removeEventListener("scroll", overlay.scroll);
-      overlay.mutations?.disconnect(); win.cancelAnimationFrame(overlay.frame); win.clearTimeout(overlay.checkTimer);
+      overlay.mutations?.disconnect(); win.cancelAnimationFrame(overlay.frame); win.clearTimeout(overlay.checkTimer); win.clearTimeout(overlay.occluderTimer);
       overlay.observer?.disconnect(); win.removeEventListener("keydown", overlay.onKey, true); doc.removeEventListener("pointerdown", overlay.outside, true);
       overlay.surface.node.inert = true;
       overlay.box.querySelectorAll("button").forEach(button => { button.disabled = true; });

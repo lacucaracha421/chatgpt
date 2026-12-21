@@ -2,7 +2,7 @@
   "use strict";
   const PREFIX = "lakomics:youtube:settings:";
   const DEFAULTS = Object.freeze({ enabled: true, model: "claude-haiku-5-5", translate: true,
-    register: "auto", speakers: false, glossarySonnet: false, fontScale: 1, position: "default", showOriginal: false, rolling: false, localAsr: true, speakerColors: true });
+    register: "auto", speakers: false, glossarySonnet: false, glossaryModel: "", fontScale: 1, position: "default", showOriginal: false, rolling: false, localAsr: true, speakerColors: true });
   const MODELS = ["claude-haiku-5-5", "claude-sonnet-5-5", "gemini:gemini-3.1-flash-lite", "gemini:gemini-3.5-flash-lite", "gemini:gemini-4-hydrogen", "gemini:gemini-4-carbon", "neuralwatt:deepseek-v4.1-flash", "neuralwatt:deepseek-v4.1-flash-flex"];
   function normalize(value = {}) {
     const settings = { ...DEFAULTS };
@@ -10,6 +10,7 @@
       if (typeof value[key] === "boolean") settings[key] = value[key];
     }
     if (MODELS.includes(value.model)) settings.model = value.model;
+    if (value.glossaryModel === "" || MODELS.includes(value.glossaryModel)) settings.glossaryModel = value.glossaryModel;
     if (["auto", "haeyo", "hapnida", "banmal"].includes(value.register)) settings.register = value.register;
     if ([0.85, 1, 1.15, 1.3].includes(value.fontScale)) settings.fontScale = value.fontScale;
     if (value.position === "raised") settings.position = "raised";

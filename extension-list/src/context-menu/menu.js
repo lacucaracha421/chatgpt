@@ -6,7 +6,10 @@
     const alive = context => !context.departed && context.href === win.location.href;
     const translator = globalThis.LakomicsContextImage.create({ doc, win, send, surfaces, collector, watchSession, alive });
     const page = globalThis.LakomicsContextPage?.create({ doc, win, send, surfaces, collector, settings: () => ({}), watchSession });
-    let config, target, request = 0;
+    let config, target, request = 0, cachedSettings = null;
+    globalThis.chrome?.storage?.onChanged?.addListener?.((changes, area) => {
+      if (area === "local" && changes["lakomics:translation:v1"]) cachedSettings = null;
+    });
 
     function allowed() {
       return config.enabled && !model.excluded(model.topHostname(win), config.excludedHosts);
@@ -16,6 +19,7 @@
       if (!allowed()) {
         request++;
         target = null;
+        cachedSettings = null;
         translator.close();
       }
     }
@@ -31,10 +35,19 @@
         error("HTTPS 이미지에서만 번역할 수 있어요");
         return false;
       }
+      if (cachedSettings) {
+        context.imageModel = cachedSettings.imageModel;
+        context.imageCover = cachedSettings.imageCover;
+        void Promise.resolve(translator.translate(context, event)).catch(() => {
+          if (id === request && alive(context)) error("이미지를 번역하지 못했어요. 다시 시도해 주세요.");
+        });
+        return true;
+      }
       void send({ type: "translation:settings" }).then(settings => {
         if (id !== request || !alive(context) || !image.isConnected || source(image) !== context.imageUrl) return;
         if (!settings?.ok) return error("번역 설정을 불러오지 못했어요. 페이지를 새로고침해 주세요.");
         if (!settings.hasImageApiKey) return send({ type: "context:settings" });
+        cachedSettings = { imageModel: settings.imageModel, imageCover: settings.imageCover };
         context.imageModel = settings.imageModel;
         context.imageCover = settings.imageCover;
         return translator.translate(context, event);

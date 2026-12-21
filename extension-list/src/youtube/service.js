@@ -20,6 +20,8 @@ const sourcePref = globalThis.LakomicsYouTube.sourcePref;
 
 const CONCURRENCY = 8;
 const CHUNK_WORDS = 200; // about a minute of speech: small chunks finish early and run in parallel
+const FIRST_CHUNK_WORDS = 120;
+const LONG_VIDEO_WORDS = 600;
 const INDEX_KEY = "lakomics:youtube:subs:index";
 const USAGE_KEY = "lakomics:youtube:usage:total";
 
@@ -36,17 +38,24 @@ function providerFor(model) {
   return id.startsWith("gemini:") ? "gemini" : id.startsWith("neuralwatt:") ? "neuralwatt" : "anthropic";
 }
 
+function apiKeyFor(provider, shared) {
+  const raw = provider === "gemini" ? shared.geminiApiKey
+    : provider === "neuralwatt" ? shared.neuralwattApiKey
+    : shared.anthropicApiKey;
+  return typeof raw === "string" ? raw.trim() : "";
+}
+
 async function readSettings() {
   const own = await globalThis.LakomicsYouTube.settings.read();
   const sharedKey = globalThis.LakomicsTranslation.SETTINGS;
   const shared = (await storageGet(sharedKey))[sharedKey] || {};
   const provider = providerFor(own.model);
-  const rawKey = provider === "gemini" ? shared.geminiApiKey
-    : provider === "neuralwatt" ? shared.neuralwattApiKey
-    : shared.anthropicApiKey;
+  const apiKey = apiKeyFor(provider, shared);
+  const glossaryApiKey = own.glossaryModel ? apiKeyFor(providerFor(own.glossaryModel), shared) : apiKey;
   return {
     ...own, provider,
-    apiKey: typeof rawKey === "string" ? rawKey.trim() : "",
+    apiKey,
+    glossaryApiKey,
     registerSetting: own.register,
     userTerms: normalizeUserTerms(shared.userTerms),
     dictionaryRevision: Number.isSafeInteger(shared.dictionaryRevision) ? shared.dictionaryRevision : 0,
@@ -75,11 +84,17 @@ const isHumanTrack = (trackKey) => !String(trackKey).endsWith(":asr") && trackKe
 
 // The style rule applies to translations only; `ruleId` is the id of the matching rule (see styleRuleFor).
 function storedModeFor(trackKey, settings, ruleId = null) {
-  const base = storageMode(trackKey, settings.translate, settings.registerSetting, settings.speakers, providerFor(settings.model) === "anthropic" && settings.glossarySonnet);
+  const customGlossary = Boolean(settings.glossaryModel && settings.glossaryModel !== settings.model);
+  const base = storageMode(trackKey, settings.translate, settings.registerSetting, settings.speakers,
+    providerFor(settings.model) === "anthropic" && !customGlossary && settings.glossarySonnet);
+  const glossaryTag = customGlossary && base.startsWith("translate-ko")
+    ? `+gm-${settings.glossaryModel.replace(/^(?:gemini|neuralwatt):/, "")}`
+    : "";
   const modelTag = settings.model === "claude-sonnet-5-5" ? "+sonnet"
     : String(settings.model || "").startsWith("gemini:") ? `+${settings.model.slice("gemini:".length)}`
     : String(settings.model || "").startsWith("neuralwatt:") ? `+${settings.model.slice("neuralwatt:".length)}` : "";
   return base +
+    glossaryTag +
     modelTag +
     (settings.dictionaryRevision ? `+d${settings.dictionaryRevision}` : "") +
     (ruleId && base.startsWith("translate-ko") ? `+${ruleId}` : "") + PROCESSING_VERSION;
@@ -252,7 +267,7 @@ async function processTrack({ videoId, trackKey, json3, positionMs, meta: pageMe
 
   const transcript = parsed.units.map((unit) => unit.text).join(" ");
   const userTerms = termsForTranscript(settings.userTerms, meta?.title ? `${transcript}\n${meta.title}` : transcript);
-  const chunks = chunkUnits(parsed.units, CHUNK_WORDS);
+  const chunks = chunkUnits(parsed.units, CHUNK_WORDS, parsed.units.length > LONG_VIDEO_WORDS ? { firstMaxWords: FIRST_CHUNK_WORDS } : undefined);
   const contexts = chunkContexts(chunks);
   const followings = chunkFollowing(chunks);
   const usage = { input_tokens: 0, output_tokens: 0, byModel: {} };
@@ -261,7 +276,18 @@ async function processTrack({ videoId, trackKey, json3, positionMs, meta: pageMe
   const usageLog = globalThis.LakomicsUsage;
   const usageJob = { id: `youtube:${videoId}:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, label: String(meta?.title || videoId) };
   await usageLog?.ensureMigrated().catch(() => {});
-  const glossaryModel = provider === "anthropic" && glossarySonnet ? "claude-sonnet-5-5" : model;
+  let glossaryModel = model, glossaryProvider = provider, glossaryKey = apiKey;
+  if (settings.glossaryModel && settings.glossaryModel !== model) {
+    if (settings.glossaryApiKey) {
+      glossaryModel = settings.glossaryModel;
+      glossaryProvider = providerFor(glossaryModel);
+      glossaryKey = settings.glossaryApiKey;
+    } else {
+      console.warn("[Lakomics YouTube] glossary model key missing; using main model");
+    }
+  } else if (provider === "anthropic" && glossarySonnet) {
+    glossaryModel = "claude-sonnet-5-5";
+  }
   const resumeKey = `lakomics:youtube:resume:v1:${videoId}:${storedMode}`;
   const savedResume = (await storageGet(resumeKey))[resumeKey];
   const resume = !fresh && matchesResumeRecord(savedResume, chunks, trackKey) ? savedResume : null;
@@ -292,13 +318,13 @@ async function processTrack({ videoId, trackKey, json3, positionMs, meta: pageMe
   }
   sendProgress(sender, videoId, done, chunks.length, mode);
 
-  const addUsageOf = (result, usedModel = model) => {
+  const addUsageOf = (result, usedModel = model, usedProvider = provider) => {
     usage.input_tokens += result.usage.input_tokens;
     usage.output_tokens += result.usage.output_tokens;
     const tokens = usage.byModel[usedModel] ||= { input_tokens: 0, output_tokens: 0 };
     tokens.input_tokens += result.usage.input_tokens;
     tokens.output_tokens += result.usage.output_tokens;
-    usageLog?.record("youtube", usageLog.measure(provider, usedModel, result.usage), usageJob);
+    usageLog?.record("youtube", usageLog.measure(usedProvider, usedModel, result.usage), usageJob);
   };
 
   // Runs one chunk. A chunk that still fails after the provider's own retries falls back to the original
@@ -420,17 +446,17 @@ async function processTrack({ videoId, trackKey, json3, positionMs, meta: pageMe
       const specReg = registerSetting !== "auto" ? registerSetting : { follow: specFollow };
       const glossaryStarted = Date.now();
       console.info("[Lakomics YouTube] glossary start", videoId);
-      const glossaryPromise = callGlossaryFor(provider, { apiKey, model: glossaryModel, transcript, meta, userTerms });
+      const glossaryPromise = callGlossaryFor(glossaryProvider, { apiKey: glossaryKey, model: glossaryModel, transcript, meta, userTerms });
       let firstFatal = null;
       const firstTask = processChunk(firstIndex, specReg, { chunkGlossary: userTerms })
         .catch((err) => { firstFatal = err; return null; });
       try {
         const result = await glossaryPromise;
-        addUsageOf(result, glossaryModel);
+        addUsageOf(result, glossaryModel, glossaryProvider);
         glossary = mergeTerms(result.terms, userTerms);
         if (registerSetting === "auto" && !styleRule) register = result.register;
       } catch (err) {
-        if (err.usage) addUsageOf(err, glossaryModel);
+        if (err.usage) addUsageOf(err, glossaryModel, glossaryProvider);
         console.warn("[Lakomics YouTube] glossary failed; continuing with user terms");
       } finally {
         console.info("[Lakomics YouTube] glossary end", videoId, Date.now() - glossaryStarted);
@@ -457,12 +483,12 @@ async function processTrack({ videoId, trackKey, json3, positionMs, meta: pageMe
         const glossaryStarted = Date.now();
         console.info("[Lakomics YouTube] glossary start", videoId);
         try {
-          const result = await callGlossaryFor(provider, { apiKey, model: glossaryModel, transcript, meta, userTerms });
-          addUsageOf(result, glossaryModel);
+          const result = await callGlossaryFor(glossaryProvider, { apiKey: glossaryKey, model: glossaryModel, transcript, meta, userTerms });
+          addUsageOf(result, glossaryModel, glossaryProvider);
           glossary = mergeTerms(result.terms, userTerms);
           if (registerSetting === "auto" && !styleRule) register = result.register;
         } catch (err) {
-          if (err.usage) addUsageOf(err, glossaryModel);
+          if (err.usage) addUsageOf(err, glossaryModel, glossaryProvider);
           console.warn("[Lakomics YouTube] glossary failed; continuing with user terms");
         } finally {
           console.info("[Lakomics YouTube] glossary end", videoId, Date.now() - glossaryStarted);

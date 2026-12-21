@@ -1587,3 +1587,63 @@ test('image instruction includes bubble grouping, furigana ignoring, concise dia
   assert.match(text, /concise, natural spoken Korean/i);
   assert.match(text, /natural Korean onomatopoeia/i);
 });
+
+test('image translation runs a text-only cleanup pass for leftover kana/kanji and preserves clean lines', async () => {
+  const f = worker({
+    pictures: {[IMG]: image()},
+    reply: n => n === 1
+      ? answer([
+          {original: '行くぞ！', korean: '가자！ぞ'},
+          {original: 'おはよう', korean: '좋은 아침'},
+        ])
+      : JSON.stringify({translations: [{id: '0', text: '가자!'}]}),
+  });
+  const result = await f.handle({type: 'translation:image', url: IMG});
+  assert.equal(result.ok, true);
+  assert.equal(f.calls.length, 2);
+  const cleanupMsg = f.calls[1].body.messages[0].content;
+  assert.equal(typeof cleanupMsg, 'string', 'cleanup request must be text-only without image');
+  assert.deepEqual(plain(result.lines.map(l => l.korean)), ['가자!', '좋은 아침']);
+
+  const failed = worker({
+    pictures: {[IMG]: image()},
+    reply: n => n === 1 ? answer([{original: '行くぞ', korean: '가자ぞ'}]) : 'not json',
+  });
+  const kept = await failed.handle({type: 'translation:image', url: IMG});
+  assert.equal(kept.ok, true);
+  assert.equal(kept.lines[0].korean, '가자ぞ');
+});
+
+test('document scroll throttles pageOccluders within 80ms and skips probe when offscreen', async () => {
+  const f = page('<header style="background-color:#fff"></header><img id="pic" src="https://img.test/a.png">', {touch: true, send: async () => ({ok: true, lines: noteLines})});
+  let hits = 0;
+  mediaRect(f.img, 100, 100, 400, 400);
+  const header = f.doc.querySelector('header');
+  mediaRect(header, 0, 0, 1024, 60);
+  f.doc.elementsFromPoint = (x, py) => { hits++; return [py < 60 ? header : f.img, f.doc.body]; };
+  await f.actions.activate('image.translate', f.context(), origin, gesture);
+  hits = 0;
+  f.w.scrollY = 40; f.doc.dispatchEvent(new f.w.Event('scroll'));
+  await f.timer.advance(16);
+  const firstHits = hits;
+  assert.ok(firstHits > 0 && firstHits <= 26, `${firstHits} hits on leading scroll frame`);
+
+  // Second scroll frame inside 80ms reuses cached occluders without re-probing.
+  hits = 0;
+  f.w.scrollY = 60; f.doc.dispatchEvent(new f.w.Event('scroll'));
+  await f.timer.advance(16);
+  assert.equal(hits, 5, 'only pill check runs on throttled frame, not full grid');
+
+  // After throttle window, trailing timer updates occluders.
+  hits = 0;
+  await f.timer.advance(80);
+  assert.ok(hits > 0);
+
+  // Offscreen picture skips pageOccluders entirely.
+  hits = 0;
+  mediaRect(f.img, 100, -900, 400, 400); f.w.scrollY = 1000;
+  f.doc.dispatchEvent(new f.w.Event('scroll'));
+  await f.timer.advance(100);
+  assert.equal(hits, 0, 'offscreen image must not call elementsFromPoint');
+  f.actions.destroy(); f.close();
+});

@@ -211,3 +211,111 @@ test('options page links YouTube Neuralwatt models to the Neuralwatt key card an
   assert.match(w.document.querySelector('#translation-neuralwatt-key-uses').textContent, /YouTube 자막/);
   dom.window.close();
 });
+
+test('YouTube supports cross-provider glossaryModel (Gemini glossary + Neuralwatt chunks) with fallback when key missing', async () => {
+  const ytSender = { id: 'ext-id', tab: { id: 9 }, frameId: 0, url: 'https://www.youtube.com/watch?v=crossProv1' };
+  const json3 = { events: [{ tStartMs: 0, dDurationMs: 2000, segs: [{ utf8: 'Hello', tOffsetMs: 0 }, { utf8: ' Jeff', tOffsetMs: 500 }] }] };
+  const { context, requests } = createWorker({
+    stored: {
+      'lakomics:translation:storage-v4': true,
+      'lakomics:translation:cache-indexeddb-v1': true,
+      'lakomics:translation:v1': { neuralwattApiKey: 'nw-key', geminiApiKey: 'AIza-g-key' },
+      'lakomics:youtube:settings:model': 'neuralwatt:deepseek-v4.1-flash',
+      'lakomics:youtube:settings:glossaryModel': 'gemini:gemini-4-hydrogen',
+    },
+    fetchImpl: async (url) => {
+      if (url.includes('generativelanguage.googleapis.com')) {
+        return {
+          ok: true, status: 200,
+          async json() {
+            return {
+              candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ register: 'haeyo', terms: [{ source: 'Jeff', korean: '제프' }] }) }] } }],
+              usageMetadata: { promptTokenCount: 200, candidatesTokenCount: 20 },
+            };
+          },
+        };
+      }
+      return {
+        ok: true, status: 200,
+        async json() {
+          return {
+            choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ register: 'haeyo', lines: [{ from: 0, to: 1, text: '안녕 제프' }] }) } }],
+            usage: { prompt_tokens: 300, completion_tokens: 30 },
+          };
+        },
+      };
+    },
+  });
+  const res = await context.LakomicsYouTubeService.handle({
+    type: 'youtube:process', videoId: 'crossProv1', trackKey: 'en:asr', json3, positionMs: 0,
+  }, ytSender);
+  assert.equal(res.ok, true);
+  assert.equal(requests.length, 2);
+  assert.match(requests[0].url, /gemini-4-hydrogen:generateContent/);
+  assert.equal(requests[0].init.headers['x-goog-api-key'], 'AIza-g-key');
+  assert.equal(requests[1].url, 'https://api.neuralwatt.com/v1/chat/completions');
+  assert.equal(requests[1].init.headers.authorization, 'Bearer nw-key');
+  const mode = context.LakomicsYouTubeService.storedModeFor('en:asr', {
+    translate: true, registerSetting: 'auto', speakers: false, glossarySonnet: false,
+    model: 'neuralwatt:deepseek-v4.1-flash', glossaryModel: 'gemini:gemini-4-hydrogen', dictionaryRevision: 0,
+  });
+  assert.match(mode, /\+gm-gemini-4-hydrogen/);
+  assert.match(mode, /\+deepseek-v4\.1-flash/);
+
+  // Missing glossary key falls back silently to main model.
+  const fallback = createWorker({
+    stored: {
+      'lakomics:translation:storage-v4': true,
+      'lakomics:translation:cache-indexeddb-v1': true,
+      'lakomics:translation:v1': { neuralwattApiKey: 'nw-key', geminiApiKey: '' },
+      'lakomics:youtube:settings:model': 'neuralwatt:deepseek-v4.1-flash',
+      'lakomics:youtube:settings:glossaryModel': 'gemini:gemini-4-hydrogen',
+    },
+    fetchImpl: async (_url, init) => {
+      const body = JSON.parse(init.body);
+      const isGlossary = body.response_format?.json_schema?.schema?.required?.includes('terms');
+      return {
+        ok: true, status: 200,
+        async json() {
+          return {
+            choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(isGlossary ? { register: 'haeyo', terms: [] } : { register: 'haeyo', lines: [{ from: 0, to: 1, text: '안녕' }] }) } }],
+            usage: { prompt_tokens: 100, completion_tokens: 10 },
+          };
+        },
+      };
+    },
+  });
+  const fbRes = await fallback.context.LakomicsYouTubeService.handle({
+    type: 'youtube:process', videoId: 'crossProv2', trackKey: 'en:asr', json3, positionMs: 0,
+  }, ytSender);
+  assert.equal(fbRes.ok, true);
+  assert.ok(fallback.requests.every(r => r.url === 'https://api.neuralwatt.com/v1/chat/completions'));
+});
+
+test('options page exposes YouTube glossaryModel selector and links its provider key', async () => {
+  const html = await readFile(new URL('../options/options.html', import.meta.url), 'utf8');
+  const sources = await Promise.all(['classification-tree', 'api-client', 'profile-store', 'arc-collector'].map(name => readFile(new URL(`../src/${name}.js`, import.meta.url), 'utf8')));
+  const optionsSource = await readFile(new URL('../options/options.js', import.meta.url), 'utf8');
+  const dom = new JSDOM(html, { url: 'https://extension.test/options.html', runScripts: 'outside-only' });
+  const w = dom.window;
+  let ytGlossaryModel = '';
+  const models = [{ id: 'neuralwatt:deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash (Neuralwatt)' }];
+  w.chrome = { runtime: { async sendMessage(message) {
+    if (message.type === 'settings:get') return { paired: false, state: null };
+    if (message.type === 'translation:settings') return { ok: true, enabled: true, hasOpenRouterKey: false, hasGeminiKey: false, hasAnthropicKey: false, hasNeuralwattKey: true, hasApiKey: true, model: models[0].id, contextModel: '', imageModel: models[0].id, imageModels: models, models };
+    if (message.type === 'youtube:settings') return { ok: true, settings: { enabled: true, model: models[0].id, glossaryModel: ytGlossaryModel, translate: true, register: 'auto', speakers: false, glossarySonnet: false, fontScale: 1, position: 'default', showOriginal: false, rolling: false, localAsr: true, speakerColors: true } };
+    if (message.type === 'youtube:update') { ytGlossaryModel = message.patch.glossaryModel ?? ytGlossaryModel; return { ok: true, settings: { enabled: true, model: models[0].id, glossaryModel: ytGlossaryModel, translate: true, register: 'auto', speakers: false, glossarySonnet: false, fontScale: 1, position: 'default', showOriginal: false, rolling: false, localAsr: true, speakerColors: true } }; }
+    return { ok: true };
+  } } };
+  for (const source of sources) w.eval(source);
+  w.eval(optionsSource);
+  await new Promise(r => setTimeout(r, 10));
+  const select = w.document.querySelector('#youtube-glossaryModel');
+  select.value = 'gemini:gemini-4-hydrogen';
+  select.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(ytGlossaryModel, 'gemini:gemini-4-hydrogen');
+  assert.match(w.document.querySelector('#youtube-glossaryModel-key-meta').textContent, /API 키 필요/);
+  assert.match(w.document.querySelector('#translation-gemini-key-uses').textContent, /YouTube 용어 목록/);
+  dom.window.close();
+});

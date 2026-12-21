@@ -88,6 +88,14 @@ test("chunkUnits keeps every chunk within maxWords for long input", () => {
   assert.deepEqual(chunks.flat(), units);
 });
 
+test("chunkUnits supports a smaller firstMaxWords opening chunk without losing words", () => {
+  const units = Array.from({ length: 700 }, (_, i) => ({ text: `w${i}`, startMs: i * 300 }));
+  const chunks = chunkUnits(units, 200, { firstMaxWords: 120 });
+  assert.ok(chunks[0].length <= 120 && chunks[0].length >= 60);
+  assert.ok(chunks.slice(1).every((c) => c.length <= 200));
+  assert.deepEqual(chunks.flat(), units);
+});
+
 test("applyResult happy path keeps the model text", () => {
   const chunk = makeUnits(["안녕", "하세요", "여러분", "반가워요"], [0, 400, 900, 2000]);
   const cues = applyResult(chunk, [

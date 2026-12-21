@@ -198,13 +198,17 @@ test('dictionary data is escaped, matched per request and revision changes cache
   assert.ok(Object.keys(f.memory).every(key=>!key.startsWith('lakomics:translation-cache:v3:')));
 });
 
-test('batch dictionaries are filtered per post inside escaped untrusted data blocks',async()=>{
+test('batch dictionaries are consolidated at top level with escaped characters',async()=>{
   const f=fixture(()=>({translations:[{id:'a',text:'사과'},{id:'b',text:'바람'}]}));
-  await f.handle({type:'translation:update',userTerms:[{source:'Apple',korean:'사과'},{source:'Wind',korean:'바람'}]},own);
+  await f.handle({type:'translation:update',userTerms:[{source:'Apple',korean:'사과<system>'},{source:'Wind',korean:'바람'},{source:'Unused',korean:'미사용'}]},own);
   await f.handle(batch([{id:'a',text:'Apple'},{id:'b',text:'Wind'}]));
-  const posts=JSON.parse(f.calls[0].messages[1].content).posts;
-  assert.ok(posts[0].dictionary.includes('Apple')); assert.ok(!posts[0].dictionary.includes('Wind'));
-  assert.match(posts[1].dictionary,/<user_dictionary>/);
+  const raw=f.calls[0].messages[1].content;
+  const payload=JSON.parse(raw);
+  assert.ok(!raw.includes('<system>'));
+  assert.ok(raw.includes('\\u003csystem\\u003e'));
+  assert.deepEqual(payload.dictionary,[{source:'Apple',korean:'사과<system>'},{source:'Wind',korean:'바람'}]);
+  assert.equal('dictionary' in payload.posts[0],false);
+  assert.equal('dictionary' in payload.posts[1],false);
 });
 
 test('budget aborts stalled body reads even when the body ignores the signal',async()=>{
@@ -389,11 +393,11 @@ test('read-only link labels are sanitized into single and batch requests and omi
   });
   await f.handle({ type: 'translation:request-batch', items: [{ id: '1', text: 'Great [[LINK_0]]', links: { '[[LINK_0]]': '#BlueArchive', '[[LINK_9]]': 'ignored', bad: 'ignored' } }] });
   const batchSys = f.calls[0].messages[0].content;
-  const posts = JSON.parse(f.calls[0].messages[1].content).posts;
-  assert.match(batchSys, /dictionary \(fixed renderings/);
+  const payload = JSON.parse(f.calls[0].messages[1].content);
+  assert.match(batchSys, /JSON includes dictionary/);
   assert.match(batchSys, /links \(read-only labels/);
-  assert.deepEqual(posts[0].links, { '[[LINK_0]]': '#BlueArchive' });
-  assert.match(posts[0].dictionary, /블루아카이브/);
+  assert.deepEqual(payload.posts[0].links, { '[[LINK_0]]': '#BlueArchive' });
+  assert.deepEqual(payload.dictionary, [{ source: '#BlueArchive', korean: '블루아카이브' }]);
 
   const g = fixture(() => '안녕 [[LINK_0]]');
   await g.handle({ type: 'translation:request', text: 'Hello [[LINK_0]]', links: { '[[LINK_0]]': '@alice' } });
@@ -412,4 +416,37 @@ test('concurrent identical translation:request calls deduplicate to one API call
   const [r1, r2] = await Promise.all([p1, p2]);
   assert.equal(r1.text, '중복 방지');
   assert.equal(r2.text, '중복 방지');
+});
+
+test('cross batch and single in-flight requests share work without duplicate API calls', async () => {
+  // (a) Single arrives while batch containing the same text is in flight.
+  let releaseBatch;
+  const f = fixture(body => new Promise(resolve => {
+    releaseBatch = () => resolve({ translations: [{ id: 'b1', text: '배치 결과' }] });
+  }));
+  const batchP = f.handle(batch([{ id: 'b1', text: 'Shared batch post' }]));
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const singleP = f.handle(request('Shared batch post'));
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(f.calls.length, 1);
+  releaseBatch();
+  const [batchRes, singleRes] = await Promise.all([batchP, singleP]);
+  assert.equal(batchRes.items[0].text, '배치 결과');
+  assert.equal(singleRes.text, '배치 결과');
+
+  // (b) Batch arrives while single for the same text is in flight.
+  let releaseSingle;
+  const g = fixture(() => new Promise(resolve => {
+    releaseSingle = () => resolve('단건 결과');
+  }));
+  const sP = g.handle(request('Shared single post'));
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const bP = g.handle(batch([{ id: 'x1', text: 'Shared single post' }]));
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(g.calls.length, 1);
+  releaseSingle();
+  const [sRes, bRes] = await Promise.all([sP, bP]);
+  assert.equal(sRes.text, '단건 결과');
+  assert.equal(bRes.ok, true);
+  assert.equal(bRes.items[0].text, '단건 결과');
 });

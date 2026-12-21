@@ -43,7 +43,7 @@ KOREAN_RENDERING_RULES.push("Speech-recognised number words ('nineteen fifty sev
 const TRANSLATE_KO_SYSTEM_PROMPT = [
   "You receive a numbered list of auto-recognized caption words in a foreign language (one per line: index, tab, word).",
   "Group consecutive words into subtitle lines at sentence or clause boundaries.",
-  "A line should normally be one sentence or clause and must not exceed about 40 Korean characters. Split long sentences at clause boundaries; never combine many sentences into one line.",
+  "A line should normally be one sentence or clause, staying within about 38–42 Korean characters (at most two short subtitle rows and under 7 seconds). Split long sentences at natural clause boundaries using the source word indices; never combine multiple sentences into one long line.",
   "For each line, output a natural, fluent Korean translation in spoken subtitle style.",
   'Translate profanity, swearing, slurs used in context, vulgarity and rough speech with the same strength and nuance as the original: never soften, censor, euphemise or drop it (e.g. "shit" -> 씨발/좆같은/개같은 as fits, "fucking" -> 존나/씨발, "goddamn" -> 젠장/빌어먹을). Every swear word in the source must stay audible in the Korean line.',
   "Never output a line containing only a sentence ending, auxiliary verb or particle (e.g. 않아요, 있어요, 거예요); attach it to its sentence by extending that line's index range. If the sentence continues beyond this chunk's last index, end the line there as naturally as possible without inventing words.",
