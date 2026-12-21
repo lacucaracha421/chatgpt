@@ -114,10 +114,12 @@ For Rust/Slint, choose a [focused gallery check](../../desktop/README.md#choose-
 | Android frontend | `./scripts/check-project.ps1 -Suite tablet-vitest,tablet-tsc` |
 | Cloud API | `./scripts/check-project.ps1 -Suite server` |
 | Browser collector | `./scripts/check-project.ps1 -Suite collector` |
-| Native PC release, repository checks | `./scripts/check-project.ps1 -PCRelease` |
+| Optional PC preset when all three suites apply | `./scripts/check-project.ps1 -PCRelease` |
 | Full project | `pwsh -NoProfile -File scripts/check-project.ps1` |
 
-The PC release preset selects `ui-copy`, `rust` and `perf`. It includes the full shared Rust library suite for storage, recovery and sync. Run other affected suites separately. Use the full project check for changes that cross clients or have uncertain impact. Both paths still need the [native executable check](../../desktop/README.md#windows-releases) before replacing an installation. The runner neither builds the Slint app nor changes the installation.
+For PC work, follow the [verification policy](../../AGENTS.md#verification). Select only affected checks, including for releases. For example, use `./scripts/check-project.ps1 -Suite ui-copy` for Korean copy and the targeted Rust wrapper for a shared backend change. If a PC change affects server behavior or an API contract, select the relevant server tests. The `-Suite server` option runs the entire server suite.
+
+The optional PC preset selects `ui-copy`, `rust` and `perf`, including the full shared Rust library suite. The runner neither builds the Slint app nor changes the installation. Keep the [native executable check](../../desktop/README.md#windows-releases) before replacing an installation.
 
 The targeted wrapper checks concurrent processes, reports lock waits and slow tests, and enforces a timeout. Pass multiple filters after `-- --`. See `AGENTS.md` for the worker target directory and verification cadence.
 
