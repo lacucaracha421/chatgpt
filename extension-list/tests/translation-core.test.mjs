@@ -382,3 +382,34 @@ test('interactive context requests bypass a saturated X auto-translation queue',
   while (releases.length) releases.shift()();
   await Promise.all(slow);
 });
+
+test('read-only link labels are sanitized into single and batch requests and omitted when absent', async () => {
+  const f = fixture(() => JSON.stringify({ translations: [{ id: '1', text: '좋아 [[LINK_0]]' }] }), {}, {
+    'lakomics:translation:v1': { apiKey: 'test-key', enabled: true, fallbackModel: '', userTerms: [{ source: '#BlueArchive', korean: '블루아카이브' }] },
+  });
+  await f.handle({ type: 'translation:request-batch', items: [{ id: '1', text: 'Great [[LINK_0]]', links: { '[[LINK_0]]': '#BlueArchive', '[[LINK_9]]': 'ignored', bad: 'ignored' } }] });
+  const batchSys = f.calls[0].messages[0].content;
+  const posts = JSON.parse(f.calls[0].messages[1].content).posts;
+  assert.match(batchSys, /dictionary \(fixed renderings/);
+  assert.match(batchSys, /links \(read-only labels/);
+  assert.deepEqual(posts[0].links, { '[[LINK_0]]': '#BlueArchive' });
+  assert.match(posts[0].dictionary, /블루아카이브/);
+
+  const g = fixture(() => '안녕 [[LINK_0]]');
+  await g.handle({ type: 'translation:request', text: 'Hello [[LINK_0]]', links: { '[[LINK_0]]': '@alice' } });
+  assert.deepEqual(JSON.parse(g.calls[0].messages[1].content), { text: 'Hello [[LINK_0]]', links: { '[[LINK_0]]': '@alice' } });
+  assert.match(g.calls[0].messages[0].content, /SNS tone and register/);
+});
+
+test('concurrent identical translation:request calls deduplicate to one API call', async () => {
+  let release;
+  const f = fixture(() => new Promise(resolve => { release = () => resolve('중복 방지'); }));
+  const p1 = f.handle(request('Same post'));
+  const p2 = f.handle(request('Same post'));
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(f.calls.length, 1);
+  release();
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.equal(r1.text, '중복 방지');
+  assert.equal(r2.text, '중복 방지');
+});

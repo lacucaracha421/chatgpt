@@ -50,6 +50,19 @@
       catch { finish({ ok: false, code: "worker_failed" }); }
     });
   }
+  function linkHints(links) {
+    if (!Array.isArray(links) || !links.length) return undefined;
+    const out = {};
+    let count = 0;
+    for (const link of links) {
+      if (count >= 20) break;
+      const label = String(link?.label || "").replace(/\s+/g, " ").trim();
+      if (!label || /^(?:https?:\/\/|www\.)/i.test(label) || /^(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/\S*)?$/i.test(label)) continue;
+      out[link.token] = label.slice(0, 80);
+      count += 1;
+    }
+    return count ? out : undefined;
+  }
   function source(element) {
     // A worker reply can arrive before mutation delivery. Consume queued changes
     // before checking a cached signature, including while translation is paused.
@@ -490,10 +503,14 @@
   }
   async function requestGroup(batch) {
     if (batch.length === 1 && batch[0].single) {
-      const result = await send({ type: "translation:request", text: batch[0].snapshot.text, priority: visible(batch[0].element) ? 0 : 1 });
+      const links = linkHints(batch[0].snapshot.links);
+      const result = await send({ type: "translation:request", text: batch[0].snapshot.text, ...(links ? { links } : {}), priority: visible(batch[0].element) ? 0 : 1 });
       return result?.ok ? { ok: true, items: [{ id: batch[0].id, ok: true, text: result.text, qualityRetry: result.qualityRetry }] } : result;
     }
-    return send({ type: "translation:request-batch", priority: batch.some(candidate => visible(candidate.element)) ? 0 : 1, items: batch.map(candidate => ({ id: candidate.id, text: candidate.snapshot.text })) });
+    return send({ type: "translation:request-batch", priority: batch.some(candidate => visible(candidate.element)) ? 0 : 1, items: batch.map(candidate => {
+      const links = linkHints(candidate.snapshot.links);
+      return { id: candidate.id, text: candidate.snapshot.text, ...(links ? { links } : {}) };
+    }) });
   }
   async function runGroup(batch, requestEpoch) {
     const result = await requestGroup(batch);
@@ -522,7 +539,8 @@
   }
   async function runFallback({ candidate, requestEpoch }) {
     // A batch item the main model answered badly is asked of the sub model first.
-    const result = await send({ type: "translation:request", text: candidate.snapshot.text, fallback: true });
+    const links = linkHints(candidate.snapshot.links);
+    const result = await send({ type: "translation:request", text: candidate.snapshot.text, ...(links ? { links } : {}), fallback: true });
     if (owners.get(candidate.element) !== candidate) return;
     release(candidate, requestEpoch);
     if (!current(candidate, requestEpoch)) return;
@@ -553,7 +571,8 @@
     if (typeof text === "string") qualityJobs.push({ candidate, text, requestEpoch });
   }
   async function runQuality({ candidate, text, requestEpoch }) {
-    const result = await send({ type: "translation:quality", text: candidate.snapshot.text, previous: text });
+    const links = linkHints(candidate.snapshot.links);
+    const result = await send({ type: "translation:quality", text: candidate.snapshot.text, previous: text, ...(links ? { links } : {}) });
     if (!current(candidate, requestEpoch) || completed.get(candidate.element) !== candidate.snapshot.signature) return;
     if (result?.ok && typeof result.text === "string" && result.text !== text) render(candidate.element, candidate.snapshot, result.text, false, true);
   }
@@ -673,7 +692,7 @@
         removeResult(element);
       }
       if (onScreen && !pending.has(element) && !requested.has(element) && completed.get(element) !== snapshot.signature && !failures.has(element)) {
-        pending.add(element); fastLanePending = true;
+        pending.add(element); if (inFlight === 0) fastLanePending = true;
       } else if (near(element)) pending.add(element);
     }
     applyTheme();
@@ -816,7 +835,7 @@
           else if (record.retryOnReentry) { record.retryOnReentry = false; record.nextAttemptAt = 0; }
         }
         outsideViewport.delete(entry.target);
-        if (visible(entry.target) && !pending.has(entry.target) && !requested.has(entry.target) && !completed.has(entry.target)) fastLanePending = true;
+        if (inFlight === 0 && visible(entry.target) && !pending.has(entry.target) && !requested.has(entry.target) && !completed.has(entry.target)) fastLanePending = true;
         pending.add(entry.target);
       }
       schedule(false, 0);
@@ -834,7 +853,7 @@
           if (isTransientFailure(record.code)) failures.delete(entry.target);
           else if (record.retryOnReentry) { record.retryOnReentry = false; record.nextAttemptAt = 0; }
         }
-        if (!requested.has(entry.target) && !completed.has(entry.target)) fastLanePending = true;
+        if (inFlight === 0 && !requested.has(entry.target) && !completed.has(entry.target)) fastLanePending = true;
         pending.add(entry.target);
       }
       schedule(false, 0);

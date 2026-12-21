@@ -477,7 +477,11 @@
     if (token !== state.token || state.status !== "idle" || state.cues) return;
     if (document.visibilityState === "hidden") return;
     const metaPromise = fetchMeta(videoId);
-    state.prefetch = { videoId, metaPromise, promise: acquireSilently(videoId) };
+    const prefetch = { videoId, metaPromise, kotobaPromise: null, promise: acquireSilently(videoId) };
+    state.prefetch = prefetch;
+    if (localAsrEnabled && globalThis.LakomicsYouTube?.asrChoice) {
+      prefetch.kotobaPromise = wantsKotoba(videoId).then((wanted) => (wanted ? kotobaRunning() : false)).catch(() => false);
+    }
     void metaPromise.then((meta) => recheckCached(token, videoId, meta));
   }
 
@@ -580,8 +584,13 @@
     const choice = globalThis.LakomicsYouTube?.asrChoice;
     if (!localAsrEnabled || !choice) return null;
     if ((source || await savedSource(videoId)) === "youtube") return null;
-    if (!(await wantsKotoba(videoId))) return null;
-    if (!(await kotobaRunning())) return null;
+    const prefetchedKotoba = !source && state.prefetch?.videoId === videoId ? state.prefetch.kotobaPromise : null;
+    if (prefetchedKotoba) {
+      if (!(await prefetchedKotoba)) return null;
+    } else {
+      if (!(await wantsKotoba(videoId))) return null;
+      if (!(await kotobaRunning())) return null;
+    }
     console.info("[Lakomics YouTube] PC recognition", videoId);
     try {
       return { track: { trackKey: choice.TRACK_KEY, text: await runLocalAsr(videoId, token) } };

@@ -88,3 +88,14 @@ test("dangling endings never merge across chunks or in clean mode", () => {
   assert.equal(first.length + second.length, 2);
   assert.equal(second[0].text, '않아요');
 });
+
+test("banmal dangling endings merge within gap, but never across different speakers", () => {
+  const source = units(2);
+  for (const ending of ['거야.', '잖아.', '않아.', '거든', '네요']) {
+    assert.equal(translated(source, '생각하지', ending).length, 1, ending);
+  }
+  const twoSpeakers = units(2);
+  twoSpeakers[0].speaker = 0;
+  twoSpeakers[1].speaker = 1;
+  assert.equal(translated(twoSpeakers, '생각하지', '않아.').length, 2);
+});

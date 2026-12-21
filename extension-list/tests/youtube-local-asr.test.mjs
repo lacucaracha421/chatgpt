@@ -232,11 +232,12 @@ function contentHarness({ tracks = [ja("asr")], spoken = "ja", meta = null, sett
   vm.runInContext(contentSource.split("  // ---------------------------------------------------------------- start")[0] + `
     renderButton = applyMode = hideToast = () => {};
     showToast = (text) => toasts.push(text);
+    acquireSilently = async () => null;
     getTrackChoice = async () => ({ spoken: ${JSON.stringify(spoken)}, track: null, tracks: ${JSON.stringify(tracks)} });
     fetchMeta = async () => (${JSON.stringify(meta)});
     acquireCaptionTrack = async () => { calls.captions++; if (${noCaptions}) throw new UserError(NO_CAPTIONS); return { trackKey: "ja:asr", text: "{\\"events\\":[]}" }; };
     sendToBackground = async (message) => { messages.push(message); return replies(message); };
-    globalThis.hook = { state, acquireTrack, UserError };
+    globalThis.hook = { state, acquireTrack, startPrefetch, UserError };
   })();`, context);
   const hook = context.hook;
   hook.state.videoId = videoId; hook.state.status = "processing"; hook.state.busyVisible = true;
@@ -355,4 +356,20 @@ test("content: switching videos while the PC works ends the run without a fallba
   await assert.rejects(running, (err) => err.message === "영상이 변경됐어요");
   assert.equal(h.calls.captions, 0);
   assert.ok(!h.toasts.includes("PC 받아쓰기에 실패해서 YouTube 자막으로 번역해요"));
+});
+
+test("content: startPrefetch probes Kotoba health once and acquireTrack reuses it; explicit source bypasses prefetch", async () => {
+  const h = contentHarness({ replies: () => ({ ok: true, available: false }) });
+  await h.ready;
+  h.hook.state.status = "idle";
+  h.hook.startPrefetch(h.hook.state.token, "v");
+  await h.hook.state.prefetch.kotobaPromise;
+  assert.deepEqual(h.messages.map((m) => m.op), ["health"]);
+  h.hook.state.status = "processing";
+  const track = await h.hook.acquireTrack("v");
+  assert.equal(track.trackKey, "ja:asr");
+  assert.deepEqual(h.messages.map((m) => m.op), ["health"], "reuses prefetched health result");
+
+  await h.hook.acquireTrack("v", "kotoba");
+  assert.deepEqual(h.messages.map((m) => m.op), ["health", "health"], "explicit source performs fresh health check");
 });

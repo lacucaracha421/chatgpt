@@ -12,13 +12,15 @@ const WORD_MAX_MS = 1200;
 
 // Apply only within one translated chunk, before ranges become timed display cues.
 function mergeDanglingEndings(units, lines) {
-  const ending = /^(?:않아요|않습니다|있어요|없어요|거예요|같아요|이에요|예요)[\s\p{P}]*$/u;
+  const ending = /^(?:않아요|않습니다|않아|있어요|있어|없어요|없어|거예요|거야|같아요|같아|이에요|예요|이야|야|잖아|잖아요|거든|거든요|네요)[\s\p{P}]*$/u;
   const sentenceEnd = /[.!?。！？…][\s"'\p{Pe}\p{Pf}]*$/u;
   const merged = [];
   for (const line of lines) {
     const previous = merged[merged.length - 1];
     const gap = previous ? units[line.from].startMs - units[previous.to].startMs : Infinity;
-    if (previous && previous.to + 1 === line.from && ending.test(line.text) &&
+    const sameSpeaker = !previous || !Number.isInteger(units[previous.to].speaker) ||
+      !Number.isInteger(units[line.from].speaker) || units[previous.to].speaker === units[line.from].speaker;
+    if (previous && previous.to + 1 === line.from && sameSpeaker && ending.test(line.text) &&
         !sentenceEnd.test(previous.text) && gap >= 0 && gap <= 1500) {
       previous.text += ` ${line.text}`;
       previous.to = line.to;

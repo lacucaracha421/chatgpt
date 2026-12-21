@@ -177,6 +177,7 @@ test('direct Google Gemini API handles X single, batch, context, page, image and
   assert.equal(requests[0].url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent');
   assert.equal(requests[0].init.headers['x-goog-api-key'], 'AIza-test-key');
   assert.deepEqual(requests[0].body.generationConfig.thinkingConfig, { thinkingLevel: 'minimal' });
+  assert.equal(requests[0].body.generationConfig.mediaResolution, undefined);
   assert.equal(requests[0].body.safetySettings.every(s => s.threshold === 'BLOCK_NONE'), true);
 
   // 3. X batch uses responseJsonSchema and filters thought parts
@@ -198,6 +199,7 @@ test('direct Google Gemini API handles X single, batch, context, page, image and
   assert.equal(img.ok, true);
   assert.equal(requests[3].url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-carbon:generateContent');
   assert.deepEqual(requests[3].body.generationConfig.thinkingConfig, { thinkingLevel: 'low' });
+  assert.equal(requests[3].body.generationConfig.mediaResolution, 'MEDIA_RESOLUTION_HIGH');
   assert.deepEqual(requests[3].body.contents[0].parts[0], { inlineData: { mimeType: 'image/png', data: 'AAAA' } });
   assert.deepEqual({ ...img.lines[0].box }, { x0: 200, y0: 100, x1: 500, y1: 300 });
 

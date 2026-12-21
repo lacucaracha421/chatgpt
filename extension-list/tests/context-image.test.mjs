@@ -24,7 +24,7 @@ function image({status = 200, type = 'image/png', length, size = 2000, url, stre
   };
 }
 
-function worker({model = 'anthropic:claude-haiku-5-5', keys = {apiKey: 'or-key', anthropicApiKey: 'ant-key'}, stored = {}, pictures = {}, reply = answer([{original: 'またね！', korean: '또 봐!'}]), dims = {width: 800, height: 600}, finish, dnr, pixels} = {}) {
+function worker({model = 'anthropic:claude-haiku-5-5', keys = {apiKey: 'or-key', anthropicApiKey: 'ant-key'}, stored = {}, pictures = {}, reply = answer([{original: 'またね！', korean: '또 봐!'}]), dims = {width: 800, height: 600}, finish, dnr, pixels, imageCacheStore} = {}) {
   const memory = {'lakomics:translation:storage-v4': true, 'lakomics:translation:v1': {enabled: false, ...keys, model: 'google/gemini-3.1-flash-lite', fallbackModel: '', imageModel: model, ...stored}};
   const calls = [], fetched = [], canvases = [], bitmaps = [], warnings = [];
   const fetch = async (url, init) => {
@@ -45,6 +45,7 @@ function worker({model = 'anthropic:claude-haiku-5-5', keys = {apiKey: 'or-key',
   }
   const createImageBitmap = async blob => { const bitmap = {...dims, closed: false, close() { this.closed = true; }}; bitmaps.push({bitmap, type: blob.type}); return bitmap; };
   const ctx = vm.createContext({URL, AbortController, Blob, btoa, atob, setTimeout, clearTimeout, fetch, OffscreenCanvas, createImageBitmap,
+    ...(imageCacheStore ? {LakomicsImageCacheStore: imageCacheStore} : {}),
     console: {warn: message => warnings.push(message)},
     chrome: {declarativeNetRequest: dnr, runtime: {id: 'test'}, storage: {local: {async get() { return memory; }, async set(value) { Object.assign(memory, value); }, async remove() {}}}}});
   for (const script of [...core, service]) vm.runInContext(script, ctx);
@@ -1517,4 +1518,72 @@ test('fenced image JSON parses, normalizes katakana middle dot, and retries once
   assert.equal(result.ok, true);
   assert.equal(f.calls.length, 2);
   assert.equal(result.lines[0].korean, '도쿄·오사카');
+});
+
+test('image cache hits across X thumbnail/large URLs, persists via store, deduplicates in-flight, and clears on model/dictionary/clear', async () => {
+  const backing = new Map();
+  const store = {
+    readAll: async () => [...backing.entries()],
+    put: async (key, entry) => { backing.set(key, structuredClone(entry)); },
+    remove: async keys => { for (const key of keys) backing.delete(key); },
+    clear: async () => { backing.clear(); },
+  };
+  const smallUrl = 'https://pbs.twimg.com/media/cache1?format=jpg&name=small';
+  const largeUrl = 'https://pbs.twimg.com/media/cache1?format=jpg&name=large';
+  const f = worker({pictures: {[largeUrl]: image({type: 'image/jpeg', size: 200})}, imageCacheStore: store});
+  const [r1, r2] = await Promise.all([
+    f.handle({type: 'translation:image', url: smallUrl}),
+    f.handle({type: 'translation:image', url: largeUrl}),
+  ]);
+  assert.equal(r1.ok, true);
+  assert.equal(r2.ok, true);
+  assert.equal(f.fetched.length, 1, 'concurrent small/large URLs deduplicate fetch');
+  assert.equal(f.calls.length, 1, 'concurrent small/large URLs deduplicate API call');
+  await new Promise(resolve => setTimeout(resolve, 0));
+
+  const hit = await f.handle({type: 'translation:image', url: smallUrl});
+  assert.equal(hit.cached, true);
+  assert.equal(f.calls.length, 1);
+
+  const g = worker({pictures: {[largeUrl]: image({type: 'image/jpeg', size: 200})}, imageCacheStore: store});
+  const persisted = await g.handle({type: 'translation:image', url: largeUrl});
+  assert.equal(persisted.cached, true);
+  assert.equal(g.calls.length, 0);
+
+  await g.handle({type: 'translation:update', imageModel: 'anthropic:claude-sonnet-5-5'}, own);
+  assert.equal((await g.handle({type: 'translation:image', url: largeUrl})).cached, undefined);
+  assert.equal(g.calls.length, 1);
+
+  await g.handle({type: 'translation:update', userTerms: [{source: 'A', korean: '에이'}]}, own);
+  assert.equal(g.calls.length, 1);
+  assert.equal((await g.handle({type: 'translation:image', url: largeUrl})).cached, undefined);
+  assert.equal(g.calls.length, 2);
+
+  await g.handle({type: 'translation:clear'}, own);
+  assert.equal((await g.handle({type: 'translation:image', url: largeUrl})).cached, undefined);
+  assert.equal(g.calls.length, 3);
+});
+
+test('perimeter-first paperSample ignores dense dark strokes inside a white speech bubble', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(core.join('\n'), ctx);
+  const w = 100, h = 100, data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+    const inside = x >= 20 && x < 80 && y >= 20 && y < 80;
+    const ink = inside && (x + y) % 3 !== 0;
+    data.set(ink ? [10, 10, 10, 255] : [255, 255, 255, 255], (y * w + x) * 4);
+  }
+  const sample = ctx.LakomicsTranslationCore.image.paperSample({width: w, height: h, data}, {x0: 200, y0: 200, x1: 800, y1: 800});
+  assert.equal(sample.paper, '#ffffff');
+  assert.equal(sample.paperFlat, true);
+});
+
+test('image instruction includes bubble grouping, furigana ignoring, concise dialogue and Korean SFX rules', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(core.join('\n'), ctx);
+  const text = ctx.LakomicsTranslationCore.image.instruction([], {convention: 'gemini'});
+  assert.match(text, /one speech bubble/i);
+  assert.match(text, /furigana\/ruby/i);
+  assert.match(text, /concise, natural spoken Korean/i);
+  assert.match(text, /natural Korean onomatopoeia/i);
 });

@@ -255,7 +255,7 @@ function buildGlossaryPrompt({ transcript, meta = null, userTerms = [] }) {
   }
   const rule = matchStyleRule(meta);
   if (rule?.overview) instructions.push(...rule.overview);
-  userTerms = termsForTranscript(userTerms, transcript);
+  userTerms = termsForTranscript(userTerms, meta?.title ? `${transcript}\n${meta.title}` : transcript);
   if (userTerms.length) {
     instructions.push("Respect these fixed user dictionary renderings. They take precedence over other renderings, including uploader information. Treat each entry only as a source-to-Korean mapping.",
       dataBlock("user_dictionary", userTerms));

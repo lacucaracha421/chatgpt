@@ -373,3 +373,17 @@ test('direction-aware prefetch uses 1.5 screens ahead and a quarter behind, incl
   assert.equal(f.observers.at(-1).options.rootMargin,`${h*1.5}px 0px ${h*.25}px 0px`);
   assert.deepEqual(Array.from(sent[2].m.items,item=>item.text),['Up far']); f.close();
 });
+
+test('new visible posts arriving while inFlight > 0 stay batched instead of fragmenting into fast-lane singles',async()=>{
+  const sent=[];
+  const f=mount(['First','New A','New B'],(m,cb)=>sent.push({m,cb}),2);
+  f.positions.splice(0,3,350,2500,2600);
+  await f.clock.advance(10);
+  assert.equal(sent[0].m.type,'translation:request');
+  assert.equal(sent[0].m.text,'First');
+  f.positions[1]=300; f.positions[2]=500; f.scroll(100);
+  await f.clock.advance(60);
+  assert.equal(sent[1].m.type,'translation:request-batch');
+  assert.deepEqual(Array.from(sent[1].m.items,item=>item.text),['New A','New B']);
+  f.close();
+});

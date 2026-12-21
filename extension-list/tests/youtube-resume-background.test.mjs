@@ -147,14 +147,20 @@ test("glossary runs once upfront, then all chunks start concurrently; retry rest
   await allStarted;
   assert.equal(calls.length, 4);
   assert.equal(calls[0].messages[0].content, chunks.flat().map((u) => u.text).join(" "));
-  assert.ok(pending[0].body.messages[0].content.includes("0\tw200"));
-  for (const { body, resolve } of pending) {
-    // One stored register (the overview's) goes to every chunk as the default.
+  const firstChunk = pending.find((p) => p.body.messages[0].content.includes("0\tw200"));
+  const restChunks = pending.filter((p) => p !== firstChunk);
+  assert.ok(firstChunk);
+  assert.equal(restChunks.length, 2);
+  // First chunk starts speculatively in parallel with glossary using fallback register and user terms only.
+  assert.match(firstChunk.body.system, /default Korean speech register[^\n]*haeyo = 해요체/);
+  assert.doesNotMatch(firstChunk.body.system, /"source":"Jeff","korean":"제프"/);
+  firstChunk.resolve({ ok: false, status: 400, json: async () => ({}) });
+  for (const { body, resolve } of restChunks) {
+    // Remaining chunks wait for the overview and receive its register and glossary.
     assert.match(body.system, /default Korean speech register[^\n]*banmal = 반말/);
     assert.doesNotMatch(body.system, /exactly this Korean speech register/);
     assert.match(body.system, /"source":"Jeff","korean":"제프"/);
-    if (body.messages[0].content.includes("0\tw200")) resolve({ ok: false, status: 400, json: async () => ({}) });
-    else resolve(response(translated(body)));
+    resolve(response(translated(body)));
   }
   const first = await processing;
   assert.equal(first.partialFailure, true);
@@ -459,13 +465,17 @@ test("follow mode gives every chunk the same stored register; fixed modes are un
     };
     const request = { ...message("en:asr"), videoId: `register-${setting}` };
     assert.equal((await send(request)).ok, true);
-    assert.equal(chunkSystems.length, 3);
-    for (const system of chunkSystems) {
-      if (setting === "auto") {
+    if (setting === "auto") {
+      assert.equal(chunkSystems.length, 4);
+      assert.match(chunkSystems[0], /default Korean speech register[^\n]*haeyo = 해요체/);
+      for (const system of chunkSystems.slice(1)) {
         assert.match(system, /default Korean speech register[^\n]*hapnida = 합니다체/);
         assert.match(system, /Switch only for a clearly different speaker or for quoted speech/);
         assert.doesNotMatch(system, /exactly this Korean speech register/);
-      } else {
+      }
+    } else {
+      assert.equal(chunkSystems.length, 3);
+      for (const system of chunkSystems) {
         assert.match(system, new RegExp(`exactly this Korean speech register for every line: ${setting}`));
         assert.doesNotMatch(system, /default Korean speech register/);
       }
@@ -528,4 +538,70 @@ test("each translate chunk request carries the previous and the following words 
   assert.match(users[2], /Previous context/);
   assert.doesNotMatch(users[2], /Following context/);
   for (const body of bodies) assert.match(body.system, /Following context \(do not translate, not numbered\)/);
+});
+
+test("multi-chunk speculative first chunk refreshes silently when glossary changes register or terms, without double-counting progress", async (t) => {
+  const { send, messages } = await setup(t);
+  const request = { ...message("en:asr", 450), videoId: "spec-refresh" };
+  let releaseGlossary;
+  const glossaryGate = new Promise((resolve) => { releaseGlossary = resolve; });
+  const events = [];
+  const chunkCalls = [];
+  globalThis.fetch = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    if (isGlossary(body)) {
+      events.push("glossary-start");
+      await glossaryGate;
+      events.push("glossary-end");
+      return response({ register: "banmal", terms: [{ source: "w200", korean: "더블유200" }] });
+    }
+    const isFirst = body.messages[0].content.includes("0\tw200");
+    events.push(isFirst ? "chunk0" : "chunk-other");
+    chunkCalls.push({ isFirst, system: body.system });
+    if (isFirst && chunkCalls.filter((c) => c.isFirst).length === 1) {
+      releaseGlossary();
+    }
+    return response(translated(body));
+  };
+  const result = await send(request);
+  assert.equal(result.ok, true);
+  assert.equal(events[0], "glossary-start");
+  assert.equal(events[1], "chunk0", "first chunk starts before glossary resolves");
+  const firstCalls = chunkCalls.filter((c) => c.isFirst);
+  assert.equal(firstCalls.length, 2, "first chunk refreshes once after glossary changes register/terms");
+  assert.match(firstCalls[0].system, /haeyo = 해요체/);
+  assert.match(firstCalls[1].system, /banmal = 반말/);
+  assert.match(firstCalls[1].system, /"source":"w200","korean":"더블유200"/);
+  const progresses = messages.filter((m) => m.type === "youtube:progress").map((m) => m.done);
+  assert.deepEqual(progresses, [0, 1, 2, 3]);
+  assert.equal(messages.filter((m) => m.type === "youtube:partial" && m.chunkIndex === 1).length, 2);
+
+  // When glossary matches speculative register and adds no terms in chunk 0, no refresh happens.
+  const noRefresh = [];
+  globalThis.fetch = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    if (isGlossary(body)) return response({ register: "haeyo", terms: [{ source: "only_late", korean: "후반용어" }] });
+    noRefresh.push(body.messages[0].content.includes("0\tw200"));
+    return response(translated(body));
+  };
+  assert.equal((await send({ ...message("en:asr", 450), videoId: "spec-no-refresh" })).ok, true);
+  assert.equal(noRefresh.filter(Boolean).length, 1);
+});
+
+test("meta.title matches userTerms for YouTube while meta.author does not", async (t) => {
+  const userTerms = [{ source: "SpecialTitle", korean: "특수제목" }, { source: "Niche", korean: "니치" }];
+  const { send } = await setup(t, { "lakomics:translation:v1": { anthropicApiKey: "mock-key", userTerms } });
+  const systems = [];
+  globalThis.fetch = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    systems.push(body.system);
+    if (isGlossary(body)) return response({ register: "haeyo", terms: [] });
+    return response({ register: "haeyo", lines: [{ from: 0, to: 0, text: "특수제목" }] });
+  };
+  const req = { ...message("en:asr", 1), videoId: "title-term", meta: { videoId: "title-term", title: "About SpecialTitle", author: "Niche Channel" } };
+  assert.equal((await send(req)).ok, true);
+  assert.match(systems[0], /특수제목/);
+  assert.match(systems[1], /특수제목/);
+  assert.doesNotMatch(systems[0], /니치/);
+  assert.doesNotMatch(systems[1], /니치/);
 });
