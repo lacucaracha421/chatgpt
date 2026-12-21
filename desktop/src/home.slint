@@ -100,7 +100,7 @@ component MonthCell inherits Rectangle {
     private property <length> inset: dense ? 4px : 8px;
     private property <length> marker: dense ? 23px : 27px;
     private property <length> head-end: marker + (short-grid ? 3px : dense ? 6px : 12px);
-    background: selected ? Graphite.control : hit.pressed ? Graphite.pressed : hit.has-hover ? Graphite.hover : weekend ? #222226 : Graphite.bg;
+    background: selected ? Graphite.control : hit.pressed ? Graphite.pressed : hit.has-hover ? Graphite.hover : weekend ? (Graphite.light ? Graphite.surface : #222226) : Graphite.bg;
     animate background { duration: root.reduced-motion ? 0ms : 90ms; }
     clip: true;
     Rectangle {

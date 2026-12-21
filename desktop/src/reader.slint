@@ -117,7 +117,7 @@ export component MangaReader inherits TouchArea {
     progress := BusyDelay { active: Comics.reading && root.open && !root.overview; }
     callback dismiss();
     in property <bool> reduced-motion;
-    Rectangle {background:#0b0b0b;}
+    Rectangle {background:Graphite.light ? Graphite.sidebar : #0b0b0b;}
     if Comics.pick-reader && Comics.notice!="": Rectangle {
         y:parent.height - 110px;height:36px;width:min(360px,parent.width - 64px);
         background: Graphite.surface; border-radius: Graphite.frame-radius;
@@ -293,7 +293,7 @@ export component MangaReader inherits TouchArea {
 
     Rectangle {
         visible:root.show-tools || root.bars > 0; opacity:root.bars;
-        y:0px; height:64px; background:@linear-gradient(180deg,#08080bdd,#08080b00);
+        y:0px; height:64px; background:Graphite.light ? #fffffff2 : @linear-gradient(180deg,#08080bdd,#08080b00);
         TouchArea {}
         WindowMoveArea {x:0px;y:0px;width:pages-button.x - 96px;height:56px;}
         if Comics.selected >= 0 && Comics.selected < Comics.rows.length: Rectangle {
@@ -337,7 +337,7 @@ export component MangaReader inherits TouchArea {
     }
     Rectangle {
         visible:root.show-tools || root.bars > 0; opacity:root.bars;
-        y:parent.height - 58px; height:58px; background:#0b0b0b;
+        y:parent.height - 58px; height:58px; background:Graphite.light ? Graphite.sidebar : #0b0b0b;
         Rectangle {y:0px;height:1px;background:Graphite.border;}
         TouchArea {}
         Text {y:7px; height:20px; text:root.position; font-size:Graphite.meta; color:Graphite.secondary; horizontal-alignment:center;}
@@ -370,7 +370,7 @@ export component MangaReader inherits TouchArea {
         width:40px; height:40px; x:left ? 24px : parent.width - 64px; y:n < 2 ? (parent.height - self.height)/2 : parent.height - 49px;
         label:forward ? "다음 페이지" : "이전 페이지"; icon-only:true;
         icon:left ? "M11 1L4 8L11 15" : "M5 1L12 8L5 15";
-        background:self.highlighted ? Graphite.hover : n < 2 ? #141416aa : transparent;
+        background:self.highlighted ? Graphite.hover : n < 2 ? Graphite.overlay(#141416aa) : transparent;
         enabled:forward ? Comics.page + (Comics.paired ? 2 : 1) < Comics.pages : Comics.page > 0;
         trigger=>{root.wheel-steps=0; root.turn(forward);}
     }

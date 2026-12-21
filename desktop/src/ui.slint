@@ -29,6 +29,7 @@ import { PickSources } from "pick_sources.slint";
 import { ReviewPanel, ReviewState } from "home_review.slint";
 export { ReviewState }
 import { Graphite } from "graphite.slint";
+export { Graphite }
 // Graphite roles for the standalone desktop trial. No browser style engine.
 import { BookRun, VolumeTile } from "book_shelf.slint";
 import { Av, AvRow, AvField, PerformerView } from "performers.slint";
@@ -670,6 +671,7 @@ export component Trial inherits Window {
     in-out property <int> aspect;
     in-out property <int> duration-filter;
     in-out property <bool> safe-only;
+    in-out property <bool> remember-modes;
     in property <bool> displayed-safe;
     private property <string> shape: aspect == 1 ? "정사각형" : aspect == 2 ? "가로형" : aspect == 3 ? "세로형" : "";
     private property <string> length-label: media-filter == 1 ? "" : duration-filter == 1 ? "30초 미만" : duration-filter == 2 ? "30초–1분" : duration-filter == 3 ? "1–5분" : duration-filter == 4 ? "5분 이상" : "";
@@ -2429,7 +2431,7 @@ export component Trial inherits Window {
         drop-progress := BusyDelay {
             active: !root.drop-error && (root.drop-video ? root.frame-number == 0 && !root.video-error : root.dropped.width == 0);
         }
-        background: #111113;
+        background: Graphite.light ? Graphite.surface : #111113;
         TouchArea {
             scroll-event(_) => { return accept; }
             clicked => {
@@ -2858,6 +2860,7 @@ export component Trial inherits Window {
         motion-choice <=> root.motion-choice; case-sounds <=> root.case-sounds;
         hover-playback <=> root.hover-playback; columns <=> root.columns;
         groups <=> root.groups; justified <=> root.justified;
+        remember-modes <=> root.remember-modes;
         safe-only:root.safe-only; busy:root.loading || root.catalog-error;
         filter=>{
             root.safe-only=!root.safe-only;

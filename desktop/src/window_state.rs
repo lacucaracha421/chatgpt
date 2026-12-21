@@ -92,10 +92,12 @@ fn view_path() -> Option<PathBuf> {
 }
 
 // Store explicit view choices only. Opening a saved day temporarily changes
-// sort and duration. Private mode, ratings and searches stay session-local.
+// sort and duration. Searches stay session-local. Persist masking and the
+// rating filter only when the user has opted in.
 fn view_settings(app: &Trial) -> Value {
     let manga = app.global::<super::Comics>();
-    json!({
+    let mut view = json!({
+        "theme":if app.global::<super::Graphite>().get_light() {"light"} else {"dark"},
         "mangaRtl": manga.get_rtl(),
         "mangaBookmarkSource": manga.get_bookmark_source(),
         "mangaSpread": manga.get_spread(),
@@ -127,7 +129,12 @@ fn view_settings(app: &Trial) -> Value {
             .map(|key| key.to_string()).collect::<Vec<_>>(),
         "postponedGroups": app.global::<super::Discovery>().get_postponed_keys().iter()
             .map(|key| key.to_string()).collect::<Vec<_>>()
-    })
+    });
+    if app.get_remember_modes() {
+        view["modes"] =
+            json!({"privacyMode":app.get_private_mode(),"nsfwFilter":app.get_safe_only()});
+    }
+    view
 }
 
 fn load_view(app: &Trial, path: &Path) {
@@ -135,6 +142,14 @@ fn load_view(app: &Trial, path: &Path) {
     let Ok(view) = serde_json::from_slice::<Value>(&bytes) else {
         return;
     };
+    app.global::<super::Graphite>()
+        .set_light(view["theme"] == "light");
+    let modes = &view["modes"];
+    app.set_remember_modes(modes.is_object());
+    if modes.is_object() {
+        app.set_private_mode(modes["privacyMode"] == true);
+        app.set_safe_only(modes["nsfwFilter"] == true);
+    }
     if let Some(keys) = view["recentDestinations"].as_array() {
         let keys = keys
             .iter()
@@ -271,12 +286,24 @@ pub fn check_branches(app: &Trial, path: &Path) {
 
 pub fn check_view(app: &Trial, path: &Path) {
     // Use the layout, zoom and sort chosen earlier by the desktop driver.
+    let old = (
+        app.get_private_mode(),
+        app.get_safe_only(),
+        app.get_remember_modes(),
+    );
+    app.set_remember_modes(true);
+    app.set_private_mode(true);
+    app.set_safe_only(true);
     let expected = view_settings(app);
     save_view(app, path).unwrap();
     app.set_recent_destinations(Default::default());
     app.global::<super::Comics>().set_bookmark_source(3);
     app.global::<super::Comics>().set_rtl(true);
     app.global::<super::Comics>().set_spread(false);
+    app.global::<super::Graphite>().set_light(false);
+    app.set_private_mode(false);
+    app.set_safe_only(false);
+    app.set_remember_modes(false);
     app.set_app_zoom(90);
     app.set_motion_choice((app.get_motion_choice() + 1) % 3);
     app.set_case_sounds(!app.get_case_sounds());
@@ -293,6 +320,12 @@ pub fn check_view(app: &Trial, path: &Path) {
     app.set_oldest(false);
     load_view(app, path);
     assert_eq!(view_settings(app), expected);
+    assert!(app.get_private_mode() && app.get_safe_only() && app.get_remember_modes());
+    app.set_remember_modes(false);
+    assert!(view_settings(app).get("modes").is_none());
+    app.set_private_mode(old.0);
+    app.set_safe_only(old.1);
+    app.set_remember_modes(old.2);
     assert!(app.get_oldest() && app.get_sort_mode() == 1);
 }
 

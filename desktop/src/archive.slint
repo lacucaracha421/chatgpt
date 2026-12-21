@@ -303,7 +303,7 @@ export component ArchivePage inherits Rectangle {
                 if parent.entry.cover.width==0:Path {width:27px;height:27px;viewbox-width:16;viewbox-height:16;fill:transparent;stroke:Graphite.border-hover;stroke-width:1px;
                     commands:Archive.tiles[root.first+j].folder ? "M1 3H6L8 5H15V14H1ZM1 7H15" : Archive.tiles[root.first+j].video ? "M4 2L14 8L4 14Z" : "M2 2H14V14H2ZM2 12L6 7L10 11L12 9L14 11";}
                 if parent.entry.video || parent.entry.folder:Rectangle {
-                    x:6px;y:parent.height - 26px;height:20px;width:badge.preferred-width + 12px;background:#101014dd;border-radius:Graphite.mark-radius;
+                    x:6px;y:parent.height - 26px;height:20px;width:badge.preferred-width + 12px;background:Graphite.overlay(#101014dd);border-radius:Graphite.mark-radius;
                     badge:=Copy {font-size:Graphite.caption;color:Graphite.ink;horizontal-alignment:center;text:Archive.tiles[root.first+j].folder ? "폴더" :
                         Archive.tiles[root.first+j].duration>0 ? "▶  "+VideoControls.time(Archive.tiles[root.first+j].duration) : "영상";}
                 }
@@ -322,11 +322,11 @@ export component ArchivePage inherits Rectangle {
             }
             if !entry.folder:Rectangle {
                 opacity:hit.has-hover || pick.highlighted || parent.entry.marked || Archive.marked>0 ? 1 : 0;
-                x:10px;y:10px;width:24px;height:24px;border-radius:Graphite.mark-radius;background:#111115cc;
+                x:10px;y:10px;width:24px;height:24px;border-radius:Graphite.mark-radius;background:Graphite.overlay(#111115cc);
                 pick:=Action {width:24px;height:24px;icon-only:true;label:"선택";active:Archive.tiles[root.first+j].marked;checkable:true;
                     icon:Archive.tiles[root.first+j].marked ? "M2 8L6 12L14 4" : "M2 2H14V14H2Z";trigger=>{Archive.request("select",root.first+j,"");root.focus-page();}}
             }
-            if entry.favorite:Rectangle {x:parent.width - 34px;y:10px;width:24px;height:24px;border-radius:Graphite.mark-radius;background:#111115cc;
+            if entry.favorite:Rectangle {x:parent.width - 34px;y:10px;width:24px;height:24px;border-radius:Graphite.mark-radius;background:Graphite.overlay(#111115cc);
                 Path {width:14px;height:14px;viewbox-width:16;viewbox-height:16;fill:Graphite.heart;commands:"M8 14L2 8C-2 2 5 0 8 4C11 0 18 2 14 8Z";}}
             Action {x:parent.width - 35px;y:parent.caption ? art.height+6px : art.height - 26px;
                 opacity:parent.caption || hit.has-hover || self.highlighted ? 1 : 0;
@@ -542,7 +542,7 @@ export component ArchiveViewer inherits Rectangle {
         Action {width:132px;height:32px;y:48px;label:"외부 앱으로 열기";active:true;trigger=>{Archive.request("external",Archive.current,"");}}
     }
     if root.controls:Rectangle {
-        height:60px;y:0px;background:@linear-gradient(180deg,#000000b0,#00000000);
+        height:60px;y:0px;background:Graphite.light ? #fffffff2 : @linear-gradient(180deg,#000000b0,#00000000);
         Copy {x:20px;y:0px;height:48px;width:parent.width - 498px;text:root.entry.name;color:Graphite.ink;font-weight:600;}
         Action {x:parent.width - 470px;y:9px;height:32px;width:100px;label:"즐겨찾기";checkable:true;active:root.entry.favorite;
             icon:"M8 14L2 8C-2 2 5 0 8 4C11 0 18 2 14 8Z";enabled:!Archive.busy;
@@ -558,12 +558,12 @@ export component ArchiveViewer inherits Rectangle {
     for n in [-1,1]:Rectangle {
         private property <int> next:root.index+n;
         visible:root.controls && next>=0 && next<Archive.tiles.length && !Archive.tiles[next].folder;
-        x:n<0 ? 14px : parent.width - 56px;width:42px;height:48px;border-radius:Graphite.control-radius;background:#18181acc;
+        x:n<0 ? 14px : parent.width - 56px;width:42px;height:48px;border-radius:Graphite.control-radius;background:Graphite.overlay(#18181acc);
         Action {label:n<0 ? "이전 항목" : "다음 항목";icon-only:true;icon:n<0 ? "M11 2L5 8L11 14" : "M5 2L11 8L5 14";trigger=>{Archive.step(n);}}
     }
     if root.controls && root.entry.video && !root.failed:Rectangle {
         TouchArea { moved=>{root.show-controls();} }
-        y:parent.height - 72px;height:72px;background:@linear-gradient(180deg,#00000000,#000000df);
+        y:parent.height - 72px;height:72px;background:Graphite.light ? #fffffff2 : @linear-gradient(180deg,#00000000,#000000df);
         Action {x:15px;y:22px;width:40px;height:34px;label:root.paused ? "재생" : "일시 정지";icon-only:true;icon:root.paused ? "M4 2L14 8L4 14Z" : "M5 2V14M11 2V14";trigger=>{root.paused=!root.paused;root.show-controls();}}
         Copy {x:60px;y:22px;height:34px;width:138px;text:VideoControls.time(VideoControls.position-ms)+"  /  "+VideoControls.time(root.duration);}
         PlayerRange {x:202px;y:22px;height:34px;width:parent.width - 400px;label:"재생 위치";scrubbing:true;available:root.duration>0;

@@ -11,7 +11,7 @@ component Shortcut inherits Rectangle {
     height: 20px;
     cap := Rectangle {
         x: 0px; width: key-text.preferred-width + 10px; height: 18px;
-        background: Graphite.panel; border-color: #49494f; border-width: 1px; border-radius: 4px;
+        background: Graphite.panel; border-color: Graphite.light ? Graphite.strong : #49494f; border-width: 1px; border-radius: 4px;
         key-text := Text {
             text: root.key-name; color: Graphite.secondary; font-size: Graphite.meta;
             horizontal-alignment: center; vertical-alignment: center;
@@ -122,7 +122,7 @@ export component Palette inherits Rectangle {
         x: (parent.width - self.width) / 2; y: min(parent.height * 0.12, 96px);
         width: min(640px, parent.width - 32px);
         height: min(560px, parent.height - 2 * self.y, 168px + max(root.stride, root.extent));
-        border-radius: Graphite.dialog-radius; border-color: #49494f; border-width: 1px; background: Graphite.raised;
+        border-radius: Graphite.dialog-radius; border-color: Graphite.light ? Graphite.strong : #49494f; border-width: 1px; background: Graphite.raised;
         drop-shadow-blur: 28px; drop-shadow-offset-y: 12px; drop-shadow-color: #00000055;
         TouchArea { clicked => { field.focus(); } scroll-event(_) => { return accept; } }
         Rectangle {
@@ -204,12 +204,12 @@ export component Palette inherits Rectangle {
                     }
                     if match.detail != "": Text {
                         x: 52px; y: 29px; width: parent.width - (match.count >= 0 ? 123px : 66px); height: 19px;
-                        text: match.detail; color: #c1c1c8; font-size: Graphite.meta;
+                        text: match.detail; color: Graphite.light ? Graphite.muted : #c1c1c8; font-size: Graphite.meta;
                         vertical-alignment: center; overflow: elide;
                     }
                     if match.count >= 0: Text {
                         x: parent.width - 70px; width: 61px;
-                        text: match.count; color: #c1c1c8; font-size: Graphite.meta;
+                        text: match.count; color: Graphite.light ? Graphite.muted : #c1c1c8; font-size: Graphite.meta;
                         horizontal-alignment: right; vertical-alignment: center;
                     }
                     TouchArea {
@@ -245,7 +245,7 @@ export component Palette inherits Rectangle {
             }
         }
         Rectangle {
-            y: parent.height - 39px; height: 1px; background: #39393d;
+            y: parent.height - 39px; height: 1px; background: Graphite.light ? Graphite.border : #39393d;
         }
         Rectangle {
             y: parent.height - 38px; height: 38px;

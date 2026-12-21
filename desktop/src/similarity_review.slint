@@ -49,7 +49,7 @@ component CompareImage inherits Rectangle {
 component Badge inherits Rectangle {
     in property <string> label;
     y:8px; width:copy.preferred-width + 18px; height:24px;
-    background:#19191de6; border-radius:Graphite.mark-radius;
+    background:Graphite.overlay(#19191de6); border-radius:Graphite.mark-radius;
     copy := Text {text:root.label; color:Graphite.ink; font-size:Graphite.label; horizontal-alignment:center; vertical-alignment:center;}
 }
 

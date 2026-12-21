@@ -192,7 +192,7 @@ component ProfilePhoto inherits Rectangle {
         if root.writable: Action {
             x:parent.width - self.width - 8px; y:parent.height - self.height - 8px;
             width:32px; height:32px; icon-only:true; label:"사진 변경";
-            background:self.highlighted ? Graphite.pressed : #151519b8;
+            background:self.highlighted ? Graphite.pressed : Graphite.overlay(#151519b8);
             icon:"M2 5H5L6 3H10L11 5H14V13H2Z M10.5 9A2.5 2.5 0 1 1 5.5 9A2.5 2.5 0 1 1 10.5 9";
             trigger=>{Av.act("photos","");}
         }

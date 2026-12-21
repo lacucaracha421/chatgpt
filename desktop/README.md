@@ -779,8 +779,11 @@ headings, sort, video duration, information dock and sidebar preferences
 when closing. Folder and album branches are restored for the same library.
 Use an album arrow to fold its children. The overview and search still show
 matching children. The pilot stores them under the user's configuration
-directory in `com.lakomics.desktop/native-asset-view-v1.json`. Search text,
-privacy and the rating filter remain local to the session.
+directory in `com.lakomics.desktop/native-asset-view-v1.json`. Choose
+라이트 모드 or 다크 모드 under 설정 → 화면. The default theme is dark.
+Enable 다음 실행에도 모드 유지 under 자주 쓰는 것 to restore the privacy
+and rating filters before the first library frame. Turning it off omits
+both flags from the next save. Search text stays local to the session.
 
 With asset editing enabled, drag a row to change its position among
 siblings. On the shelf, hold for 250 ms before dragging. Drag immediately

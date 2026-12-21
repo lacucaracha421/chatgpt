@@ -2406,6 +2406,21 @@ pub fn run(app: &Trial, folder: PathBuf) {
             delay(50).await;
             capture(app, &folder.join("settings-info.jpg"));
             click(app, 92., 144., Left);
+            delay(50).await;
+            let rail = app.get_sidebar_width().clamp(188., 256.);
+            let right = (app.get_view_width() + rail + (app.get_view_width() - rail - 56.).min(800.)) / 2.;
+            click(app, right - 42., 129., Left);
+            assert!(app.global::<crate::Graphite>().get_light());
+            delay(115).await;
+            capture(app, &folder.join("settings-light.jpg"));
+            click(app, 92., 76., Left);
+            delay(80).await;
+            click(app, right - 24., 232., Left);
+            assert!(app.get_remember_modes());
+            delay(120).await;
+            capture(app, &folder.join("settings-modes.jpg"));
+            click(app, 92., 144., Left);
+            delay(50).await;
             let initial_size = app.window().size();
             let zoom_button = |index: i32| {
                 let width = app.get_view_width();
@@ -2459,6 +2474,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
             key(Key::Escape);
             app.set_server_ready(false);
             app.set_server_enabled(false);
+            delay(140).await;
+            capture(app, &folder.join("gallery-light.jpg"));
         }
         let size = folder.join("test-window.txt");
         window_state::save(app, &size);

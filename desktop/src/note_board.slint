@@ -34,7 +34,9 @@ export global NoteUI {
     in-out property <int> tint;
     out property <bool> unlocked: Board.writable && !Board.busy && !current.deleted && !current.locked;
     out property <bool> browsing: !editing && Board.ledger-id == "";
-    out property <[color]> palette: [#252529,#482f35,#433229,#433b2c,#273d35,#263c3f,#2b354a,#37324b,#442f43];
+    out property <[color]> palette: Graphite.light ?
+        [#f8f8fa,#fbe4e5,#fce8dc,#faedcf,#def2e6,#d9f0ef,#deebfa,#e4e6fa,#f9e1ef] :
+        [#252529,#482f35,#433229,#433b2c,#273d35,#263c3f,#2b354a,#37324b,#442f43];
     callback scope(int);
     callback refresh();
     callback select(string);

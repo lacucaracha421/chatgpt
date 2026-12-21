@@ -775,7 +775,7 @@ pub fn library_session(app: &Trial, root: PathBuf, interactive: bool) {
     crate::index_tree::library(app, root.clone());
     app.set_library(true);
     app.set_library_location(root.to_string_lossy().as_ref().into());
-    app.set_private_mode(false);
+    // The interactive view may already be masked before its first library frame.
     super::comics::attach(app, Some(root.clone()), interactive);
     super::works::attach(app, Some(root.clone()), cache);
     let references = References::default();

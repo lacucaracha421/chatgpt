@@ -391,7 +391,7 @@ export component ReleasePage inherits Rectangle {
                         clicked=>{root.pick(parent.index);}accessible-action-default=>{root.pick(parent.index);}
                     }
                     Rectangle {
-                        x:parent.width - 36px;y:39px;width:30px;height:30px;background:#141418cb;border-radius:Graphite.control-radius;
+                        x:parent.width - 36px;y:39px;width:30px;height:30px;background:Graphite.overlay(#141418cb);border-radius:Graphite.control-radius;
                         Bookmark {item:ReleaseHub.cards[root.first+n];shortcut(e)=>{root.key(e)}}
                     }
                 }

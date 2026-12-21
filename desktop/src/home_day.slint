@@ -207,7 +207,7 @@ export component HomeDay inherits Rectangle {
         return reject;
     }
 
-    background: #2c2c30;
+    background: Graphite.light ? Graphite.panel : #2c2c30;
     clip: true;
     accessible-role: groupbox;
     accessible-label: heading + " " + weekday + " " + holiday;

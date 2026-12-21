@@ -1075,13 +1075,13 @@ export component MangaBrowser inherits Rectangle {
             }
             if Comics.source == 2 && Comics.editable && item.local-id!="": Action {
                 x:parent.width - 40px; y:7px; width:32px; height:32px; icon-only:true; label:"이 작품 썸네일 갱신";
-                icon:"M14 3V7H10 M14 7A6 6 0 1 0 13 11"; background:self.highlighted ? Graphite.raised : #16161caa;
+                icon:"M14 3V7H10 M14 7A6 6 0 1 0 13 11"; background:self.highlighted ? Graphite.raised : Graphite.overlay(#16161caa);
                 enabled:!Comics.loading; busy:Comics.local-busy;
                 trigger=>{Comics.local-action("cover",item.local-id);}
             }
             if (Comics.source == 0 || Comics.board) && Comics.editable: Rectangle {
                 x:6px;y:6px;width:28px;height:30px;border-radius:5px;
-                background:corner.has-hover ? #121216 : transparent;
+                background:corner.has-hover ? Graphite.overlay(#121216) : transparent;
                 if corner.has-hover: Path {
                     width:15px;height:16px;viewbox-width:16;viewbox-height:16;stroke:Graphite.ochre;stroke-width:1.5px;
                     fill:Comics.rows[root.first + n].marked ? Graphite.ochre : transparent;commands:"M3 1H13V15L8 12L3 15Z";
@@ -1175,7 +1175,7 @@ export component MangaBrowser inherits Rectangle {
         }
     }
     if Comics.hover-manga && Comics.local-drop: Rectangle {
-        y:grid.y; height:grid.height; background:#121318e8;
+        y:grid.y; height:grid.height; background:Graphite.overlay(#121318e8);
         Text {text:"폴더 또는 ZIP·CBZ를 놓아 망가 가져오기";color:Graphite.ink; font-size:Graphite.heading; horizontal-alignment:center; vertical-alignment:center;}
     }
     if Comics.source==2 && Comics.import-count>0: Rectangle {

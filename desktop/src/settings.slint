@@ -344,6 +344,7 @@ export component SettingsPage inherits Rectangle {
     in property <bool> writable;
     callback credentials();
     in property <bool> server-enabled;
+    in-out property <bool> remember-modes;
     in property <bool> ready;
     in property <[string]> status;
     in property <bool> idle-available;
@@ -451,21 +452,25 @@ export component SettingsPage inherits Rectangle {
                         y: 92px; label: "NSFW 필터"; hint: "전연령 에셋만 표시";
                         active: root.safe-only; enabled: !root.busy; flip => {root.filter();}
                     }
-                    Heading { y: 156px; label: "동기화"; }
-                    Setting { y: 192px; label: "서버";
+                    Toggle {
+                        y: 140px; label: "다음 실행에도 모드 유지"; hint: "비공개 모드와 NSFW 필터";
+                        active: root.remember-modes; flip => {root.remember-modes=!root.remember-modes;}
+                    }
+                    Heading { y: 204px; label: "동기화"; }
+                    Setting { y: 240px; label: "서버";
                         Action {
                             x: parent.width - self.width; width: 108px; height: Graphite.row-height;
                             label: "연결 설정"; icon: "M6 3L11 8L6 13"; trigger => {root.section=4;}
                         }
                     }
-                    Setting { y: 240px; label: "확장프로그램"; value: root.connection(3); }
-                    Heading { y: 308px; label: "에셋"; }
+                    Setting { y: 288px; label: "확장프로그램"; value: root.connection(3); }
+                    Heading { y: 352px; label: "에셋"; }
                     Toggle {
-                        y: 352px; label: "마우스를 올리면 영상 미리보기"; active: root.hover-playback;
+                        y: 396px; label: "마우스를 올리면 영상 미리보기"; active: root.hover-playback;
                         flip => {root.hover-playback=!root.hover-playback;}
                     }
                     Toggle {
-                        y: 400px; label: "날짜 구분"; hint: "최신순 · 오래된순"; active: root.groups;
+                        y: 444px; label: "날짜 구분"; hint: "최신순 · 오래된순"; active: root.groups;
                         flip => {root.groups=!root.groups;}
                     }
                 }
@@ -476,19 +481,23 @@ export component SettingsPage inherits Rectangle {
                 if root.section == 2: Rectangle {
                     Heading { y: 0px; label: "화면 효과"; }
                     Choice {
-                        y: 36px; label: "애니메이션"; items: ["시스템", "켜기", "줄이기"]; selected: root.motion-choice;
+                        y: 36px; label: "테마"; items: ["다크 모드", "라이트 모드"]; selected: Graphite.light ? 1 : 0;
+                        choose(i) => {Graphite.light=i==1;}
+                    }
+                    Choice {
+                        y: 78px; label: "애니메이션"; items: ["시스템", "켜기", "줄이기"]; selected: root.motion-choice;
                         choose(i) => {root.motion-choice=i;}
                     }
                     Toggle {
-                        y: 92px; label: "케이스 소리"; hint: "컬렉션 케이스와 책"; active: root.case-sounds;
+                        y: 120px; label: "케이스 소리"; hint: "컬렉션 케이스와 책"; active: root.case-sounds;
                         flip => {root.case-sounds=!root.case-sounds;}
                     }
-                    Heading { y: 156px; label: "에셋"; }
+                    Heading { y: 172px; label: "에셋"; }
                     Choice {
-                        y: 192px; label: "배치"; items: ["폭포수","같은 높이"]; selected: root.justified ? 1 : 0;
+                        y: 206px; label: "배치"; items: ["폭포수","같은 높이"]; selected: root.justified ? 1 : 0;
                         choose(i) => {root.justified=i==1;}
                     }
-                    Setting { y: 240px; label: "한 줄에 표시할 개수";
+                    Setting { y: 250px; label: "한 줄에 표시할 개수";
                         Action { x: parent.width - 116px; width: 32px; height: 32px; label: "줄이기"; icon: "M3 8H13"; icon-only: true; enabled: root.columns>3; trigger => {root.columns -= 1;} }
                         Text { x: parent.width - 84px; width: 52px; text: root.columns + "개"; color: Graphite.ink; horizontal-alignment: center; vertical-alignment: center; }
                         Action { x: parent.width - 32px; width: 32px; height: 32px; label: "늘리기"; icon: "M3 8H13 M8 3V13"; icon-only: true; enabled: root.columns<12; trigger => {root.columns += 1;} }

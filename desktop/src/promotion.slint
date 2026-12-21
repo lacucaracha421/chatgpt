@@ -107,7 +107,7 @@ component Field inherits Rectangle {
     }
 }
 component Badge inherits Tool {
-    width:26px;height:26px;icon-only:true;background:self.highlighted?Graphite.surface:#121216c9;
+    width:26px;height:26px;icon-only:true;background:self.highlighted?Graphite.surface:Graphite.overlay(#121216c9);
 }
 component Photos inherits Flickable {
     in property <bool> pool;

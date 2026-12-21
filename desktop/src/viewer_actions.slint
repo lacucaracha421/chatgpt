@@ -111,7 +111,7 @@ export component ViewerNotes inherits Rectangle {
         y: root.top-edge + root.h * line.top;
         width: clamp(root.w * (line.right - line.left), 64px, 260px);
         height: min(116px, note.preferred-height + 8px);
-        background: #171719ef; border-radius: Graphite.mark-radius;
+        background: Graphite.overlay(#171719ef); border-radius: Graphite.mark-radius;
         border-width: 1px; border-color: root.selected == i ? Graphite.teal : hit.has-hover ? Graphite.muted : Graphite.strong;
         note := Text {
             x: 5px; y: 4px; width: parent.width - 10px; height: parent.height - 8px;

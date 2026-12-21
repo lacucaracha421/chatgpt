@@ -83,7 +83,7 @@ component Shot inherits Rectangle {
     opacity:item.disabled?0.5:1;
     Image {x:3px;y:3px;width:parent.width - 6px;height:parent.height - 6px;source:root.item.photo;image-fit:contain;opacity:root.peer || root.item.selected ? 1 : 0.35;}
     if root.item.caption!="":Rectangle {
-        x:3px;y:parent.height - 26px;height:23px;width:parent.width - 6px;background:#131315dc;
+        x:3px;y:parent.height - 26px;height:23px;width:parent.width - 6px;background:Graphite.overlay(#131315dc);
         Copy {text:root.item.caption;horizontal-alignment:center;color:Graphite.ink;}
     }
     if root.item.selected:Rectangle {

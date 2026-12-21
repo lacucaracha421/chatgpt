@@ -46,7 +46,7 @@ component FeaturedArtists inherits Rectangle {
         height: 344px; artists: true; covers: root.artist.covers; border-radius: Graphite.mark-radius;
         if root.artist.count > 3: Rectangle {
             x: parent.width - self.width - 8px; y: parent.height - 28px;
-            width: more.preferred-width + 16px; height: 20px; background: #101010d6; border-radius: Graphite.mark-radius;
+            width: more.preferred-width + 16px; height: 20px; background: Graphite.overlay(#101010d6); border-radius: Graphite.mark-radius;
             more := Text {
                 text: "+" + (root.artist.count - 3); color: Graphite.ink; font-size: Graphite.meta;
                 horizontal-alignment: center; vertical-alignment: center;
@@ -303,14 +303,14 @@ export component Overview inherits Rectangle {
                 x:parent.width - self.width - 8px; y:8px; width:Graphite.tool-height; height:Graphite.tool-height;
                 opacity: hit.has-hover || more.highlighted || root.cursor == parent.index ? 1 : 0;
                 animate opacity { duration: root.reduced-motion ? 0ms : 120ms; easing: ease-out; }
-                background:#101010d6; border-radius:Graphite.control-radius;
+                background:Graphite.overlay(#101010d6); border-radius:Graphite.control-radius;
                 more := Action {
                     label:"작가 정보"; icon-only:true; icon:"M2 8H4M7 8H9M12 8H14";
                     trigger=>{ArtistHub.edit(item);}
                 }
             }
             if root.artists && item.pinned: Rectangle {
-                x:8px; y:8px; width:Graphite.tool-height; height:Graphite.tool-height; background:#101010d6; border-radius:Graphite.control-radius;
+                x:8px; y:8px; width:Graphite.tool-height; height:Graphite.tool-height; background:Graphite.overlay(#101010d6); border-radius:Graphite.control-radius;
                 Path {width:16px; height:16px; viewbox-width:16;viewbox-height:16; stroke:Graphite.ochre;stroke-width:1.4px;fill:transparent;
                     commands:"M4 2H12M5 2V7L3 10H13L11 7V2M8 10V15";}
             }

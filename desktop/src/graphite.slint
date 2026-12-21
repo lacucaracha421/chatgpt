@@ -1,37 +1,44 @@
-// Dark PC roles from src/styles/graphite-tokens.css and the Graphite workspace guide.
+// PC roles from src/styles/graphite-tokens.css and the Graphite workspace guide.
 // Use the media roles for thumbnails, never the interactive control shape.
 export global Graphite {
-    out property <color> bg: #1d1d20;
-    out property <color> sidebar: #27272b;
-    out property <color> panel: #242428;
-    out property <color> surface: #2a2a2e;
-    out property <color> raised: #333338;
-    out property <color> hover: #343439;
-    out property <color> pressed: #404047;
-    out property <color> control: #35353a;
-    out property <color> control-hover: #414146;
-    out property <color> control-pressed: #4b4b52;
-    out property <color> selected: #424248;
-    out property <color> ink: #f5f5f7;
-    out property <color> secondary: #d6d6dc;
-    out property <color> muted: #b0b0b8;
-    out property <color> faint: #a0a0aa;
-    out property <color> accent: #d4d4da;
-    out property <color> on-accent: #1c1c20;
-    out property <color> accent-hover: #eaeaef;
-    out property <color> accent-pressed: #b9b9c0;
-    out property <color> border: #36363a;
-    out property <color> strong: #44444a;
-    out property <color> border-hover: #626268;
-    out property <color> orange: #ff935b;
-    out property <color> violet: #bf93ff;
-    out property <color> teal: #59c8df;
-    out property <color> ochre: #ffb642;
-    out property <color> moss: #67c799;
-    out property <color> success: #5acc9d;
-    out property <color> danger: #ff807b;
-    out property <color> saturday: #80b4ff;
-    out property <color> heart: #ff5e58;
+    in-out property <bool> light;
+    // Media backdrops stay dark. Controls drawn over photos need opaque
+    // surfaces when their icons use the light theme's dark foreground.
+    public pure function overlay(dark:color)->color {return light ? #fffffff2 : dark;}
+    out property <color> media-ink: #f5f5f7;
+    out property <color> media-muted: #b0b0b8;
+    out property <color> media-secondary: #d6d6dc;
+    out property <color> bg: light ? #fff : #1d1d20;
+    out property <color> sidebar: light ? #f3f3f4 : #27272b;
+    out property <color> panel: light ? #f8f8fa : #242428;
+    out property <color> surface: light ? #f6f6f7 : #2a2a2e;
+    out property <color> raised: light ? #fff : #333338;
+    out property <color> hover: light ? #ebebed : #343439;
+    out property <color> pressed: light ? #dedee1 : #404047;
+    out property <color> control: light ? #ededf0 : #35353a;
+    out property <color> control-hover: light ? #e3e3e6 : #414146;
+    out property <color> control-pressed: light ? #d8d8dc : #4b4b52;
+    out property <color> selected: light ? #e1e1e4 : #424248;
+    out property <color> ink: light ? #1d1d20 : #f5f5f7;
+    out property <color> secondary: light ? #46464d : #d6d6dc;
+    out property <color> muted: light ? #62626c : #b0b0b8;
+    out property <color> faint: light ? #74747d : #a0a0aa;
+    out property <color> accent: light ? #505057 : #d4d4da;
+    out property <color> on-accent: light ? #fff : #1c1c20;
+    out property <color> accent-hover: light ? #424248 : #eaeaef;
+    out property <color> accent-pressed: light ? #303036 : #b9b9c0;
+    out property <color> border: light ? #e5e5e8 : #36363a;
+    out property <color> strong: light ? #d9d9dd : #44444a;
+    out property <color> border-hover: light ? #b7b7bd : #626268;
+    out property <color> orange: light ? #b74919 : #ff935b;
+    out property <color> violet: light ? #9051db : #bf93ff;
+    out property <color> teal: light ? #147084 : #59c8df;
+    out property <color> ochre: light ? #c47600 : #ffb642;
+    out property <color> moss: light ? #128459 : #67c799;
+    out property <color> success: light ? #087e5b : #5acc9d;
+    out property <color> danger: light ? #bd3131 : #ff807b;
+    out property <color> saturday: light ? #2556ae : #80b4ff;
+    out property <color> heart: light ? #df3935 : #ff5e58;
     out property <color> focus: accent;
     out property <length> caption: 11px;
     out property <length> meta: 12px;
