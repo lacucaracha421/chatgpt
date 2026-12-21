@@ -79,6 +79,7 @@ pub mod character_folders;
 pub mod character_groups;
 pub mod character_hub;
 pub mod character_incremental;
+mod character_unassigned;
 pub mod character_reference_candidates;
 pub mod character_reference_reinforcement;
 mod character_reference_curation;

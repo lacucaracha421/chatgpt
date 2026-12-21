@@ -114,6 +114,15 @@ impl Library {
         target_id: &str,
         expected_revision: i64,
     ) -> Result<ReferenceRefreshReceipt> {
+        self.request_refresh_in_scope(target_id, expected_revision, false)
+    }
+
+    pub(super) fn request_refresh_in_scope(
+        &self,
+        target_id: &str,
+        expected_revision: i64,
+        automatic: bool,
+    ) -> Result<ReferenceRefreshReceipt> {
         let mut connection = self.connection()?;
         let transaction = connection.transaction()?;
         let target = self.read_character_target(&transaction, target_id)?;
@@ -215,8 +224,16 @@ impl Library {
               AND (j.review_state='partially_resolved' OR NOT EXISTS(
                   SELECT 1 FROM character_relations r JOIN character_targets t ON t.id=r.target_id
                   WHERE r.asset_id=a.id AND t.role='character' AND t.series_classification_id=?2))
+              AND (NOT ?5 OR (
+                  NOT EXISTS(SELECT 1 FROM asset_routing_state rs WHERE rs.asset_id=a.id AND rs.assignment_source='user_corrected')
+                  AND NOT EXISTS(SELECT 1 FROM character_relations r JOIN character_decisions d ON d.sequence=r.sequence
+                      WHERE r.asset_id=a.id AND d.origin='manual')
+                  AND NOT EXISTS(SELECT 1 FROM character_tagger_pending WHERE asset_id=a.id)
+                  AND NOT EXISTS(SELECT 1 FROM character_member_pending WHERE asset_id=a.id)
+                  AND COALESCE(j.review_state,'unresolved') IN ('unresolved','awaiting_candidates')
+                  AND COALESCE(j.state,'completed')='completed'))
               AND {REFRESH_ELIGIBLE}
-        "#), params![target_id,series_id,request_revision,now])?;
+        "#), params![target_id,series_id,request_revision,now,automatic])?;
         transaction.execute("UPDATE character_reference_refreshes SET discovery_complete=1,eligible_count=?3,
             state=CASE WHEN ?3=0 THEN 'completed' ELSE 'pending' END,completed_at=CASE WHEN ?3=0 THEN ?4 ELSE NULL END
             WHERE target_id=?1 AND request_revision=?2", params![target_id,request_revision,eligible_count as i64,now])?;

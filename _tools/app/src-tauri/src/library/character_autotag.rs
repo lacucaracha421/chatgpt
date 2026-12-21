@@ -758,7 +758,15 @@ impl Library {
                 .collect::<std::result::Result<Vec<_>,_>>()?;
             series_lineage.push((series.clone(), rows));
         }
-        let scope = json!({"classificationIds":job.classification_ids,"registeredSeriesIds":scope.series_classification_ids,"lineage":lineage,"seriesLineage":series_lineage,"invalidReferenceTargetIds":[]});
+        let mut scope = json!({"classificationIds":job.classification_ids,"registeredSeriesIds":scope.series_classification_ids,"lineage":lineage,"seriesLineage":series_lineage,"invalidReferenceTargetIds":[]});
+        if self.character_wake.auto_file.load(std::sync::atomic::Ordering::Acquire) {
+            if let Some([series]) = scope["registeredSeriesIds"].as_array().map(Vec::as_slice) {
+                if let Some(id) = series.as_str() {
+                    let stamp = super::character_unassigned::profile(connection, id)?;
+                    scope["recognitionProfile"] = stamp.into();
+                }
+            }
+        }
         let recognition=targets.iter().map(|t|json!({"id":t.id,"fingerprint":t.fingerprint,"learnedReferences":t.usable_learned_references().collect::<Vec<_>>()})).collect::<Vec<_>>();
         let encoded = serde_json::to_vec(
             &json!({"assetId":job.asset_id,"hash":job.content_hash,"path":job.relative_path,

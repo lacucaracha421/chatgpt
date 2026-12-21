@@ -443,8 +443,14 @@ impl MemoEditor {
         let Ok(config) = super::series::runtime() else {
             return false;
         };
+        self.0.character_wake.auto_file.store(true, std::sync::atomic::Ordering::Release);
         self.0.start_character_incremental(config);
+        self.0.wake_character_incremental();
         true
+    }
+
+    pub fn pending_character_images(&self) -> usize {
+        self.0.character_wake.pending_images.load(std::sync::atomic::Ordering::Acquire)
     }
 
     pub fn suspend_organizer(&self, suspended: bool) {

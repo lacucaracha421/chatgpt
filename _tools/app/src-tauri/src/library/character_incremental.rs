@@ -70,6 +70,8 @@ pub(crate) struct Wake {
     // Temporary viewer/visibility hold for the standalone PC. Never persist
     // this as the user's pause setting or discard an in-flight backfill.
     suspended: AtomicBool,
+    pub(super) auto_file: AtomicBool,
+    pub(super) pending_images: std::sync::atomic::AtomicUsize,
     generation: Mutex<u64>,
     condvar: Condvar,
     /// Connections the owner loop's thread opened (library and S36 cache).
@@ -266,6 +268,12 @@ impl Library {
     fn publish_character_activities(&self) {
         let Ok(status) = self.character_incremental_status() else { return; };
         let work = &status.active_work;
+        let remaining = if status.automation_enabled {
+            work.fresh_remaining + work.reconsideration_remaining
+        } else {
+            0
+        };
+        self.character_wake.pending_images.store(remaining, Ordering::Release);
         for (key, kind, label, remaining, active) in [
             ("character-fresh", "character_fresh", "새 이미지 분석", work.fresh_remaining, work.active && work.cause.as_deref() != Some("reconsideration")),
             ("character-reconsideration", "character_reconsideration", "캐릭터 재검토", work.reconsideration_remaining, work.active && work.cause.as_deref() == Some("reconsideration")),
@@ -569,6 +577,7 @@ impl Library {
     /// noticed in memory within [`RECHECK`].
     fn incremental_loop(&self, config: RuntimeConfig, stop: Arc<AtomicBool>) {
         OWNER_THREAD.with(|owner| owner.set(true));
+        let mut sweep = super::character_unassigned::Sweep::default();
         let wake = self.character_wake.clone();
         let interrupted = |restricted: bool| {
             let stop = stop.clone();
@@ -665,6 +674,9 @@ impl Library {
                     }
                     if crate::workload::is_restricted() {
                         return Ok(false);
+                    }
+                    if wake.auto_file.load(Ordering::Acquire) && crate::workload::startup_background_ready() {
+                        return sweep.advance(self, config.shadow_model.is_some());
                     }
                     return Ok(false);
                 };
@@ -1703,7 +1715,12 @@ impl Library {
         let user_protected = super::character_scope::is_user_corrected(tx, &job.asset_id)?;
         // Only an explicit history search may revisit a manual Extras placement.
         let has_manual_accept = user_protected && super::character_scope::has_manual_membership(
-            tx, &job.asset_id, job.cause != "reconsideration",
+            tx, &job.asset_id, job.cause != "reconsideration"
+                || !tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM character_reference_refresh_items
+                     WHERE asset_id=?1 AND generation=?2 AND state='processing')",
+                    params![job.asset_id, job.generation], |r| r.get::<_,bool>(0),
+                )?,
         )?;
         let accepted_series: BTreeSet<&str> = accepted
             .iter()
@@ -1929,21 +1946,32 @@ impl Library {
             } else {
                 return Ok(());
             };
+        self.file_unmatched(tx, &destination_series, &job.asset_id, &job.content_hash)?;
+        self.character_changes
+            .series_analysed([destination_series.as_str()]);
+        Ok(())
+    }
+
+    pub(super) fn file_unmatched(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        series: &str,
+        asset: &str,
+        hash: &str,
+    ) -> Result<()> {
         // Propagate failure so the folder move and its sync intent roll back too.
-        let extras_id = super::character_extras::ensure_extras_in(tx, &destination_series, None)?;
+        let extras_id = super::character_extras::ensure_extras_in(tx, series, None)?;
         tx.execute(
             "INSERT INTO character_decisions
                 (target_id,asset_id,source_asset_id,asset_hash,decision,target_fingerprint,baseline_fingerprint,reference_snapshot,origin,created_at)
              VALUES(?1,?2,?2,?3,'accepted','auto-unmatched',NULL,'{\"reason\":\"auto_unmatched\"}','automatic',?4)",
             params![
                 extras_id,
-                job.asset_id,
-                job.content_hash,
+                asset,
+                hash,
                 chrono::Utc::now().to_rfc3339()
             ],
         )?;
-        self.character_changes
-            .series_analysed([destination_series.as_str()]);
         Ok(())
     }
 }

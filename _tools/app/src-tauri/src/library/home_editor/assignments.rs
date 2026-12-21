@@ -277,9 +277,10 @@ fn action(lib: &Library, op: &str, data: &Value) -> Result<Value> {
             lib.set_character_suggestion_ignored(required(data, "tag")?, true)?;
             Ok(json!({"ignored": true}))
         }
-        "refresh" => Ok(json!(lib.request_character_reference_refresh(
+        "refresh" => Ok(json!(lib.request_refresh_in_scope(
             required(data, "targetId")?,
-            data["expectedRevision"].as_i64().ok_or(Error::Stale)?
+            data["expectedRevision"].as_i64().ok_or(Error::Stale)?,
+            data["automatic"] == true
         )?)),
         _ => Err(Error::Stale),
     }
