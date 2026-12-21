@@ -9,6 +9,8 @@ mod works;
 mod performers;
 pub use performers::PcPerformerSession;
 mod automation;
+mod personal;
+pub use personal::PersonalBatch;
 mod assets;
 mod assignments;
 mod child_series;

@@ -79,6 +79,18 @@ pub(crate) fn entry(path: &Path, library_id: &str) -> Result<Option<LibraryEntry
     Ok(read_file(path)?.libraries.get(library_id).cloned())
 }
 
+pub(super) fn set_personal_decisions(
+    path: &Path,
+    library_id: &str,
+    value: serde_json::Value,
+) -> Result<(), LibraryError> {
+    let _guard = FILE_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut file = read_file(path)?;
+    file.libraries.entry(library_id.to_owned()).or_default()
+        .extra.insert("personalDecisions".into(), value);
+    write_file(path, &file)
+}
+
 /// Read-modify-write of the whole file, published by atomic rename so a crash
 /// never leaves a truncated file. A file that cannot be parsed is not overwritten.
 pub(crate) fn set_entry(

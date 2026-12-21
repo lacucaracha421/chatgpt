@@ -11,6 +11,33 @@ classification membership. Product scope enforcement belongs to the Rust
 native owner: the selected classification's recursive subtree, with a separate
 character relation. Do not expose this path-based protocol to the renderer or HTTP.
 
+## PC personal classification
+
+The native PC editor embeds `personal_decision.py` separately from the scan
+protocol. In Settings → 자동 작업 → 개인 분류, select a local Python executable
+with the packages in [requirements-personal.txt](requirements-personal.txt).
+Without a selection the editor tries the configured recognition interpreter.
+The selection belongs to this computer and library. A separate virtual
+environment keeps these packages independent of the detector and encoder.
+
+후보 분석 runs a local batch on demand. The worker opens SQLite read-only,
+trains from the current library and returns candidates. It saves no weights
+and cannot assign items through the worker protocol. Scores are ensemble
+votes, not measured accuracy. Each model averages a random forest and
+extremely randomized trees.
+
+| Mode | Inputs | Action |
+| --- | --- | --- |
+| Character | Manual labels, stored PixAI and native evidence, S36 distances and margins | One visual winner per image from 50 points. Exclude references, conflicts and manual decisions. Allow an existing automatic unassigned placement in the same series. |
+| Folder | Automatic tags, weighted TF-IDF and a linear SVM, with confidence learned from chronological holdouts | With broad folder recognition enabled, propose descendant series from 50 points. Batch from 95 points. |
+| Artist | Stored style vectors and tag overlap with known examples, with chronological holdouts | Show unknown artists from 75 points for individual confirmation only. |
+
+The editor validates each action in a write transaction. 적용 기록 shows
+reversible decisions for the selected mode. Character placements use the
+existing decision log. The same PC keeps folder and artist receipts in
+library machine settings. A changed placement or a later correction can
+invalidate a receipt. Undo does not move or delete original files.
+
 ## Desktop recognition
 
 The scan worker requires the pinned S36 encoder and the existing character

@@ -1783,7 +1783,7 @@ pub(super) fn materialize(
 
 /// Rows that carry nothing an implicit artist would not: no assignments and at most one
 /// member without a name, pin or hide. Keeps the table limited to what the user did.
-fn collect_empty_artists(connection: &Connection) -> Result<(), LibraryError> {
+pub(super) fn collect_empty_artists(connection: &Connection) -> Result<(), LibraryError> {
     connection.execute(
         "DELETE FROM artists WHERE NOT EXISTS (SELECT 1 FROM asset_artist_assignments AS assignment WHERE assignment.artist_id = artists.id)
          AND NOT EXISTS (SELECT 1 FROM artist_style_dismissals WHERE artist_id = 'artist:' || artists.id)
@@ -2091,6 +2091,19 @@ pub(crate) fn assign_assets(
     new_name: Option<&str>,
     now_utc: &str,
 ) -> Result<String, LibraryError> {
+    let transaction = connection.unchecked_transaction()?;
+    let result = assign_assets_in(&transaction, asset_ids, artist_id, new_name, now_utc)?;
+    transaction.commit()?;
+    Ok(result)
+}
+
+pub(super) fn assign_assets_in(
+    transaction: &Connection,
+    asset_ids: &[String],
+    artist_id: Option<&str>,
+    new_name: Option<&str>,
+    now_utc: &str,
+) -> Result<String, LibraryError> {
     parse_utc_timestamp(now_utc)?;
     let unique: BTreeSet<&str> = asset_ids.iter().map(String::as_str).collect();
     if unique.is_empty() {
@@ -2100,7 +2113,6 @@ pub(crate) fn assign_assets(
         return Err(LibraryError::InvalidAssetSelection);
     }
     let name = clean_name(new_name)?;
-    let transaction = connection.unchecked_transaction()?;
     for asset_id in &unique {
         let normal = transaction
             .query_row(
@@ -2130,9 +2142,7 @@ pub(crate) fn assign_assets(
         )?;
     }
     collect_empty_artists(&transaction)?;
-    let result = resulting_id(&transaction, &target, None)?;
-    transaction.commit()?;
-    Ok(result)
+    resulting_id(transaction, &target, None)
 }
 
 pub(crate) fn set_settings(
