@@ -129,6 +129,18 @@ cargo build --release --locked --no-default-features --features home-account --b
 if ($LASTEXITCODE) { throw "Build failed" }
 ```
 
+For repeated changes to the PC app, keep the same command and `target/`.
+The [package profile](Cargo.toml) reuses optimized desktop code between
+builds. The first build populates the cache. Changes to generated Slint
+components can invalidate more of it than a text edit. The shared backend
+and dependencies keep their usual release settings.
+
+When a change is headed for installation, use this binary for focused
+checks and staging. The installer copies it without recompiling. An
+experimental `cargo rustc` invocation with different flags can replace
+the binary in `target/release`. In that case run the command above again
+before staging.
+
 For an authorized local update, use the [installation root](../docs/operations/windows-desktop.md#desktop-app)
 for this machine. The script stages the release binary, FFmpeg, licenses and
 Python runtimes from `target/release`. It carries forward the trusted libmpv

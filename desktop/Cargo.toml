@@ -64,3 +64,8 @@ image = { version = "0.25.10", default-features = false, features = ["jpeg"], op
 [build-dependencies]
 embed-resource = "3.0.12"
 image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
+
+# Reuse optimized desktop code between edits. Leave the shared backend and
+# third-party crates on their normal release profiles.
+[profile.release.package.gallery-trial]
+incremental = true
