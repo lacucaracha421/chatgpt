@@ -77,6 +77,8 @@ pub enum RegistrationMode {
 pub struct RegistrationPreview {
     pub image_count: usize,
     pub other_series: bool,
+    #[serde(skip)]
+    pub(crate) nested_count: usize,
 }
 
 // The same indexed, metadata-only scope drives preview and suggestion enrollment.
@@ -89,7 +91,7 @@ pub(super) const REGISTRATION_IMAGES: &str = "WITH RECURSIVE scope(id,series_id,
  FROM scope p JOIN classification_entries e ON e.parent_id=p.id
  LEFT JOIN character_series s ON s.classification_id=e.id
 )
-SELECT DISTINCT a.id FROM scope s
+SELECT DISTINCT a.id, s.series_id FROM scope s
 CROSS JOIN asset_classifications ac ON ac.classification_id=s.id
 CROSS JOIN assets a ON a.id=ac.asset_id
 WHERE a.status='normal' AND a.media_kind='image' AND s.auto=1
@@ -285,6 +287,7 @@ impl Library {
             return Ok(RegistrationPreview {
                 image_count: 0,
                 other_series: false,
+                nested_count: 0,
             });
         }
         if super::classification::classification_in_role_scope(&c, &request.series_id, "originals")?
@@ -292,19 +295,21 @@ impl Library {
             return Ok(RegistrationPreview {
                 image_count: 0,
                 other_series: false,
+                nested_count: 0,
             });
         }
-        let image_count: i64 = c.query_row(
-            &format!("SELECT COUNT(*) FROM ({REGISTRATION_IMAGES})"),
+        let (image_count, nested_count): (i64, i64) = c.query_row(
+            &format!("SELECT COUNT(*), COUNT(CASE WHEN series_id<>?1 THEN 1 END) FROM ({REGISTRATION_IMAGES})"),
             params![
                 request.series_id,
                 serde_json::to_string(&request.reference_ids)?
             ],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         let other_series=c.query_row("WITH RECURSIVE scope(id) AS (SELECT id FROM classification_entries WHERE parent_id=?1 UNION ALL SELECT e.id FROM classification_entries e JOIN scope s ON e.parent_id=s.id) SELECT EXISTS(SELECT 1 FROM scope JOIN character_series cs ON cs.classification_id=scope.id)", [&request.series_id], |r|r.get(0))?;
         Ok(RegistrationPreview {
             image_count: image_count as usize,
+            nested_count: nested_count as usize,
             other_series,
         })
     }

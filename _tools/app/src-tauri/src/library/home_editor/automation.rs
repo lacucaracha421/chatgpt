@@ -312,11 +312,13 @@ impl MemoEditor {
             .map_err(|_| READ)?
             .collect::<rusqlite::Result<HashMap<_, _>>>()
             .map_err(|_| READ)?;
+        let undoable = self.0.unreviewed_s36_pairs(series).map_err(|_| READ)?;
         let mut rows = counts
             .into_iter()
             .filter_map(|v| {
                 let name = names.get(&v.target_id)?;
-                Some(json!({"name":name,"counts":v}))
+                let pending = undoable.get(&v.target_id).map_or(0, Vec::len);
+                Some(json!({"name":name,"counts":v,"undoable":pending}))
             })
             .collect::<Vec<_>>();
         rows.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));

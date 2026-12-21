@@ -372,6 +372,14 @@ impl Library {
         &self,
         request: RegisterSuggestion,
     ) -> Result<SuggestionResult> {
+        self.register_character_suggestion_scoped(request, true)
+    }
+
+    pub(crate) fn register_character_suggestion_scoped(
+        &self,
+        request: RegisterSuggestion,
+        include_nested: bool,
+    ) -> Result<SuggestionResult> {
         let mut c = self.connection()?;
         let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let detail = detail_in(&tx, &request.tag, Some(&request.series_id))?;
@@ -507,8 +515,12 @@ impl Library {
                 .chain(&target.learned_references)
                 .filter_map(|r| r.asset_id.as_ref())
                 .collect::<Vec<_>>();
+            let mut query = super::character_containers::REGISTRATION_IMAGES.to_owned();
+            if !include_nested {
+                query.push_str(" AND s.series_id=?1");
+            }
             let ids = tx
-                .prepare(super::character_containers::REGISTRATION_IMAGES)?
+                .prepare(&query)?
                 .query_map(
                     params![
                         target.series_classification_id,

@@ -377,7 +377,8 @@ impl MemoEditor {
                             mode: RegistrationMode::Suggestion,
                             reference_ids: req.reference_ids.clone(),
                         })?;
-                let scope = serde_json::to_value(&preview)?;
+                let mut scope = serde_json::to_value(&preview)?;
+                scope["nestedCount"] = json!(preview.nested_count);
                 if op == "scope" {
                     return Ok(scope);
                 }
@@ -387,7 +388,9 @@ impl MemoEditor {
                 {
                     return Err(Error::Stale);
                 }
-                let result = self.0.register_character_suggestion(req)?;
+                let result = self
+                    .0
+                    .register_character_suggestion_scoped(req, data["includeNested"] == true)?;
                 Ok(json!(result.queued_count))
             }
             "merge" => {

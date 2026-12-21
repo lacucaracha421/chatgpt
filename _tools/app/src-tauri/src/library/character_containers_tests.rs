@@ -222,7 +222,17 @@ fn container_preview_counts_indexed_scope_and_manual_has_no_recheck() {
             auto_classify: true,
         })
         .unwrap();
-    assert!(preview(&f, &f.series, RegistrationMode::Suggestion, f.refs.clone()).other_series);
+    f.library
+        .connection()
+        .unwrap()
+        .execute(
+            "UPDATE asset_classifications SET classification_id=?1 WHERE asset_id='asset-5'",
+            [&f.child],
+        )
+        .unwrap();
+    let nested = preview(&f, &f.series, RegistrationMode::Suggestion, f.refs.clone());
+    assert!(nested.other_series);
+    assert_eq!((nested.image_count, nested.nested_count), (1, 1));
     assert_eq!(
         preview(&f, &f.series, RegistrationMode::Suggestion, vec![]).image_count,
         0

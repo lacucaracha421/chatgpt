@@ -535,32 +535,37 @@ impl Library {
         Ok(())
     }
 
+    pub(crate) fn unreviewed_s36_pairs(
+        &self,
+        series_id: &str,
+    ) -> Result<BTreeMap<String, Vec<String>>> {
+        let c = self.connection()?;
+        let mut rows = c.prepare(
+            "SELECT d.target_id,d.source_asset_id FROM character_decisions d
+             JOIN character_targets t ON t.id=d.target_id
+             WHERE t.series_classification_id=?1 AND d.origin='automatic' AND d.decision='accepted'
+               AND json_extract(d.reference_snapshot,'$.prediction.engine')='s36'
+               AND d.sequence=(SELECT MAX(x.sequence) FROM character_decisions x
+                               WHERE x.target_id=d.target_id AND x.source_asset_id=d.source_asset_id)
+             ORDER BY d.target_id,d.source_asset_id",
+        )?;
+        let found = rows
+            .query_map([series_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let mut grouped: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (target, asset) in found {
+            grouped.entry(target).or_default().push(asset);
+        }
+        Ok(grouped)
+    }
+
     /// Rollback: clear S36-made automatic acceptances of one series that nobody has
     /// judged since, through the ordinary manual decision path. B36 and manual
     /// decisions are never touched. Returns the number cleared.
     pub fn clear_s36_automatic(&self, series_id: &str) -> Result<u64> {
-        let pairs = {
-            let c = self.connection()?;
-            let mut rows = c.prepare(
-                "SELECT d.target_id,d.source_asset_id FROM character_decisions d
-                 JOIN character_targets t ON t.id=d.target_id
-                 WHERE t.series_classification_id=?1 AND d.origin='automatic' AND d.decision='accepted'
-                   AND json_extract(d.reference_snapshot,'$.prediction.engine')='s36'
-                   AND d.sequence=(SELECT MAX(x.sequence) FROM character_decisions x
-                                   WHERE x.target_id=d.target_id AND x.source_asset_id=d.source_asset_id)
-                 ORDER BY d.target_id,d.source_asset_id",
-            )?;
-            let found = rows
-                .query_map([series_id], |r| {
-                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-                })?
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-            let mut grouped: BTreeMap<String, Vec<String>> = BTreeMap::new();
-            for (target, asset) in found {
-                grouped.entry(target).or_default().push(asset);
-            }
-            grouped
-        };
+        let pairs = self.unreviewed_s36_pairs(series_id)?;
         let mut cleared = 0;
         for (target_id, assets) in pairs {
             for chunk in assets.chunks(200) {
