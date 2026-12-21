@@ -387,6 +387,10 @@ pub(super) fn attach(app: &Trial, state: &Shared) {
     let (weak, s) = (app.as_weak(), state.clone());
     app.on_board_navigate(move |target| {
         let app = weak.unwrap();
+        if target == -1 && app.global::<NoteUI>().get_sections_open() {
+            app.global::<NoteUI>().invoke_section("close".into(), 0);
+            return;
+        }
         let vault = app.global::<crate::Vault>();
         if !vault.get_page().is_empty() {
             if target == -1 {

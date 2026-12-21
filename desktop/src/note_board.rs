@@ -1,5 +1,6 @@
 //! Notes board. Only the account worker persists drafts. Keep the revision
 //! captured at open until the user explicitly saves or closes the editor.
+pub(crate) mod sections;
 use crate::{Board, NoteScope, NoteTask, NoteTile, NoteUI, Trial};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
@@ -39,18 +40,39 @@ fn task_line(checked: bool, title: &str) -> String {
 
 fn tasks(ui: &NoteUI) {
     let body = ui.get_body();
+    let mut fence = sections::Fence::default();
+    let mut only_tasks = true;
     let rows: Vec<_> = body
         .lines()
         .enumerate()
         .filter_map(|(i, line)| {
-            task(line).map(|(checked, title)| NoteTask {
-                checked,
-                title: title.into(),
-                line: i as i32,
-            })
+            if fence.inside(line) {
+                only_tasks = false;
+                return None;
+            }
+            if let Some(title) = sections::heading(line) {
+                return Some(NoteTask {
+                    heading: true,
+                    checked: false,
+                    title: title.into(),
+                    line: i as i32,
+                });
+            }
+            if let Some((checked, title)) = task(line) {
+                return Some(NoteTask {
+                    heading: false,
+                    checked,
+                    title: title.into(),
+                    line: i as i32,
+                });
+            }
+            if !line.trim().is_empty() {
+                only_tasks = false;
+            }
+            None
         })
         .collect();
-    ui.set_todo(!rows.is_empty() && body.lines().all(|s| s.is_empty() || task(s).is_some()));
+    ui.set_todo(only_tasks && rows.iter().any(|r| !r.heading));
     ui.set_completed(rows.iter().filter(|r| r.checked).count() as i32);
     ui.set_tasks(model(rows));
 }
@@ -347,6 +369,7 @@ fn edit(app: &Trial, n: NoteTile) {
 
 fn close(app: &Trial) {
     let ui = app.global::<NoteUI>();
+    sections::close(&ui);
     ui.set_editing(false);
     ui.set_current(Default::default());
     ui.set_title(Default::default());
@@ -442,6 +465,7 @@ fn submit(app: &Trial, action: &str) {
 pub fn attach(app: &Trial, concealed: impl Fn(&str) -> Option<Value> + 'static) {
     let ui = app.global::<NoteUI>();
     let weak = app.as_weak();
+    sections::attach(app);
     ui.on_refresh(move || filter(&weak.unwrap().global::<NoteUI>()));
     let weak = app.as_weak();
     ui.on_scope(move |scope| {
@@ -529,8 +553,11 @@ pub fn attach(app: &Trial, concealed: impl Fn(&str) -> Option<Value> + 'static) 
         }
         let body = ui.get_body();
         let mut lines = Vec::new();
+        let mut fence = sections::Fence::default();
         for line in body.lines() {
-            if todo && task(line).is_none() {
+            if fence.inside(line) || sections::heading(line).is_some() {
+                lines.push(line.to_owned());
+            } else if todo && task(line).is_none() {
                 lines.push(task_line(false, line));
             } else if !todo {
                 lines.push(task(line).map_or(line, |(_, s)| s).to_owned());
@@ -538,7 +565,7 @@ pub fn attach(app: &Trial, concealed: impl Fn(&str) -> Option<Value> + 'static) 
                 lines.push(line.to_owned());
             }
         }
-        if todo && lines.is_empty() {
+        if todo && !lines.iter().any(|s| task(s).is_some()) {
             lines.push(task_line(false, ""));
         }
         ui.set_body(lines.join("\n").into());

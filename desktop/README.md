@@ -418,6 +418,9 @@ The PIN stays on this device.
 
 In 메모, search by text or filter by label, pin, archive or trash. Choose
 새 메모 to write or switch to 할 일. Save explicitly or go back to save.
+Use 섹션 to add, rename, reorder or remove Markdown sections. Copy a
+section or move a line by selecting 옮기기 and then a destination. Drop a
+file or choose 파일 경로 넣기 to insert its path without importing the file.
 목록에서 내용 숨기기 keeps only the title in the note list. Use 내용 숨김
 to find concealed notes and restore previews. Home, links and global search
 exclude concealed notes. Secret notes and calendar storage stay separate.

@@ -77,6 +77,20 @@ fn preview(path: &Path) -> Option<Preview> {
 }
 
 pub fn event(app: &Trial, event: &WindowEvent) -> EventResult {
+    if app.get_board_open()
+        && app.global::<crate::NoteUI>().get_editing()
+        && matches!(
+            event,
+            WindowEvent::DroppedFile(_)
+                | WindowEvent::HoveredFile(_)
+                | WindowEvent::HoveredFileCancelled
+        )
+    {
+        if let WindowEvent::DroppedFile(path) = event {
+            crate::note_board::sections::drop_path(app, path);
+        }
+        return EventResult::PreventDefault;
+    }
     if app.global::<crate::LinkVault>().get_opened()
         && matches!(
             event,
