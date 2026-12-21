@@ -1,4 +1,5 @@
 import { Graphite } from "graphite.slint";
+import { Organizer } from "organizer.slint";
 import { Action } from "controls.slint";
 import { FolderGlyph } from "sidebar.slint";
 import { Folder, FolderDrag, IndexTree } from "folder_index.slint";
@@ -79,7 +80,7 @@ export component AssetsSidebar inherits Rectangle {
     callback close-panel();
     callback inspect-asset-requested();
 
-    private property <bool> proposals-open;
+
     private property <bool> manage-open;
     private property <[int]> folder-children: (!root.in-series && root.folder-id != "")
         ? IndexTree.children(root.folders, root.folder-id)
@@ -202,12 +203,11 @@ export component AssetsSidebar inherits Rectangle {
                     folder-icon: true; series-icon: true;
                     clicked => { SeriesHub.select("all", ""); }
                 }
-                if root.in-series && SeriesHub.editable && SeriesHub.unclassified > 0: QuietRow {
-                    label: "미정리";
-                    count-text: SeriesHub.number(SeriesHub.unclassified);
-                    active: SeriesHub.filter == "unclassified";
+                if root.in-series && SeriesHub.editable && SeriesHub.confirm-count > 0: QuietRow {
+                    label: "확인 필요";
+                    count-text: SeriesHub.number(SeriesHub.confirm-count);
                     folder-icon: true;
-                    clicked => { SeriesHub.select("unclassified", ""); }
+                    clicked => { Organizer.open("confirm", SeriesHub.series-key); }
                 }
                 if root.in-series && SeriesHub.has-extras: QuietRow {
                     label: "미등록";
@@ -215,6 +215,37 @@ export component AssetsSidebar inherits Rectangle {
                     active: SeriesHub.filter == "extras";
                     folder-icon: true;
                     clicked => { SeriesHub.select("extras", ""); }
+                }
+
+                // Collapsed New Character Proposals disclosure (only when > 0)
+                if root.in-series && SeriesHub.proposal-count > 0: Rectangle {
+                    height: 36px;
+                    border-radius: Graphite.control-radius;
+                    background: pr-hit.has-hover ? Graphite.hover : transparent;
+                    Path {
+                        x: 10px; width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12;
+                        commands: SeriesHub.show-proposals ? "M2 4L6 8L10 4" : "M4 2L8 6L4 10";
+                        fill: transparent; stroke: Graphite.ochre; stroke-width: 1.5px;
+                    }
+                    Text {
+                        x: 28px; width: parent.width - 70px;
+                        text: "새 캐릭터 제안 " + SeriesHub.number(SeriesHub.proposal-count) + "명";
+                        font-size: Graphite.meta; font-weight: 600; color: Graphite.ochre;
+                        vertical-alignment: center; overflow: elide;
+                    }
+                    pr-hit := TouchArea {
+                        mouse-cursor: pointer; accessible-role: button; accessible-label: "새 캐릭터 제안";
+                        clicked => { SeriesHub.proposal-action("toggle", -1); }
+                    }
+                }
+                for prop[pi] in (root.in-series && SeriesHub.show-proposals ? SeriesHub.cards : []): QuietRow {
+                    visible: prop.kind == "proposal";
+                    height: self.visible ? 36px : 0px;
+                    label: prop.name;
+                    count-text: prop.count >= 0 ? prop.count + "" : "";
+                    has-thumb: prop.cover.width > 0;
+                    thumb: prop.cover;
+                    clicked => { SeriesHub.proposal-action("open", pi); }
                 }
 
                 // Series cards (groups + characters)
@@ -265,42 +296,6 @@ export component AssetsSidebar inherits Rectangle {
                         }
                         drop(a,b,after) => { SeriesHub.reorder(root.card-indices[a],root.card-indices[b],after); }
                     }
-                }
-
-                // Collapsed New Character Proposals disclosure (only when > 0)
-                if root.in-series && SeriesHub.proposal-count > 0: Rectangle {
-                    height: 36px;
-                    border-radius: Graphite.control-radius;
-                    background: pr-hit.has-hover ? Graphite.hover : transparent;
-                    Path {
-                        x: 10px; width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12;
-                        commands: root.proposals-open ? "M2 4L6 8L10 4" : "M4 2L8 6L4 10";
-                        fill: transparent; stroke: Graphite.ochre; stroke-width: 1.5px;
-                    }
-                    Text {
-                        x: 28px; width: parent.width - 70px;
-                        text: "새 캐릭터 제안 " + SeriesHub.number(SeriesHub.proposal-count) + "명";
-                        font-size: Graphite.meta; font-weight: 600; color: Graphite.ochre;
-                        vertical-alignment: center; overflow: elide;
-                    }
-                    pr-hit := TouchArea {
-                        mouse-cursor: pointer; accessible-role: button; accessible-label: "새 캐릭터 제안";
-                        clicked => {
-                            root.proposals-open = !root.proposals-open;
-                            if root.proposals-open && !SeriesHub.show-proposals {
-                                SeriesHub.proposal-action("toggle", -1);
-                            }
-                        }
-                    }
-                }
-                for prop[pi] in (root.in-series && root.proposals-open ? SeriesHub.cards : []): QuietRow {
-                    visible: prop.kind == "proposal";
-                    height: self.visible ? 36px : 0px;
-                    label: prop.name;
-                    count-text: prop.count >= 0 ? prop.count + "" : "";
-                    has-thumb: prop.cover.width > 0;
-                    thumb: prop.cover;
-                    clicked => { SeriesHub.proposal-action("open", pi); }
                 }
 
                 // Auto-tag detected names ONLY in extras view

@@ -666,6 +666,7 @@ export component Trial inherits Window {
     callback register-series(string,string);
     in-out property <string> series-id;
     in-out property <bool> series-loading;
+    in property <int> analysis-count;
     private property <bool> group-ready: !loading && !series-loading && !private-mode && in-series && SeriesHub.edit-group!="";
     changed group-ready => {
         if group-ready {
@@ -1962,6 +1963,7 @@ export component Trial inherits Window {
         visible-range(first,end) => {if (self.visible) {root.load-covers(false,first,end);}}
     }
     status := GalleryStatus {
+        analyzing: root.private-mode || root.safe-only || !root.idle-work ? 0 : root.analysis-count;
         shortcut(e) => {root.nav-key(e)}
         visible: root.grid-visible && root.listing-error == "";
         x: grid.x; y: root.height - 35px; width: grid.width; height: 35px;
@@ -2091,7 +2093,7 @@ export component Trial inherits Window {
             x: 12px; y: 4px; height: 28px; spacing: 4px; alignment: start;
             for sc in [
                 {k: "all", l: "전체", c: SeriesHub.total},
-                {k: "unclassified", l: "미정리", c: SeriesHub.unclassified},
+                {k: "confirm", l: "확인 필요", c: SeriesHub.confirm-count},
                 {k: "extras", l: "미등록", c: SeriesHub.extras},
                 {k: "excluded", l: "제외", c: SeriesHub.excluded}
             ]: Rectangle {
@@ -2108,7 +2110,10 @@ export component Trial inherits Window {
                 }
                 sh := TouchArea {
                     mouse-cursor: pointer; accessible-role: button; accessible-label: sc.l;
-                    clicked => { SeriesHub.select(sc.k, ""); }
+                    clicked => {
+                        if sc.k == "confirm" { Organizer.open("confirm", SeriesHub.series-key); }
+                        else { SeriesHub.select(sc.k, ""); }
+                    }
                 }
             }
         }

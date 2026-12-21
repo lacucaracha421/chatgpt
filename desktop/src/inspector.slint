@@ -508,7 +508,7 @@ export component Inspector inherits Rectangle {
                         trigger=>{root.classify("character","");} shortcut(e)=>{root.shortcut(e)}
                     }
                     if root.facts.characters.length == 0: Text {
-                        x:0px;y:34px;height:30px;text:"미정리";color:Graphite.secondary;vertical-alignment:center;
+                        x:0px;y:34px;height:30px;text:"분류 대기";color:Graphite.secondary;vertical-alignment:center;
                     }
                     if root.facts.characters.length == 0: Action {
                         x:parent.width - 126px;y:34px;width:126px;height:30px;label:"미등록으로 옮기기";busy:Metadata.editing;

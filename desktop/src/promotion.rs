@@ -342,6 +342,7 @@ impl Dialog {
                     let draft = owner.draft.borrow();
                     auto_refresh_data = Some(json!({
                         "targetId": draft.target["id"],
+                        "automatic": true,
                         "expectedRevision": draft.target["revision"]
                     }));
                 }
@@ -430,9 +431,9 @@ impl Dialog {
                 let n = value["eligibleCount"].as_u64().unwrap_or_default();
                 ui.set_notice(
                     if n > 0 {
-                        format!("미분류 이미지 {n}장 갱신 예약 완료")
+                        format!("기존 이미지 {n}장 갱신 예약 완료")
                     } else if value["state"] == "completed" {
-                        "갱신할 미분류 이미지 없음".into()
+                        "갱신할 이미지 없음".into()
                     } else {
                         "갱신 대상 확인 중".into()
                     }

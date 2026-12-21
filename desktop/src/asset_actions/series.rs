@@ -64,7 +64,7 @@ struct State {
     preview: serde_json::Value,
     request: usize,
     proposals: Vec<tags::Proposal>,
-    hidden: bool,
+    proposals_open: bool,
     postponed: std::collections::HashSet<String>,
     group_edit: Option<GroupEdit>,
 }
@@ -232,7 +232,7 @@ fn present_with_art(app: &Trial, state: &State, prior: &Series) {
         None
     };
     ui.invoke_extras_scope(source.map(|e| e.id.as_str()).unwrap_or_default().into());
-    let show = filter == "unclassified" && !state.hidden;
+    let show = state.proposals_open;
     ui.set_show_proposals(show);
     ui.set_proposal_count(
         state
@@ -432,7 +432,7 @@ fn sync(app: &Trial, library: &Rc<Library>, shared: &Shared) -> SharedString {
             actions.set_group_undo(Default::default());
             actions.set_message(Default::default());
         }
-        st.hidden = false;
+        st.proposals_open = false;
         st.postponed.clear();
         ui.set_postponed(0);
     }

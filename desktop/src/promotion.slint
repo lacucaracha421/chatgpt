@@ -284,7 +284,7 @@ component Selection inherits Rectangle {
         enabled:Promotion.ready && Promotion.automatic;trigger=>{Promotion.run("toggle",-1);}}
     Tool {x:0px;y:parent.height - 39px;width:246px;checkable:true;active:Promotion.auto-refresh;
         icon:self.active?"M1 1H15V15H1Z M4 8L7 11L12 5":"M1 1H15V15H1Z";
-        label:"과거 미분류 이미지에서도 찾기";enabled:Promotion.enough;
+        label:"기존 이미지에서 우선 찾기";enabled:Promotion.enough;
         trigger=>{Promotion.run("auto-refresh",-1);}}
 }
 
@@ -457,7 +457,7 @@ export component PromotionDialog inherits Rectangle {
             color:(Promotion.proposing?Organizer.problem!="":Promotion.conflict || Promotion.problem!="")?Graphite.danger:Graphite.muted;
         }
         if Promotion.done && Promotion.recognition && Promotion.notice=="":Tool {
-            x:20px;y:parent.height - 54px;width:190px;label:progress.shown?"예약 중…":"과거 미분류 이미지 갱신";
+            x:20px;y:parent.height - 54px;width:190px;label:progress.shown?"예약 중…":"기존 이미지 다시 분석";
             trigger=>{Promotion.run("refresh",-1);}
         }
         Tool {x:parent.width - 252px;y:parent.height - 56px;width:78px;height:38px;label:Promotion.done?"닫기":"취소";

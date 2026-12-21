@@ -207,10 +207,13 @@ impl Draft {
     pub fn sync(&self, ui: &Promotion) {
         let tiles = ui.get_tiles();
         let count = tiles.iter().filter(|t| t.checked).count() as i32;
+        let was_ready = ui.get_enough();
         ui.set_reference_count(count);
         ui.set_recommended(self.eligible().take(RECOMMENDED).count() as i32);
         if count < MINIMUM || !ui.get_automatic() || !ui.get_recognize() {
             ui.set_auto_refresh(false);
+        } else if !was_ready {
+            ui.set_auto_refresh(true);
         }
         ui.set_cover(tiles.iter().position(|t| t.cover).map_or(-1, |i| i as i32));
         ui.set_count(self.ids.len() as i32);
@@ -266,7 +269,6 @@ impl Draft {
             .map_or("", String::as_str);
         ui.get_added() != 0
             || ui.get_removed() != 0
-            || ui.get_auto_refresh()
             || ui.get_name().as_str() != text(before, "displayName")
             || ui.get_description().as_str() != text(before, "description")
             || ui.get_recognize() != (before["enabled"] == true)

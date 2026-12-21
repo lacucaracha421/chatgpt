@@ -2170,7 +2170,8 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
             .position(|i| cards.row_data(i as usize).unwrap().id == id)
             .unwrap();
         let filters =
-            1 + usize::from(hub.get_unclassified() > 0) + usize::from(hub.get_has_extras());
+            1 + usize::from(hub.get_confirm_count() > 0)
+                + usize::from(hub.get_has_extras()) + usize::from(hub.get_proposal_count() > 0);
         104. + 38. * (filters + row) as f32 + 8. + 18.
     };
     let x = app.get_sidebar_width() + app.get_grid_width() + 80.;
@@ -2714,10 +2715,11 @@ async fn creation_check(app: &Trial, folder: &std::path::Path) {
         promo.invoke_run("reference".into(), i);
     }
     assert!(promo.get_enough());
-    promo.invoke_run("auto-refresh".into(), -1);
+    assert!(promo.get_auto_refresh());
     promo.invoke_run("reference".into(), 6);
     assert!(!promo.get_enough() && !promo.get_auto_refresh());
     promo.invoke_run("reference".into(), 6);
+    assert!(promo.get_auto_refresh());
     promo.invoke_run("submit".into(), -1);
     wait_for(app, "save five references", || !promo.get_busy()).await;
     assert!(promo.get_done(), "{}", promo.get_problem());

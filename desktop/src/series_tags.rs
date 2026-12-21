@@ -1,6 +1,6 @@
 //! Reuse the original desktop suggestion list and tag exclusion transaction.
 use super::{
-    notify, present, rows, select, Library, SeriesCard, SeriesHub, SeriesOption, Shared, State,
+    notify, present, rows, Library, SeriesCard, SeriesHub, SeriesOption, Shared, State,
     Trial,
 };
 use serde_json::{json, Value};
@@ -160,7 +160,7 @@ pub(super) fn load(app: &Trial, db: &Library, state: Shared, generation: usize) 
         st.proposals = result;
         if !app.get_series_loading() {
             let ui = app.global::<SeriesHub>();
-            if ui.get_filter() == "unclassified" && !st.hidden {
+            if st.proposals_open {
                 // An unchanged count does not trigger another visible-range request.
                 // Keep the loaded covers when no proposals have changed.
                 let cards = ui.get_cards();
@@ -283,13 +283,9 @@ pub(super) fn attach(app: &Trial, db: Rc<Library>, state: Shared) {
             if op == "resume" {
                 st.postponed.clear();
             }
-            st.hidden = op == "toggle" && ui.get_show_proposals();
-            if ui.get_filter() != "unclassified" {
-                drop(st);
-                select(&app, "unclassified", "");
-            } else {
-                present(&app, &st);
-            }
+            st.proposals_open = op == "resume" || !st.proposals_open;
+            present(&app, &st);
+            ui.set_art_revision(ui.get_art_revision().wrapping_add(1));
             return;
         }
         if op == "open" || op == "options" {

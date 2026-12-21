@@ -104,7 +104,7 @@ export component OrganizerBar inherits Rectangle {
         for item in [
             {op:"confirm",label:"자동 분류 확인"},
             {op:"suggest",label:"새 캐릭터 제안"},
-            {op:"series",label:"시리즈별 미정리"},
+            {op:"series",label:"시리즈별 분류 대기"},
             {op:"status",label:"자동 분석"}
         ]: Tool {
             width:min(128px,(root.width - 28px)/4);
@@ -482,7 +482,7 @@ export component OrganizerDialog inherits Rectangle {
     private property <bool> available:Organizer.main.width>0;
     private property <bool> crop:Organizer.x2>Organizer.x1 && Organizer.y2>Organizer.y1;
     private property <bool> warn-move:judging && Organizer.moves-series;
-    private property <string> title:mode=="history" || revisit?"이번 판정 기록":mode=="scope"?"캐릭터 등록":confirm?"자동 분류 확인":mode=="series"?"시리즈별 미정리":mode=="status"?"자동 분석":
+    private property <string> title:mode=="history" || revisit?"이번 판정 기록":mode=="scope"?"캐릭터 등록":confirm?"자동 분류 확인":mode=="series"?"시리즈별 분류 대기":mode=="status"?"자동 분석":
         mode=="children"?"하위 시리즈 고르기":mode=="pick"?"등록할 시리즈":mode=="groups"?"그룹 선택":mode=="targets"?"기존 캐릭터에 연결":mode=="ignored"?"숨긴 제안":"새 캐릭터 제안";
     background:#0008;
     function key(e:KeyEvent)->EventResult {
@@ -640,7 +640,7 @@ export component OrganizerDialog inherits Rectangle {
                     }
                     Tool {
                         x:parent.width - 88px;width:80px;active:true;
-                        label:root.mode=="history"?"다시 보기":root.mode=="series"?"미정리":root.mode=="groups"?"선택":root.mode=="targets"?"연결":root.mode=="ignored"?"복원":(root.mode=="pick" || root.mode=="children")?"선택":"살펴보기";
+                        label:root.mode=="history"?"다시 보기":root.mode=="series"?"분류 대기":root.mode=="groups"?"선택":root.mode=="targets"?"연결":root.mode=="ignored"?"복원":(root.mode=="pick" || root.mode=="children")?"선택":"살펴보기";
                         trigger=>{Organizer.run(root.mode=="history"?"revisit":root.mode=="series"?"visit":root.mode=="groups"?"group":root.mode=="targets"?"merge":root.mode=="ignored"?"restore":(root.mode=="pick" || root.mode=="children")?"preview":"pick",i);}
                         shortcut(e)=>{root.key(e)}
                     }

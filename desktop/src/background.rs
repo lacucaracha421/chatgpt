@@ -214,6 +214,10 @@ pub fn attach(
             if let Some(owner) = writer() {
                 let hold = suspended(&app);
                 owner.inner.suspend_organizer(hold);
+                let remaining = if hold { 0 } else { owner.inner.pending_character_images() as i32 };
+                if app.get_analysis_count() != remaining {
+                    app.set_analysis_count(remaining);
+                }
                 let ui = app.global::<crate::Organizer>();
                 if !hold && ui.get_mode() == "overview" && !ui.get_busy() {
                     let current = owner.inner.analysis_revision("");

@@ -143,6 +143,12 @@ export component Options inherits Rectangle {
 }
 
 export component GalleryStatus inherits Rectangle {
+    in property <int> analyzing;
+    if root.analyzing > 0 && !root.compact: Text {
+        x:12px; width:156px; color:Graphite.secondary; font-size:Graphite.meta;
+        text:"캐릭터 분석 중 · " + root.analyzing + "장"; overflow:elide;
+        vertical-alignment:center;
+    }
     in-out property <int> columns;
     in property <int> count;
     in property <int> selected;
