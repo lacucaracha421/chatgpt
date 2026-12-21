@@ -55,6 +55,17 @@ impl MemoEditor {
             }
             "scan" => {
                 let config = super::series::runtime()?;
+                if let Some(id) = data.as_str().filter(|id| !id.is_empty()) {
+                    return self
+                        .0
+                        .discover_series(config.clone(), id, true, Default::default())
+                        .or_else(|error| match error {
+                            Error::Invalid(_) => Err(error),
+                            _ => self
+                                .0
+                                .discover_series(config, id, false, Default::default()),
+                        });
+                }
                 let scan = self
                     .0
                     .discover_characters(config.clone(), true)

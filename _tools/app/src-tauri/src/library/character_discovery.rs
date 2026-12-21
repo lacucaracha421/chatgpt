@@ -124,7 +124,80 @@ struct Ranking {
 }
 
 impl Library {
-    pub fn discover_characters(&self, mut config: RuntimeConfig, named: bool) -> Result<Discovery> {
+    pub fn discover_characters(&self, config: RuntimeConfig, named: bool) -> Result<Discovery> {
+        self.compare_candidates(
+            config,
+            named,
+            self.read_without_lock(|c| Ok(candidates(c)?))?,
+            Default::default(),
+        )
+    }
+
+    // Save-time discovery and the series menu share the same candidate snapshot.
+    // Never hold the catalog lock across a Python request. Registrations revalidate
+    // the selected hashes in their own transaction.
+    pub(super) fn discover_series(
+        &self,
+        config: RuntimeConfig,
+        id: &str,
+        named: bool,
+        stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> Result<serde_json::Value> {
+        use std::sync::Mutex;
+        type Key = (std::path::PathBuf, String, bool, Vec<(String, String)>);
+        static RECENT: Mutex<Vec<(Key, serde_json::Value)>> = Mutex::new(Vec::new());
+        let entries = self.read_without_lock(|db| {
+            let unknown = super::character_triage::placements(db, self.root(), id, None)?
+                .into_iter()
+                .filter(|p| p.state == "unclassified")
+                .map(|p| p.asset)
+                .collect::<BTreeSet<_>>();
+            Ok(candidates(db)?
+                .into_iter()
+                .filter(|r| r.series == id && unknown.contains(&r.example.asset_id))
+                .collect::<Vec<_>>())
+        })?;
+        let key = (
+            self.root().to_owned(),
+            id.to_owned(),
+            named,
+            entries
+                .iter()
+                .map(|r| (r.example.asset_id.clone(), r.example.content_hash.clone()))
+                .collect(),
+        );
+        let mut cache = RECENT.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, value)) = cache.iter().find(|(k, _)| k == &key) {
+            let mut result = value.clone();
+            drop(cache);
+            result["targets"] =
+                serde_json::to_value(self.read_without_lock(|c| Ok(names::destinations(c)?))?)?;
+            return Ok(result);
+        }
+        let result = if entries.is_empty() {
+            Discovery {
+                named,
+                ..Discovery::default()
+            }
+        } else {
+            self.compare_candidates(config, named, entries, stop)?
+        };
+        let value = serde_json::to_value(result)?;
+        cache.retain(|(k, _)| k.0 != key.0 || k.1 != key.1);
+        if cache.len() >= 6 {
+            cache.remove(0);
+        }
+        cache.push((key, value.clone()));
+        Ok(value)
+    }
+
+    fn compare_candidates(
+        &self,
+        mut config: RuntimeConfig,
+        named: bool,
+        entries: Vec<Candidate>,
+        stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> Result<Discovery> {
         if config.s36_shadow_disabled || config.shadow_model.is_none() {
             return Err(Error::Invalid("설정에서 S36 학습 인식을 켜 주세요."));
         }
@@ -133,7 +206,6 @@ impl Library {
             named,
             ..Discovery::default()
         };
-        let entries = self.read_without_lock(|c| Ok(candidates(c)?))?;
         for row in entries {
             series.entry(row.series.clone()).or_default().push(row);
         }
@@ -144,7 +216,7 @@ impl Library {
             .join("s36-augmentation-v1")
             .join(policy["feature_id"].as_str().ok_or(Error::Stale)?);
         config.script = config.sibling_script("character_discovery.py");
-        let mut worker = Worker::start(&config, &cache, Default::default())?;
+        let mut worker = Worker::start(&config, &cache, stop)?;
         for rows in series.values() {
             let series_start = result.groups.len();
             // Bound each distance matrix. Keep each source snapshot alive only for its request.

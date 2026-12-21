@@ -106,6 +106,7 @@ mod character_training;
 pub(crate) mod character_worker;
 pub(crate) mod nl_search;
 pub(crate) mod nl_search_worker;
+pub mod character_triage;
 pub mod character_workflow;
 pub mod characters;
 mod classification;

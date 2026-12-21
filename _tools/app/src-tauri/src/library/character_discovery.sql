@@ -9,7 +9,8 @@ scope(series_id,id) AS (
     WHERE NOT EXISTS(SELECT 1 FROM character_series n WHERE n.classification_id=c.id)
 ),
 assigned(asset_id) AS (
-    SELECT asset_id FROM character_relations
+    SELECT r.asset_id FROM character_relations r JOIN character_targets t ON t.id=r.target_id
+    WHERE t.role='character'
     UNION SELECT asset_id FROM character_references
     UNION SELECT asset_id FROM character_learned_references
 ),

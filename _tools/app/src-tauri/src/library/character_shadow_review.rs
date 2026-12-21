@@ -321,6 +321,50 @@ pub(crate) fn shadow_cache_scored_marker(root: &Path) -> Result<Option<String>> 
     Ok(c.query_row("SELECT MAX(scored_at) FROM scores", [], |r| r.get(0))?)
 }
 
+/// Use the same policy and whole-photo safeguards as the review list. Cache
+/// only the immutable model rows. Eligibility and manual decisions stay live.
+pub(super) fn series_predictions(root: &Path, db: &Connection, series: &str) -> Result<String> {
+    type Cache = (std::path::PathBuf, ShadowStamp, Arc<Vec<ShadowRow>>);
+    static LAST: Mutex<Option<Cache>> = Mutex::new(None);
+    let stamp = shadow_cache_stamp(root);
+    if stamp.0.is_none() {
+        return Ok("[]".into());
+    }
+    let cached = LAST
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .filter(|(p, s, _)| p == root && s == &stamp)
+        .map(|x| x.2.clone());
+    let all = if let Some(rows) = cached {
+        rows
+    } else {
+        let Some((_, rows)) = shadow_rows(root, false)? else {
+            return Ok("[]".into());
+        };
+        let rows = Arc::new(rows);
+        if stamp == shadow_cache_stamp(root) {
+            *LAST.lock().unwrap_or_else(PoisonError::into_inner) =
+                Some((root.to_owned(), stamp, rows.clone()));
+        }
+        rows
+    };
+    let targets = db.prepare("SELECT id FROM character_targets WHERE series_classification_id=?1 AND enabled=1 AND manual_only=0 AND role='character'")?
+        .query_map([series], |r| r.get::<_,String>(0))?.collect::<rusqlite::Result<HashSet<_>>>()?;
+    let mut rows = all
+        .iter()
+        .filter(|r| targets.contains(&r.target_id))
+        .cloned()
+        .collect::<Vec<_>>();
+    retain_supported_whole_images(db, &mut rows)?;
+    Ok(serde_json::to_string(
+        &rows
+            .iter()
+            .map(|r| (&r.asset_id, &r.target_id, &r.content_hash))
+            .collect::<Vec<_>>(),
+    )?)
+}
+
 /// Rows of the newest policy version with a reviewable verdict, or `None`
 /// when the cache does not exist. The cache is opened read-only.
 fn shadow_rows(root: &Path, doubtful: bool) -> Result<Option<(String, Vec<ShadowRow>)>> {

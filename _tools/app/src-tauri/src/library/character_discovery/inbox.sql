@@ -26,7 +26,6 @@ WHERE p.source='pixai' AND p.score>=0.85
  AND NOT EXISTS(SELECT 1 FROM character_excluded_folders WHERE id=ac.classification_id)
  AND NOT EXISTS(SELECT 1 FROM classification_containers WHERE classification_id=s.series_id)
  AND NOT EXISTS(SELECT 1 FROM character_series_asset_exclusions x WHERE x.asset_id=a.id AND x.series_id=s.series_id)
- AND NOT EXISTS(SELECT 1 FROM character_relations r JOIN character_targets t ON t.id=r.target_id WHERE r.asset_id=a.id AND t.role='extras')
  AND NOT EXISTS(SELECT 1 FROM character_review_completions r JOIN character_autotag_jobs j ON j.asset_id=r.asset_id
       AND r.generation=j.generation AND r.source_generation=j.source_generation WHERE r.asset_id=a.id)
  AND NOT EXISTS(SELECT 1 FROM character_suggestion_ignored_tags WHERE tag=p.tag)

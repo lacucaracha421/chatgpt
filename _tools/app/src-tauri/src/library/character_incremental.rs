@@ -578,6 +578,7 @@ impl Library {
     fn incremental_loop(&self, config: RuntimeConfig, stop: Arc<AtomicBool>) {
         OWNER_THREAD.with(|owner| owner.set(true));
         let mut sweep = super::character_unassigned::Sweep::default();
+        let mut discovery = BTreeSet::<String>::new();
         let wake = self.character_wake.clone();
         let interrupted = |restricted: bool| {
             let stop = stop.clone();
@@ -675,6 +676,16 @@ impl Library {
                     if crate::workload::is_restricted() {
                         return Ok(false);
                     }
+                    // Coalesce a burst of new saves per series. Keep comparison off
+                    // the import path and behind the normal recognition queue.
+                    if config.shadow_model.is_some() && !config.s36_shadow_disabled {
+                        if let Some(id)=discovery.pop_first(){
+                            if let Err(error)=self.discover_series(config.clone(),&id,true,stop.clone()){
+                                eprintln!("Character discovery deferred: {error}");
+                            }
+                            return Ok(true);
+                        }
+                    }
                     if wake.auto_file.load(Ordering::Acquire) && crate::workload::startup_background_ready() {
                         return sweep.advance(self, config.shadow_model.is_some());
                     }
@@ -701,6 +712,22 @@ impl Library {
                 crate::auto_jobs::owner_started(self, "characters");
                 self.publish_character_activities();
                 let outcome = self.compare_incremental_asset(&job, &config, stop.clone());
+                if outcome.is_ok()
+                    && job.cause == "ingestion"
+                    && config.shadow_model.is_some()
+                    && !config.s36_shadow_disabled
+                {
+                    if let Ok(Some(series))=self.read_without_lock(|db| {
+                        use rusqlite::OptionalExtension;
+                        Ok(db.query_row("WITH RECURSIVE path(id) AS (
+                        SELECT classification_id FROM asset_classifications WHERE asset_id=?1
+                        UNION SELECT c.parent_id FROM classification_entries c JOIN path p ON p.id=c.id)
+                        SELECT s.classification_id FROM path p JOIN character_series s ON s.classification_id=p.id
+                        WHERE s.auto_classify AND NOT EXISTS(SELECT 1 FROM character_relations r JOIN character_targets t
+                        ON t.id=r.target_id WHERE r.asset_id=?1 AND t.role='character') LIMIT 1",
+                        [&job.asset_id],|r|r.get::<_,String>(0)).optional()?)
+                    }){discovery.insert(series);}
+                }
                 if !crate::auto_jobs::manual_active(self, "characters") {
                     crate::auto_jobs::finish_owner(self, "characters", outcome.is_ok(), 1);
                 } else {
