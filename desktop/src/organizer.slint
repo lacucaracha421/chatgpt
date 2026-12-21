@@ -3,9 +3,15 @@ import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 import { ListView } from "std-widgets.slint";
 
+export struct PromotionTile { photo:image, checked:bool, cover:bool, still:bool, shared:bool, bound:bool, excluded:bool }
 export struct OrganizeOption { name:string, detail:string }
 export struct ReviewSection { name:string, count:int, first:int, size:int, folded:bool, scoped:bool }
 export global Organizer {
+    in property <[PromotionTile]> candidates;
+    in property <int> reference-count;
+    in property <int> portrait: -1;
+    in-out property <bool> enlarged;
+    callback candidate-range(int,int);
     in property <bool> from-home;
     in property <[ReviewSection]> sections;
     in property <[OrganizeOption]> tiles;
@@ -67,6 +73,7 @@ export global Organizer {
     }
     public function close() {
         if saving {return;}
+        if enlarged {enlarged=false;return;}
         if from-home && mode!="overview" && !busy {run("overview",-1);}
         else {dismiss();}
     }
@@ -202,13 +209,12 @@ export component OrganizerDialog inherits Rectangle {
     callback privacy();
     private property <string> mode:Organizer.mode;
     private property <bool> confirm:mode=="confirm";
-    private property <bool> preview:mode=="preview";
     private property <bool> revisit:mode=="revisit";
     private property <bool> intermission:confirm && (Organizer.transition || Organizer.count==0);
     private property <bool> judging:confirm && !intermission;
     private property <length> choices:judging && Organizer.people.length>1 ? min(3,Organizer.people.length)*34px : 0px;
     private property <bool> split:judging && self.width > 900px && self.height >= 500px;
-    private property <bool> show-photo:confirm || preview || revisit;
+    private property <bool> show-photo:confirm || revisit;
     private property <bool> available:Organizer.main.width>0;
     private property <bool> crop:Organizer.x2>Organizer.x1 && Organizer.y2>Organizer.y1;
     private property <bool> warn-move:judging && Organizer.moves-series;
@@ -221,7 +227,7 @@ export component OrganizerDialog inherits Rectangle {
         else if e.text==Key.Escape {
             if mode=="scope" || mode=="children" || mode=="targets" || mode=="groups" {
                 Organizer.run("cancel-picker",-1);
-            } else if mode=="pick" || preview {Organizer.run("suggest",-1);}
+            } else if mode=="pick" {Organizer.run("suggest",-1);}
             else {Organizer.close();}
         }
         else if (!confirm && !revisit) || Organizer.busy || e.modifiers.alt || e.modifiers.meta || e.modifiers.control {return reject;}
@@ -253,7 +259,7 @@ export component OrganizerDialog inherits Rectangle {
         TouchArea {clicked=>{keys.focus();}}
         Text {
             x:18px;y:0px;width:parent.width - (root.confirm || root.mode=="suggest"?336px:216px);height:54px;color:Graphite.ink;font-weight:600;font-size:Graphite.heading;
-            text:root.title+(root.preview ? "    "+Organizer.position+" / "+Organizer.count : "");
+            text:root.title;
             vertical-alignment:center;overflow:elide;
         }
         if root.confirm:Text {
@@ -276,7 +282,7 @@ export component OrganizerDialog inherits Rectangle {
             x:parent.width - 196px;y:11px;width:112px;label:root.mode=="ignored"?"제안 목록":"숨긴 제안";
             trigger=>{Organizer.run(root.mode=="ignored"?"suggest":"ignored",-1);}shortcut(e)=>{root.key(e)}
         }
-        if root.mode=="pick" || root.mode=="children" || root.mode=="targets" || root.mode=="groups" || root.preview: Tool {
+        if root.mode=="pick" || root.mode=="children" || root.mode=="targets" || root.mode=="groups": Tool {
             x:parent.width - 190px;y:11px;width:104px;label:"뒤로";
             trigger=>{Organizer.run(root.mode=="children" || root.mode=="targets" || root.mode=="groups" ? "cancel-picker":"suggest",-1);}shortcut(e)=>{root.key(e)}
         }
@@ -297,7 +303,7 @@ export component OrganizerDialog inherits Rectangle {
         Text {
             x:16px;y:parent.height - (root.warn-move ? 66px : 36px);width:parent.width - 32px;height:30px;vertical-alignment:center;horizontal-alignment:center;
             text:Organizer.problem!=""?Organizer.problem:progress.shown?progress.message:
-                root.confirm && Organizer.warning!=""?Organizer.warning:Organizer.note + (root.preview && Organizer.recheck>0?"   ·   폴더 이미지 "+Organizer.recheck+"장 재확인":"");
+                root.confirm && Organizer.warning!=""?Organizer.warning:Organizer.note;
             color:Organizer.problem!=""?Graphite.danger:Graphite.secondary;font-size:Graphite.label;overflow:elide;
         }
         if root.mode=="status": Rectangle {
@@ -375,7 +381,7 @@ export component OrganizerDialog inherits Rectangle {
             y:56px;height:parent.height - (root.warn-move ? 124px : 94px);
             if !root.split:Text {y:0px;x:16px;width:parent.width - 32px;height:36px;vertical-alignment:center;horizontal-alignment:center;
                 text:Organizer.target+"    "+Organizer.detail+(root.confirm && Organizer.character-count>0?"   ·   이 캐릭터 "+Organizer.character-count+"장":"");color:Graphite.ink;overflow:elide;}
-            if !root.split && !root.preview && !root.intermission:Text {
+            if !root.split && !root.intermission:Text {
                 y:36px;x:16px;height:24px;width:parent.width - 32px;color:Graphite.secondary;font-size:Graphite.label;
                 text:Organizer.same-image!=""?"이 이미지에서 "+Organizer.same-image:Organizer.tally;overflow:elide;horizontal-alignment:center;
             }
@@ -388,9 +394,9 @@ export component OrganizerDialog inherits Rectangle {
                 }
             }
             frame:=Rectangle {
-                x:16px;y:root.choices + (root.split ? 14px : root.preview || root.intermission ? 40px:64px);
+                x:16px;y:root.choices + (root.split ? 14px : root.intermission ? 40px:64px);
                 width:parent.width - (root.split ? 368px : 32px);
-                height:parent.height - self.y - (root.split ? 0px : root.preview ? 130px:50px);
+                height:parent.height - self.y - (root.split ? 0px : 50px);
                 background:Graphite.bg;clip:true;
                 if root.intermission && !Organizer.busy && Organizer.problem=="":VerticalLayout {
                     x:0px;width:parent.width - (!root.split && Organizer.refs.length>0?124px:0px);spacing:16px;alignment:center;
@@ -403,7 +409,7 @@ export component OrganizerDialog inherits Rectangle {
                     }
                 }
                 if !root.intermission && !root.available && !Organizer.busy && Organizer.problem=="":Text {
-                    text:root.preview && Organizer.count==0?"폴더 안에 표시할 이미지 없음":"이미지 불러오기 실패";
+                    text:"이미지 불러오기 실패";
                     color:Graphite.muted;horizontal-alignment:center;vertical-alignment:center;
                 }
                 if root.available:Rectangle {
@@ -502,34 +508,6 @@ export component OrganizerDialog inherits Rectangle {
                 ]:Tool {
                     width:min(134px,(panel.width - 48px)/6);label:item.title;enabled:item.ok;active:item.op=="accepted";
                     trigger=>{Organizer.run(item.op,-1);}shortcut(e)=>{root.key(e)}
-                }
-            }
-            if root.preview:Rectangle {
-                y:parent.height - 124px;height:124px;
-                HorizontalLayout {height:36px;y:0px;alignment:center;spacing:6px;
-                    Tool {width:76px;label:"이전";enabled:Organizer.count>1;trigger=>{Organizer.run("previous",-1);}}
-                    Tool {width:158px;label:Organizer.selected?"레퍼런스 해제":"레퍼런스 선택";active:Organizer.selected;enabled:root.available || Organizer.selected;trigger=>{Organizer.run("reference",-1);}}
-                    Tool {width:124px;label:Organizer.omitted?"제외 해제":"후보에서 제외";active:Organizer.omitted;enabled:Organizer.count>0;
-                        trigger=>{Organizer.run("omit",-1);}shortcut(e)=>{root.key(e)}}
-                    Tool {width:76px;label:"다음";enabled:Organizer.count>1;trigger=>{Organizer.run("next",-1);}}
-                }
-                HorizontalLayout {height:36px;y:40px;alignment:center;spacing:8px;
-                    Tool {width:188px;label:"폴더 밖 이미지 포함";active:Organizer.outside;checkable:true;
-                        icon:Organizer.outside?"M2 8L6 12L14 4":"M2 2H14V14H2Z";
-                        trigger=>{Organizer.run("outside",-1);}shortcut(e)=>{root.key(e)}}
-                    Tool {width:132px;label:"태그 연결";active:Organizer.link-tag;checkable:true;
-                        icon:Organizer.link-tag?"M2 8L6 12L14 4":"M2 2H14V14H2Z";
-                        trigger=>{Organizer.run("tag",-1);}shortcut(e)=>{root.key(e)}}
-                    if Organizer.has-groups:Tool {width:min(210px,panel.width - 370px);label:Organizer.group;icon:"M4 6L8 10L12 6";
-                        trigger=>{Organizer.run("groups",-1);}shortcut(e)=>{root.key(e)}}
-                }
-                HorizontalLayout {height:36px;y:82px;alignment:center;spacing:8px;
-                    Rectangle {width:min(320px,panel.width - 380px);height:32px;background:Graphite.bg;border-radius:Graphite.control-radius;
-                        TextInput {x:8px;width:parent.width - 16px;text<=>Organizer.name;single-line:true;enabled:!Organizer.busy;color:Graphite.ink;
-                            accessible-label:"캐릭터 이름";vertical-alignment:center;key-pressed(e)=>{if e.text==Key.Escape || e.text==Key.F8 {return root.key(e);}return reject;}}
-                    }
-                    Tool {width:156px;label:"기존 캐릭터에 연결";trigger=>{Organizer.run("targets",-1);}}
-                    Tool {width:120px;label:"새 캐릭터 등록";enabled:Organizer.name!="";active:true;trigger=>{Organizer.run("register",-1);}}
                 }
             }
         }

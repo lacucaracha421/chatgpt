@@ -4,6 +4,15 @@ use std::{env, fmt::Write, fs, path::PathBuf};
 // Both executables embed the same media. Generation never runs during measurement.
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+        && env::var_os("CARGO_FEATURE_NATIVE").is_some()
+    {
+        println!("cargo:rerun-if-changed=lakomics.rc");
+        println!("cargo:rerun-if-changed=../_tools/app/src-tauri/icons/icon.ico");
+        embed_resource::compile_for("lakomics.rc", ["gallery-native"], embed_resource::NONE)
+            .manifest_required()
+            .expect("embed the Lakomics application icon");
+    }
     // The Kone host links TaskDialogIndirect. The default Windows assembly
     // lacks that export, so the loader needs Common Controls v6 before main.
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")

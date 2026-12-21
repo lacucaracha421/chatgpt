@@ -99,6 +99,7 @@ export component Trial inherits Window {
     list-progress := BusyDelay { active: root.loading; }
     no-frame: true;
     resize-border-width: self.maximized || VideoControls.expanded ? 0px : 5px;
+    icon: @image-url("../../_tools/app/src-tauri/icons/128x128.png");
     title: home-open ? "Lakomics    /    홈    ·    Rust" : Archive.opened ? "Lakomics    /    서고    ·    Rust" : library && !allow-asset-edit ? "Lakomics    /    에셋    ·    읽기 전용" : "Lakomics    /    에셋    ·    Rust";
     preferred-width: 1280px;
     preferred-height: 800px;
@@ -2950,13 +2951,13 @@ export component Trial inherits Window {
     if HomeDiscovery.dialog-open && !root.private-mode && !root.safe-only: HomeDiscoveryDialog {
         privacy=>{root.toggle-privacy();}
     }
-    if Promotion.open && !root.private-mode: PromotionDialog {
+    if (Promotion.open || Organizer.mode=="preview") && !root.private-mode: PromotionDialog {
         privacy=>{root.toggle-privacy();}
     }
     if Discovery.open && !root.private-mode: DiscoveryDialog {
         privacy=>{root.toggle-privacy();}
     }
-    if Organizer.mode!="" && !root.private-mode: OrganizerDialog {
+    if Organizer.mode!="" && Organizer.mode!="preview" && !root.private-mode: OrganizerDialog {
         privacy=>{root.toggle-privacy();}
     }
     if SeriesHub.popover && !root.private-mode: SeriesMenu {

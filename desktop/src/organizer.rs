@@ -5,7 +5,7 @@ mod overview;
 #[cfg(feature = "home-account")]
 pub(crate) use overview::ReviewCache;
 use serde_json::{json, Value};
-use slint::{ComponentHandle, Image, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 use std::{
     cell::{Cell, RefCell},
     collections::{HashSet, VecDeque},
@@ -243,6 +243,13 @@ impl State {
         let call = |action: &str, request: &Value| editor.inner.organizer(action, request);
         let current = |list: &[Value]| list.get(index as usize).cloned().ok_or(STALE);
         self.message.clear();
+        if self.mode == "preview"
+            && matches!(op, "reference" | "portrait" | "inspect" | "omit")
+            && index >= 0
+        {
+            self.photos().get(index as usize).ok_or(STALE)?;
+            self.photo = index as usize;
+        }
         match op {
             "overview" | "refresh-overview" => {
                 let (rows, warning) = editor.reviews.read(editor, op == "refresh-overview")?;
@@ -407,6 +414,7 @@ impl State {
                 self.preview = preview;
                 self.mode = op.into();
             }
+            "inspect" if self.mode == "preview" => {}
             "previous" | "next" => {
                 let n = self.photos().len().max(1);
                 self.photo = if op == "next" {
@@ -446,10 +454,18 @@ impl State {
                 self.group = current(&self.groups)?;
                 self.mode = "preview".into();
             }
-            "reference" => {
+            "reference" | "portrait" => {
                 let id = self.photos().get(self.photo).ok_or(STALE)?["assetId"].clone();
                 let refs = self.preview["refs"].as_array_mut().ok_or(STALE)?;
-                if refs.contains(&id) {
+                // The suggestion writer uses the first reference as the portrait.
+                if op == "portrait" {
+                    if !refs.contains(&id) && refs.len() >= 8 {
+                        return Err("레퍼런스는 최대 8장까지 지정 가능");
+                    }
+                    self.excluded.remove(id.as_str().ok_or(STALE)?);
+                    refs.retain(|v| *v != id);
+                    refs.insert(0, id);
+                } else if refs.contains(&id) {
                     refs.retain(|v| *v != id);
                 } else if refs.len() < 8 {
                     self.excluded.remove(id.as_str().ok_or(STALE)?);
@@ -547,7 +563,7 @@ impl State {
         if self.mode == "preview"
             && matches!(
                 op,
-                "preview" | "reference" | "outside" | "omit" | "cancel-picker"
+                "preview" | "reference" | "portrait" | "outside" | "omit" | "cancel-picker"
             )
         {
             self.check = Value::Null;
@@ -821,6 +837,8 @@ struct Controller {
     held: Lease,
     session: RefCell<Option<Arc<Editor>>>,
     cover_ids: RefCell<Vec<String>>,
+    candidates: RefCell<Vec<String>>,
+    requested: RefCell<HashSet<usize>>,
     state: RefCell<State>,
     version: Cell<usize>,
 }
@@ -833,12 +851,112 @@ impl Drop for Controller {
     }
 }
 impl Controller {
+    // Keep the same thumbnail model across reference changes. A different
+    // scope gets a new model, so late decodes never populate another draft.
+    fn candidates(&self, ui: &Organizer, state: &State) {
+        let items = if state.mode == "preview" {
+            state.photos()
+        } else {
+            &[]
+        };
+        let mut ids = self.candidates.borrow_mut();
+        let refs = state.preview["refs"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        ui.set_reference_count(refs.len() as i32);
+        ui.set_portrait(
+            items
+                .iter()
+                .position(|item| Some(&item["assetId"]) == refs.first())
+                .map_or(-1, |i| i as i32),
+        );
+        let changed = ids
+            .iter()
+            .map(String::as_str)
+            .ne(items.iter().map(|v| text(v, "assetId")));
+        if changed {
+            *ids = items
+                .iter()
+                .map(|v| text(v, "assetId").to_owned())
+                .collect();
+            self.requested.borrow_mut().clear();
+        }
+        drop(ids);
+        if changed {
+            ui.set_candidates(ModelRc::new(VecModel::from(
+                vec![crate::PromotionTile::default(); items.len()],
+            )));
+        }
+        let model = ui.get_candidates();
+        for (i, item) in items.iter().enumerate() {
+            let mut tile = model.row_data(i).unwrap();
+            let checked = refs.contains(&item["assetId"]);
+            let cover = Some(&item["assetId"]) == refs.first();
+            let excluded = state.excluded.contains(text(item, "assetId"));
+            if changed || (tile.checked, tile.cover, tile.excluded) != (checked, cover, excluded) {
+                tile.still = true;
+                tile.checked = checked;
+                tile.cover = cover;
+                tile.excluded = excluded;
+                model.set_row_data(i, tile);
+            }
+        }
+    }
+
+    fn load_candidates(&self, app: &Trial, first: i32, end: i32) {
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        let ui = app.global::<Organizer>();
+        if ui.get_mode() != "preview" || app.get_private_mode() || app.get_safe_only() {
+            return;
+        }
+        let model = ui.get_candidates();
+        let ids = self.candidates.borrow();
+        let mut requested = self.requested.borrow_mut();
+        let jobs = (first.max(0) as usize..ids.len().min(end.max(0) as usize))
+            .filter(|i| requested.insert(*i))
+            .map(|i| (i, ids[i].clone()))
+            .collect::<Vec<_>>();
+        if jobs.is_empty() {
+            return;
+        }
+        let (tx, rx) = futures_channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let photos = jobs
+                .into_iter()
+                .map(|(i, id)| (i, load(&root, &id, false)))
+                .collect::<Vec<_>>();
+            let _ = tx.send(photos);
+        });
+        let weak = app.as_weak();
+        slint::spawn_local(async move {
+            let Ok(photos) = rx.await else { return };
+            let Some(app) = weak.upgrade() else { return };
+            if app.get_private_mode() || app.get_safe_only() {
+                return;
+            }
+            for (i, photo) in photos {
+                if let (Some(mut tile), Some(pixels)) = (model.row_data(i), photo) {
+                    tile.photo = Image::from_rgb8(pixels);
+                    model.set_row_data(i, tile);
+                }
+            }
+        })
+        .unwrap();
+    }
+
     fn clear(&self, app: &Trial) {
         self.version.set(self.version.get() + 1);
         let ui = app.global::<Organizer>();
         let old = self.state.take();
         self.session.take();
         self.cover_ids.borrow_mut().clear();
+        self.candidates.borrow_mut().clear();
+        self.requested.borrow_mut().clear();
+        ui.set_candidates(Default::default());
+        ui.set_enlarged(false);
         self.state.borrow().present(app, Images::default());
         ui.set_problem(Default::default());
         ui.set_name(Default::default());
@@ -922,6 +1040,9 @@ impl Controller {
         ui.set_problem(Default::default());
         ui.set_busy(true);
         ui.set_saving(write);
+        // Only the zoom view needs the original file. Grid edits use the
+        // visible thumbnail model and do not wait for full-size decoding.
+        let enlarged = ui.get_enlarged() || op == "inspect";
         let name = ui.get_name().to_string();
         let version = self.version.get() + 1;
         self.version.set(version);
@@ -1002,7 +1123,11 @@ impl Controller {
                     return;
                 }
             }
-            let images = state.images(&root);
+            let images = if enlarged {
+                state.images(&root)
+            } else {
+                Images::default()
+            };
             let _ = tx.send((state, result, images, lease));
         });
         let weak = app.as_weak();
@@ -1034,7 +1159,14 @@ impl Controller {
                 owner.session.replace(Some(editor));
             }
             ui.set_busy(false);
+            owner.candidates(&ui, &state);
             state.present(&app, images);
+            if state.mode == "preview" {
+                owner.load_candidates(&app, 0, 18);
+                if ui.get_portrait() >= 0 {
+                    owner.load_candidates(&app, ui.get_portrait(), ui.get_portrait() + 1);
+                }
+            }
             if state.mode == "overview" {
                 if let Some(index) = &state.overview {
                     index.present(&app, &owner, version);
@@ -1076,6 +1208,8 @@ pub fn attach(
         held,
         session: Default::default(),
         cover_ids: Default::default(),
+        candidates: Default::default(),
+        requested: Default::default(),
         state: Default::default(),
         version: Default::default(),
     });
@@ -1091,6 +1225,10 @@ pub fn attach(
             }
         });
     }
+    let (preview_app, preview) = (app.as_weak(), control.clone());
+    ui.on_candidate_range(move |first, end| {
+        preview.load_candidates(&preview_app.unwrap(), first, end)
+    });
     ui.on_proposal(move |scope, name, tag, merge| {
         let app = weak.unwrap();
         let ui = app.global::<Organizer>();
@@ -1111,7 +1249,12 @@ pub fn attach(
             options: vec![json!({"id":scope.as_str(),"name":name.as_str()})],
             ..Default::default()
         });
-        ui.set_mode("pick".into());
+        ui.set_name(
+            crate::promotion::tag_name(&owner.state.borrow().tag)
+                .0
+                .into(),
+        );
+        ui.set_mode(if merge { "targets" } else { "preview" }.into());
         owner.run(
             &app,
             if merge { "proposal-merge" } else { "preview" }.into(),

@@ -62,4 +62,5 @@ slint = { version = "=1.19.1", default-features = false, features = ["std", "uns
 image = { version = "0.25.10", default-features = false, features = ["jpeg"], optional = true }
 
 [build-dependencies]
+embed-resource = "3.0.12"
 image = { version = "0.25.10", default-features = false, features = ["jpeg"] }

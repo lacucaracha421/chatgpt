@@ -357,7 +357,7 @@ export component SeriesShelf inherits Rectangle {
         if !ready && (edit || index>=SeriesHub.cards.length || SeriesHub.cards[index].kind=="proposal") {return;}
         if index>=SeriesHub.cards.length {root.pick(children[index - SeriesHub.cards.length]);return;}
         let item = SeriesHub.cards[index];
-        if item.kind=="proposal" {SeriesHub.proposal-action("open",index);}
+        if item.kind=="proposal" {SeriesHub.proposal-action(edit ? "options" : "open",index);}
         else if edit {SeriesHub.edit(item);}
         else {SeriesHub.select(item.kind,item.id);}
     }
@@ -495,7 +495,7 @@ export component SeriesShelf inherits Rectangle {
                     background:Graphite.accent; border-radius:Graphite.mark-radius;
                     Text {text:"제안"; color:Graphite.on-accent; horizontal-alignment:center; vertical-alignment:center; font-size:Graphite.meta;}
                 }
-                if marked && !child && item.kind != "extras" && item.kind != "proposal": Rectangle {
+                if marked && !child && item.kind != "extras": Rectangle {
                     x:parent.width - 36px; y:4px; width:32px; height:30px; background:Graphite.bg; border-radius:Graphite.control-radius;
                     Path {
                         width:16px; height:16px; viewbox-width:16; viewbox-height:16;

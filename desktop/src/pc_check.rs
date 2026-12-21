@@ -2249,6 +2249,32 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     capture(app, &folder.join("discovery.jpg"));
     app.invoke_navigate_back();
     assert!(!d.get_open());
+    // Reuse the discovered tag before linking it. Canceling a proposal must
+    // leave it available for the manual tag link below.
+    o.invoke_proposal(
+        id.clone(),
+        app.get_folder_name(),
+        "willow_(reverse:1999)".into(),
+        false,
+    );
+    wait_for(app, "suggested character form", || !o.get_busy()).await;
+    assert_eq!(o.get_mode(), "preview", "{}", o.get_problem());
+    if o.get_count() == 0 {
+        o.invoke_run("outside".into(), -1);
+    }
+    wait_for(app, "suggested character grid", || {
+        !o.get_busy()
+            && o.get_candidates()
+                .iter()
+                .any(|row| row.photo.size().width > 0)
+    })
+    .await;
+    o.invoke_run("portrait".into(), 0);
+    wait_for(app, "suggested portrait", || !o.get_busy()).await;
+    assert_eq!(o.get_portrait(), 0, "{}", o.get_problem());
+    assert!(o.get_candidates().row_data(0).unwrap().checked);
+    capture(app, &folder.join("suggested-character.jpg"));
+    o.invoke_dismiss();
     review_db.execute("INSERT INTO character_target_tagger_tags(target_id,tag) VALUES(?1,'willow_(reverse:1999)')", [first.id.as_str()]).unwrap();
     hub.invoke_manage(hub.get_members().iter().find(|r| r.id == first.id).unwrap());
     hub.invoke_tag_action("open".into(), -1);

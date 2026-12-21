@@ -271,14 +271,27 @@ pub(super) fn attach(app: &Trial, db: Rc<Library>, state: Shared) {
             }
             return;
         }
-        if op == "open" {
+        if op == "open" || op == "options" {
             if let Some(row) = ui
                 .get_cards()
                 .row_data(slot as usize)
                 .filter(|r| r.kind == "proposal")
             {
-                ui.set_target(row);
-                ui.invoke_ask("proposal".into());
+                if !st.proposals.iter().any(|p| p.tag == row.id.as_str()) {
+                    return;
+                }
+                if op == "options" {
+                    ui.set_target(row);
+                    ui.invoke_ask("proposal".into());
+                } else {
+                    drop(st);
+                    app.global::<crate::Organizer>().invoke_proposal(
+                        app.get_series_id(),
+                        app.get_folder_name(),
+                        row.id,
+                        false,
+                    );
+                }
             }
             return;
         }
