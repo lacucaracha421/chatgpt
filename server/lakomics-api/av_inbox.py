@@ -150,12 +150,40 @@ def wrap_spine(width, height):
     return None
 
 
-def parse_movie(data, code):
+def movie_record(data):
+    """Map LibreDMM v1 to the snapshot format also understood by older PCs."""
     if len(data) > MAX_JSON:
         raise ValueError('oversized movie')
     raw = json.loads(data)
     if not isinstance(raw, dict):
         raise ValueError('invalid movie')
+    if 'movie' not in raw:
+        return raw
+    movie = raw['movie']
+    if not isinstance(movie, dict) or not isinstance(movie.get('cover'), dict):
+        raise ValueError('invalid movie or cover')
+    cover = movie['cover']
+    release = movie.get('release_date')
+    if release is not None:
+        if not isinstance(release, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', release):
+            raise ValueError('invalid release date')
+        release += 'T00:00:00+09:00'
+    record = dict(normalized_id=movie.get('code'), title=movie.get('title'), date=release,
+                  cover_image_url=cover.get('url'), thumbnail_image_url=cover.get('thumb_url'),
+                  sample_image_urls=movie.get('sample_images'), actresses=movie.get('actresses', []))
+    for key in ('makers', 'labels', 'series', 'directors', 'genres'):
+        entries = movie.get(key, [])
+        if not isinstance(entries, list) or not all(isinstance(item, dict) for item in entries):
+            raise ValueError('invalid credits')
+        record[key] = [item.get('name') for item in entries]
+    return record
+
+
+def parse_movie(data, code):
+    return parse_record(movie_record(data), code)
+
+
+def parse_record(raw, code):
     title = raw.get('title')
     if normalize_code(raw.get('normalized_id')) != code or not isinstance(title, str) or not 0 < len(title) <= 4000:
         raise ValueError('invalid identity/title')
@@ -599,14 +627,15 @@ class Worker:
     def fetch(self, code, deadline):
         self.pace('libredmm', deadline)
         try:
-            data, _ = wp.outbound('https://www.libredmm.com/movies/' + code + '.json', deadline=deadline,
+            data, _ = wp.outbound('https://www.libredmm.com/api/v1/movies/' + code, deadline=deadline,
                                   limit=MAX_JSON, headers={'User-Agent': 'Lakomics/0.2'})
         except wp.UpstreamStatus as exc:
             if exc.status in (202, 404):
                 raise LookupStatus(exc.status) from None
             raise
-        movie, fields = parse_movie(data, code)
-        chosen = choose_jacket(code, json.loads(data), deadline, lambda: self.pace('dmm', deadline))
+        raw = movie_record(data)
+        movie, fields = parse_record(raw, code)
+        chosen = choose_jacket(code, raw, deadline, lambda: self.pace('dmm', deadline))
         # Decoding/storage shares the interactive provider artwork admission lane.
         def prepare(_):
             jackets = []

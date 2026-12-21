@@ -336,6 +336,22 @@ class AvInboxTests(unittest.TestCase):
         for value in ('', 'invalid','a'*41, 'ＳＳＩＳ001',None,123,'ABW-1/../'):
             self.assertIsNone(av.normalize_code(value))
 
+    def test_v1_movie_keeps_snapshot_and_jacket_sources(self):
+        record = dict(code='SSIS-001', title='作品', release_date='2021-06-11',
+                      cover=dict(url='https://pics.dmm.co.jp/jacket.jpg'),
+                      sample_images=['https://pics.dmm.co.jp/digital/video/ssis001/ssis001jp-1.jpg'],
+                      makers=[dict(id=1, name='Maker')], series=[dict(name='Series')],
+                      actresses=[dict(name='日本名', ruby='example')], directors=[dict(name='監督')])
+        data = json.dumps(dict(movie=record)).encode()
+        movie_data, fields = av.parse_movie(data, 'SSIS-001')
+        self.assertEqual((fields['releaseDate'], fields['maker'], fields['series']),
+                         ('2021-06-11', 'Maker', 'Series'))
+        self.assertEqual(movie_data['directors'], ['監督'])
+        self.assertEqual(movie_data['cover_image_url'], record['cover']['url'])
+        self.assertEqual(av.movie_record(data)['sample_image_urls'], record['sample_images'])
+        with self.assertRaises(ValueError):
+            av.parse_movie(data, 'SSIS-002')
+
     def test_movie_fields_dates_series_and_invalid_snapshot(self):
         metadata, fields = av.parse_movie(json.dumps(movie()).encode(),'SSIS-001')
         self.assertEqual(metadata['series'],['Series'])
@@ -1066,7 +1082,7 @@ class AvJacketStorageTests(unittest.TestCase):
     def fetch(self,id_=None):
         id_=id_ or self.new()
         with mock.patch.object(wp,'outbound',side_effect=lambda address,**kw:
-                (json.dumps(movie()).encode(),'application/json') if address.endswith('.json') else (png(),'image/png')):
+                (json.dumps(movie()).encode(),'application/json') if address.startswith('https://www.libredmm.com/api/v1/movies/') else (png(),'image/png')):
             candidate=self.worker.fetch(self.row(id_)['normalized_code'],time.monotonic()+30)
         self.db.execute("UPDATE av_inbox SET status='found',candidate=? WHERE request_id=?",(json.dumps(candidate),id_))
         self.db.commit()
@@ -1074,7 +1090,7 @@ class AvJacketStorageTests(unittest.TestCase):
 
     def serve(self,code,record,images):
         def outbound(address,**kw):
-            if address.endswith('.json'):
+            if address.startswith('https://www.libredmm.com/api/v1/movies/'):
                 return json.dumps({**movie(),'normalized_id':code,**record}).encode(),'application/json'
             if address in images:
                 return images[address],'image/png'
