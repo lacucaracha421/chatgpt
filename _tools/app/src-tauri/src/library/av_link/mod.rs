@@ -597,7 +597,7 @@ impl Library {
         }
         let fetched = (|| {
             let response = http.get(
-                &format!("https://www.libredmm.com/movies/{code}.json"),
+                &format!("https://www.libredmm.com/api/v1/movies/{code}"),
                 None,
                 MAX_JSON_BYTES,
             )?;

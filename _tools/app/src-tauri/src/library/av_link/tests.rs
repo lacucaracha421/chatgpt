@@ -93,11 +93,27 @@ fn enqueue(lib: &Library, code: &str) -> String {
         )
         .unwrap()
 }
+#[test]
+fn av_link_api_movie_keeps_identity_and_local_calendar_date() {
+    let response = serde_json::json!({"movie":{
+        "code":"SSIS-001","title":"Test","release_date":"2021-06-11",
+        "cover":{"url":"https://pics.dmm.co.jp/jacket.jpg"},
+        "series":[{"id":1,"name":"Series"}],"directors":[{"name":"Director"}]
+    }})
+    .to_string();
+    let movie = parse_movie(response.as_bytes(), "SSIS-001").unwrap();
+    assert_eq!(movie.directors, ["Director"]);
+    let fields = movie_fields(&movie).unwrap();
+    assert_eq!(fields.series.as_deref(), Some("Series"));
+    assert_eq!(fields.release_date.as_deref(), Some("2021-06-11"));
+    assert!(parse_movie(response.as_bytes(), "SSIS-002").is_err());
+}
+
 fn found(lib: &Library) -> String {
     let id = enqueue(lib, "SSIS-001");
     let http = FixtureHttp::new(vec![
         (
-            "https://www.libredmm.com/movies/SSIS-001.json",
+            "https://www.libredmm.com/api/v1/movies/SSIS-001",
             response(200, SSIS),
         ),
         ("https://pics.dmm.co.jp/", response(200, &jacket(800, 538))),
@@ -250,7 +266,7 @@ fn av_link_candidate_split_follows_printed_spine() {
     .unwrap();
     let http = FixtureHttp::new(vec![
         (
-            "https://www.libredmm.com/movies/SSIS-001.json",
+            "https://www.libredmm.com/api/v1/movies/SSIS-001",
             response(200, SSIS),
         ),
         ("https://pics.dmm.co.jp/", response(200, &wrap.into_inner())),

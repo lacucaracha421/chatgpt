@@ -217,11 +217,80 @@ pub fn describe_split(width: u32, height: u32, split: Split) -> DefaultSplit {
 fn is_wrap(width: u32, height: u32) -> bool {
     width as f64 / height.max(1) as f64 >= 1.2
 }
+// Keep serialized candidates compatible with existing local and routed records.
+#[derive(serde::Deserialize)]
+struct Credit {
+    name: String,
+}
+
+#[derive(serde::Deserialize)]
+struct Cover {
+    url: String,
+    thumb_url: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct ApiMovie {
+    code: String,
+    title: String,
+    release_date: Option<String>,
+    cover: Cover,
+    #[serde(default)]
+    actresses: Vec<Actress>,
+    #[serde(default)]
+    makers: Vec<Credit>,
+    #[serde(default)]
+    labels: Vec<Credit>,
+    #[serde(default)]
+    series: Vec<Credit>,
+    #[serde(default)]
+    directors: Vec<Credit>,
+    #[serde(default)]
+    genres: Vec<Credit>,
+}
+
+impl ApiMovie {
+    fn snapshot(self) -> Result<Movie, AvError> {
+        let names = |items: Vec<Credit>| items.into_iter().map(|item| item.name).collect();
+        let date = self
+            .release_date
+            .map(|s| {
+                let day = chrono::NaiveDate::parse_from_str(&s, "%Y-%m-%d")
+                    .map_err(|_| AvError::Invalid)?;
+                Ok::<_, AvError>(format!("{day}T00:00:00+09:00"))
+            })
+            .transpose()?;
+        Ok(Movie {
+            normalized_id: self.code,
+            title: self.title,
+            date,
+            cover_image_url: self.cover.url,
+            thumbnail_image_url: self.cover.thumb_url,
+            actresses: self.actresses,
+            makers: names(self.makers),
+            labels: names(self.labels),
+            series: names(self.series),
+            directors: names(self.directors),
+            genres: names(self.genres),
+            volume: None,
+        })
+    }
+}
+
 pub(super) fn parse_movie(bytes: &[u8], code: &str) -> Result<Movie, AvError> {
     if bytes.len() > MAX_JSON_BYTES {
         return Err(AvError::Invalid);
     }
-    let movie: Movie = serde_json::from_slice(bytes).map_err(|_| AvError::Invalid)?;
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Record {
+        V1 { movie: ApiMovie },
+        Snapshot(Movie),
+    }
+    let movie = match serde_json::from_slice(bytes).map_err(|_| AvError::Invalid)? {
+        Record::V1 { movie } => movie.snapshot()?,
+        Record::Snapshot(movie) => movie,
+    };
     if normalize_code(&movie.normalized_id).as_deref() != Some(code)
         || movie.title.is_empty()
         || movie.title.chars().count() > 4000
