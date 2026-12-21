@@ -121,7 +121,7 @@ impl Cache {
         Some(Entry {
             path: self.dir.join(format!("{slot:016x}.rgba")),
             // Bump the revision when changing a print, projection or pixel format.
-            stamp: hash((1u32, slot, stamp)),
+            stamp: hash((2u32, slot, stamp)),
         })
     }
 }

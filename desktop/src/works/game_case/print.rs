@@ -24,6 +24,8 @@ fn typeface() -> Option<FontRef<'static>> {
     let bytes = FONT.get_or_init(|| {
         let mut paths = Vec::<std::path::PathBuf>::new();
         #[cfg(windows)]
+        paths.extend(crate::pretendard("Bold"));
+        #[cfg(windows)]
         if let Some(dir) = std::env::var_os("WINDIR") {
             paths.push(std::path::PathBuf::from(dir).join("Fonts/malgunbd.ttf"));
         }

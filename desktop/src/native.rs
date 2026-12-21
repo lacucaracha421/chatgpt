@@ -73,6 +73,37 @@ mod scenario;
 
 slint::slint! { #[edition = "1.19"] export { Archive, ArchiveTile, ArchiveNav, ArchiveSlot, ArchiveTag, ArchiveCrumb, Av, AvRow, AvField, Graphite, PcTools, ToolRow, Connection, Automation, RecognitionRow, VerdictRow, RefreshTask, BroadFallbackRow, Comics, ComicLink, ComicTile, ReviewPair, ReviewTitle, MangaLink, VideoControls, CharacterLink, Promotion, PromotionTile, HomeDiscovery, HomeDiscoveryItem, LinkChoice, Discovery, DiscoveryTile, Organizer, OrganizeOption, ProposalCard, StyleImage, Recovery, RecoveryRow, Similarity, TrashHub, TrashItem, SeriesHub, SeriesCard, SeriesOption, ArtistHub, ArtistSource, ArtistLink, ViewerActions, ViewerLine, AssetActions, Management, Transfer, Metadata, InspectorData, WorkLink, Board, Vault, Secrets, SecretRow, SecretField, LinkVault, WebLink, NoteTitle, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow, Trial, ReviewState, Clips, ClipTile, AlbumCard, CardIndex, CardSeries, Packs, PackChoice, MangaPick, Tile, Day, Detail, Folder, TreeRow, IndexTree, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, AttentionRow, ReleaseRow, ReleaseHub, ReleaseCard, BookRun, VolumeTile, WorkSection, WorkPosition, WorkTile, WorkInfo, WorkFact, WorkEdit, WorkEntry, AvJacket, AvInbox, AvInboxItem, AvInboxRow, MonthView, HomeAction } from "src/ui.slint"; }
 
+#[cfg(windows)]
+fn pretendard(weight: &str) -> Option<PathBuf> {
+    let name = format!("Pretendard-{weight}.ttf");
+    [
+        ("LOCALAPPDATA", "Microsoft/Windows/Fonts"),
+        ("WINDIR", "Fonts"),
+    ]
+    .into_iter()
+    .filter_map(|(key, sub)| Some(PathBuf::from(std::env::var_os(key)?).join(sub).join(&name)))
+    .find(|p| p.is_absolute() && p.is_file())
+}
+
+#[cfg(windows)]
+fn register_typefaces(app: &Trial) {
+    let adapter = i_slint_core::window::WindowInner::from_pub(app.window()).window_adapter();
+    for weight in [
+        "Regular",
+        "Medium",
+        "SemiBold",
+        "Bold",
+        "ExtraBold",
+        "Black",
+    ] {
+        if let Some(path) = pretendard(weight) {
+            if let Err(err) = adapter.renderer().register_font_from_path(&path) {
+                eprintln!("Pretendard {weight}: {err}");
+            }
+        }
+    }
+}
+
 fn main() -> Result<(), slint::PlatformError> {
     #[cfg(feature = "home-account")]
     let Some(arguments) = pc_tools::switch::startup(std::env::args_os().skip(1).collect()) else {
@@ -101,6 +132,8 @@ fn main() -> Result<(), slint::PlatformError> {
         return works::previews::prepare_all(&root).map_err(slint::PlatformError::Other);
     }
     let app = Trial::new()?;
+    #[cfg(windows)]
+    register_typefaces(&app);
     app.set_app_version(env!("CARGO_PKG_VERSION").into());
     window_state::attach_zoom(&app);
     let weak = app.as_weak();

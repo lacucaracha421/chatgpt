@@ -308,6 +308,37 @@ fn spine_frame(
     }
 }
 
+// The rasterizer writes opaque surfaces against transparent black. Resolve
+// coverage separately from color so diagonal edges have no dark fringe.
+fn grid_projection(large: bool, render: impl FnOnce(u32) -> Pixels) -> Pixels {
+    if large {
+        return render(CASE_RESOLUTION);
+    }
+    let samples = render(352 * 2);
+    let stride = samples.width() as usize;
+    let mut out = Pixels::new(samples.width() / 2, samples.height() / 2);
+    let src = samples.as_bytes();
+    let width = out.width() as usize;
+    for (i, dst) in out.make_mut_bytes().chunks_exact_mut(4).enumerate() {
+        let p = 8 * ((i / width) * stride + i % width);
+        let below = p + 4 * stride;
+        let sum = |c: usize| {
+            src[p + c] as u16
+                + src[p + 4 + c] as u16
+                + src[below + c] as u16
+                + src[below + 4 + c] as u16
+        };
+        let covered = sum(3) / 255;
+        if covered != 0 {
+            for c in 0..3 {
+                dst[c] = (sum(c) / covered) as u8;
+            }
+            dst[3] = ((covered * 255 + 2) / 4) as u8;
+        }
+    }
+    out
+}
+
 fn render_frame(
     root: Option<&Path>,
     work: &Work,
@@ -351,12 +382,16 @@ fn render_frame(
         (Some(cover), "게임" | "AV") => {
             let shell = shell(work);
             let print = spine_print(root, work, cover, large);
-            let size = if large { CASE_RESOLUTION } else { 352 };
-            let view = game_case::render(cover, &print, shell, 32., size);
+            let render = |angle| {
+                grid_projection(large, |size| {
+                    game_case::render(cover, &print, shell, angle, size)
+                })
+            };
+            let view = render(32.);
             if cancel.load(Ordering::Relaxed) {
                 return Frame::default();
             }
-            let front = game_case::render(cover, &print, shell, 0., size);
+            let front = render(0.);
             spine = Some(print);
             (Some(view), Some(front))
         }
@@ -375,7 +410,17 @@ fn render_frame(
                 spread = Some(game_case::title_spread(work, number, cover));
             }
             let render = |rotation| {
-                game_case::book(cover, &side, book_back.as_ref(), None, rotation, size, 0.)
+                grid_projection(large, |resolution| {
+                    game_case::book(
+                        cover,
+                        &side,
+                        book_back.as_ref(),
+                        None,
+                        rotation,
+                        resolution,
+                        0.,
+                    )
+                })
             };
             let projected = render(game_case::Rotation::model(-30., 0., true, false));
             let straight = render(game_case::Rotation::view(0., 0.));
