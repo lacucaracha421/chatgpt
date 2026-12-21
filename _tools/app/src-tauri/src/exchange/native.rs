@@ -89,6 +89,18 @@ pub fn allow_private_network() -> Result<OpenResult, String> {
         lan::PORT,
     ))
 }
+/// Unknown credentials or outstanding transfers require explicit approval.
+pub fn can_register_key() -> bool {
+    let s = lock();
+    matches!(s.token, TokenState::Missing)
+        && s.jobs.is_empty()
+        && s.incoming.is_empty()
+        && s.stored.sends.is_empty()
+        && s.cancels.is_empty()
+        && s.declined.is_empty()
+        && !s.outbox.iter().any(|t| t.state == "ready")
+}
+
 pub fn update_key(input: Option<String>) -> Result<(), String> {
     active()?;
     if input.as_ref().is_some_and(|s| s.trim().is_empty()) {

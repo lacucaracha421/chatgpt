@@ -20,6 +20,16 @@ fn problem(error: LibraryError) -> &'static str {
 }
 
 impl MemoEditor {
+    pub fn create_asset_album(&self, name: &str) -> Result<String, &'static str> {
+        self.0
+            .create_album(CreateAlbum {
+                name: name.into(),
+                parent_id: None,
+            })
+            .map(|album| album.id)
+            .map_err(problem)
+    }
+
     fn pin_asset_folder(&self, id: &str, enabled: bool) -> Result<(), &'static str> {
         #[derive(Default, serde::Deserialize)]
         #[serde(rename_all = "camelCase")]
