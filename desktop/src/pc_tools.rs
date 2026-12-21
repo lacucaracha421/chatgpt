@@ -12,6 +12,7 @@ use std::{
 mod metadata;
 mod backups;
 pub(crate) mod switch;
+pub(crate) mod system;
 type Writer = Rc<dyn Fn() -> Option<Arc<Editor>>>;
 type JobResult<T> = Result<T, String>;
 
@@ -109,6 +110,7 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
         chosen: Default::default(),
         backups: Default::default(),
     });
+    system::bind(&state);
     let ui = app.global::<PcTools>();
     ui.set_available(true);
     ui.set_writable(app.get_allow_asset_edit());
@@ -120,6 +122,7 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
             return;
         }
         match ui.get_page().as_str() {
+            "system" => system::handle(&app, &action),
             "library" => switch::handle(&app, &state, &action),
             "backups" if app.get_allow_asset_edit() => backups::handle(&app, &state, &action),
             "metadata" if app.get_allow_asset_edit() && !app.get_safe_only() => {

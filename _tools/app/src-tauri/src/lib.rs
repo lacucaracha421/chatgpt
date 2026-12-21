@@ -26,6 +26,7 @@ mod window_size;
 mod webview_memory;
 mod single_instance;
 mod workload;
+pub use workload::native as pc_workload;
 mod auto_jobs;
 pub use cloud::backfill::BackfillControlState;
 pub use cloud::thumbnail_refresh::{

@@ -347,6 +347,9 @@ pub(super) fn spawn(args: Vec<OsString>, root: &Path, task: &Value) -> Option<()
     pipe.write_all(&payload).ok()?;
     PIPE.set(pipe).ok()
 }
+pub(crate) fn switching() -> bool {
+    NEXT.with(|next| next.borrow().is_some())
+}
 pub(crate) fn complete(app: &Trial) -> bool {
     let Some((root, task)) = NEXT.with(|next| next.take()) else {
         return true;

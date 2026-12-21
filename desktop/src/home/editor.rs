@@ -246,7 +246,14 @@ fn flush(app: &Trial, state: &Shared) {
     // A completed debounce can still have a sync due on blur or close.
     app.set_memo_pending(data.edit.changed && data.edit.approved.is_some());
     if data.edit.closing {
-        let _ = app.hide();
+        data.edit.closing = false;
+        let weak = app.as_weak();
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            if let Some(app) = weak.upgrade() {
+                app.window()
+                    .dispatch_event(slint::platform::WindowEvent::CloseRequested);
+            }
+        });
     }
     if data.edit.disconnecting || app.get_private_mode() {
         clear_account(app, &mut data);

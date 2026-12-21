@@ -302,6 +302,8 @@ impl Runtime {
                 })
     }
 }
+pub mod native;
+
 fn runtime() -> &'static Mutex<Runtime> {
     static STATE: OnceLock<Mutex<Runtime>> = OnceLock::new();
     STATE.get_or_init(Mutex::default)

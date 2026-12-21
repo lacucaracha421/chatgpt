@@ -124,7 +124,8 @@ impl Updates {
 }
 
 fn suspended(app: &Trial) -> bool {
-    !app.get_idle_work()
+    app_lib::pc_workload::restricted()
+        || !app.get_idle_work()
         || app.get_private_mode()
         || app.get_safe_only()
         || app.get_current() >= 0

@@ -56,7 +56,8 @@ component Line inherits Text {
 component Button inherits Action {
     height:Graphite.row-height;enabled:Connection.ready;
 }
-component Field inherits Rectangle {
+export component Field inherits Rectangle {
+    in property <bool> editable: Connection.ready && Connection.confirm=="";
     in property <bool> masked;
     in-out property <string> value;
     in property <string> hint;
@@ -69,7 +70,7 @@ component Field inherits Rectangle {
         x:12px;width:parent.width - 24px;single-line:true;vertical-alignment:center;
         font-size:Graphite.body;color:Graphite.ink;text<=>root.value;
         accessible-label:root.hint;input-type:root.masked?password:text;
-        enabled:Connection.ready && Connection.confirm=="";
+        enabled:root.editable;
         selection-background-color:Graphite.accent;selection-foreground-color:Graphite.on-accent;
         key-pressed(e)=>{root.shortcut(e)}
     }

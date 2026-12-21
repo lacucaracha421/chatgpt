@@ -174,6 +174,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 app.set_allow_asset_edit(writable);
             }
         }
+        #[cfg(feature = "home-account")]
+        let _system = (mode == Some("--library")).then(|| pc_tools::system::start(&app));
         app.set_auto_assets(writable && app.get_allow_asset_edit());
         app.set_server_enabled(app.get_server_enabled() && app.get_allow_asset_edit());
         #[cfg(windows)]

@@ -380,7 +380,7 @@ export component SettingsPage inherits Rectangle {
     private property <bool> policy;
     private property <bool> catalog-tools;
     changed section => {policy=false;catalog-tools=false;Connection.close();PcTools.close();}
-    private property <[string]> sections: ["자주 쓰는 것", "자동 작업", "화면", "라이브러리", "연결", "망가", "정보"];
+    private property <[string]> sections: ["자주 쓰는 것", "자동 작업", "화면", "라이브러리", "연결", "망가", "정보", "시스템"];
     private property <[string]> icons: [
         "M8 1L10 5.5L15 6L11 9.5L12.5 14.5L8 12L3.5 14.5L5 9.5L1 6L6 5.5Z",
         "M2 2V6H6 M14 14V10H10 M2 6A6.3 6.3 0 0 1 14 6 M14 10A6.3 6.3 0 0 1 2 10",
@@ -388,7 +388,8 @@ export component SettingsPage inherits Rectangle {
         "M1 3H6L8 5H15V14H1Z M1 7H15",
         "M6 5L8 3A3.5 3.5 0 0 1 13 8L11 10 M10 11L8 13A3.5 3.5 0 0 1 3 8L5 6 M5.5 10.5L10.5 5.5",
         "M1 3Q4 1 8 3Q12 1 15 3V14Q12 12 8 14Q4 12 1 14Z M8 3V14",
-        "M8 1A7 7 0 1 1 8 15A7 7 0 1 1 8 1 M8 7V12 M8 4V5"
+        "M8 1A7 7 0 1 1 8 15A7 7 0 1 1 8 1 M8 7V12 M8 4V5",
+        "M1 3H15V12H1Z M5 15H11 M8 12V15 M4 9L6 7L8 8L11 5"
     ];
     pure function connection(i:int) -> string {
         return !server-enabled ? "꺼짐" : status.length > i ? status[i] : "확인 중";
@@ -595,6 +596,14 @@ export component SettingsPage inherits Rectangle {
                             background: self.highlighted ? Graphite.control-hover : Graphite.control;
                             trigger => {root.pair(i + 1);}
                         }
+                    }
+                }
+                if root.section == 7: Rectangle {
+                    Heading {y: 0px; label: "이 PC";}
+                    Setting {y: 40px; label: "성능·절약 모드와 트레이";
+                        Action { x: parent.width - 142px; width: 142px; height: Graphite.row-height;
+                            label: "설정 열기"; enabled: PcTools.available && !PcTools.busy;
+                            trigger => {PcTools.open("system");} }
                     }
                 }
                 if root.section == 6: Rectangle {

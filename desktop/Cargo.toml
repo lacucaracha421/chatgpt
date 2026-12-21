@@ -9,7 +9,7 @@ default = ["baseline"]
 baseline = ["dep:tao", "dep:wry"]
 native = ["dep:base64", "dep:rayon", "dep:swash", "dep:webbrowser", "dep:serde_json", "dep:lite-image", "dep:lite-player", "dep:glow", "dep:chrono", "dep:rusqlite", "dep:url", "image/png", "image/webp", "dep:slint", "dep:futures-channel", "dep:i-slint-core", "fixtures"]
 fixtures = ["dep:image"]
-home-account = ["native", "dep:lakomics", "dep:drag", "dep:qrcodegen", "dep:rfd", "dep:clipboard-win", "dep:windows", "dep:windows-core", "image/bmp"]
+home-account = ["native", "dep:lakomics", "dep:drag", "dep:qrcodegen", "dep:rfd", "dep:clipboard-win", "dep:windows", "dep:windows-core", "dep:tray-icon", "image/bmp", "image/png"]
 
 [[bin]]
 name = "gallery-fixture"
@@ -28,6 +28,7 @@ required-features = ["native"]
 
 [target.'cfg(windows)'.dependencies]
 # Reuse the existing Windows bindings for the URL-only OLE drop zone.
+tray-icon = { version = "0.24.2", default-features = false, optional = true }
 windows-core = { version = "0.61.2", optional = true }
 windows = { version = "0.61.3", optional = true, features = [
     "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com",

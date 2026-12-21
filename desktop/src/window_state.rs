@@ -435,7 +435,9 @@ fn restore_window(app: &Trial, path: &Path, view: Option<PathBuf>) {
                 return CloseRequestResponse::KeepWindowShown;
             }
             #[cfg(feature = "home-account")]
-            if !crate::pc_tools::switch::complete(&app) {
+            if crate::pc_tools::system::hide_on_close(&app)
+                || !crate::pc_tools::switch::complete(&app)
+            {
                 return CloseRequestResponse::KeepWindowShown;
             }
         }

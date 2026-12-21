@@ -18,6 +18,7 @@ pub(super) async fn check(app: &Trial, folder: &Path, case: &str) {
     app.invoke_visit(5, "settings".into(), Default::default());
     delay(90).await;
     match case {
+        "system" => system(app, folder).await,
         "metadata" => metadata(app, folder, &db).await,
         "library" => switch(app, folder).await,
         "backups" => backups(app, folder, db).await,
@@ -150,4 +151,41 @@ async fn backups(app: &Trial, folder: &Path, db: rusqlite::Connection) {
             >= 2
     );
     println!("Local snapshot, selected restore and pre-restore safety copy passed: {result}");
+}
+
+async fn system(app: &Trial, folder: &Path) {
+    use app_lib::pc_workload as mode;
+    use crate::pc_tools::system;
+    let path = folder.join("config/library-machine.json");
+    crate::library::comics::MACHINE_FILE
+        .set(Some(path.clone()))
+        .unwrap();
+    let _system = system::start(app);
+    let ui = app.global::<PcTools>();
+    ui.invoke_open("system".into());
+    ui.invoke_act("machine".into());
+    ui.invoke_act("auto".into());
+    ui.set_value("12".into());
+    ui.invoke_act("minutes".into());
+    ui.invoke_act("light".into());
+    let state = mode::status();
+    assert!(
+        state.selected
+            && !state.main
+            && state.light
+            && state.restricted
+            && state.minutes == Some(12)
+    );
+    assert!(state.available && state.tray && path.is_file());
+    delay(160).await;
+    capture(app, &folder.join("system.jpg"));
+    ui.invoke_act("light".into());
+    assert!(!mode::status().light && mode::restricted());
+    assert!(system::hide_on_close(app) && mode::status().hidden);
+    delay(280).await;
+    system::restore(app);
+    assert!(!mode::status().hidden);
+    ui.invoke_act("tray".into());
+    assert!(!system::hide_on_close(app));
+    println!("Machine profile, saving, recovery, Windows tray hide and restore passed");
 }

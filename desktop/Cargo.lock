@@ -2227,6 +2227,7 @@ dependencies = [
  "slint",
  "swash",
  "tao",
+ "tray-icon",
  "url",
  "webbrowser",
  "windows 0.61.3",
