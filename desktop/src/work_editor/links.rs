@@ -452,7 +452,8 @@ impl State {
         Ok(None)
     }
     pub(super) fn links_open(&mut self, ui: &WorkEdit) -> Next {
-        show(ui, "loading", "연결 정보", "", vec![]);
+        let page = if self.browsing_favorites() { "favorite-grid" } else { "loading" };
+        show(ui, page, "연결 정보", "", vec![]);
         match self.tab.as_str() {
             "asset-picker" => call("asset-picker", json!({"asset":self.links.asset})),
             "assets" => self.links.request(),

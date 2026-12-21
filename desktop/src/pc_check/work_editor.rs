@@ -232,6 +232,7 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
     let category = app.get_work_category();
     app.invoke_show_works();
     app.invoke_choose_works(1);
+    crate::desktop_check::click(app, app.get_view_width() - 326., 26., Left);
     wait_for(app, "editable bookcase", || {
         app.get_book_runs().iter().any(|r| r.tiles.row_count() > 0)
     })
@@ -241,7 +242,7 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
     crate::desktop_check::click(app, x, 160., Right);
     assert!(app.get_work_menu());
     capture(app, &folder.join("work-context.jpg"));
-    crate::desktop_check::click(app, x + 65., 361., Left);
+    crate::desktop_check::click(app, x + 65., 348., Left);
     wait_for(app, "context edit", || ui.get_opened() && !ui.get_busy()).await;
     assert!(ui.get_docked() && !app.get_work_menu());
     assert_eq!(ui.get_page(), "info");
@@ -266,7 +267,7 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
         !app.get_works_loading()
     })
     .await;
-    crate::desktop_check::click(app, 84., 478., Left);
+    crate::desktop_check::click(app, 84., app.get_view_height() - 71., Left);
     wait_for(app, "Kakao review list", || {
         ui.get_opened() && !ui.get_busy()
     })

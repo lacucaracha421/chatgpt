@@ -36,7 +36,7 @@ export { PcTools, ToolRow }
 import { BookRun, VolumeTile } from "book_shelf.slint";
 import { Av, AvRow, AvField, PerformerView } from "performers.slint";
 export { Av, AvRow, AvField }
-import { WorkEdit, WorkEditor, WorkEntry, AvInbox, AvInboxItem, AvInboxRow } from "work_editor.slint";
+import { WorkEdit, WorkEditor, FavoriteBrowser, WorkEntry, AvInbox, AvInboxItem, AvInboxRow } from "work_editor.slint";
 export { WorkEdit, WorkEntry, AvInbox, AvInboxItem, AvInboxRow }
 import { AvJacket } from "av_jacket.slint";
 export { AvJacket }
@@ -245,6 +245,10 @@ export component Trial inherits Window {
     out property <bool> work-enlarged: work-view.enlarged;
     out property <int> work-index: -1;
     out property <int> work-category: 2;
+    in-out property <int> manga-columns: 8;
+    in-out property <int> game-columns: 8;
+    in-out property <int> film-columns: 8;
+    in-out property <int> av-columns: 8;
     out property <bool> work-grouped: shelf.grouped;
     out property <bool> work-menu: shelf.menu-open || shelf.context-open;
     private property <length> work-panel-width: WorkEdit.available && allow-asset-edit
@@ -318,6 +322,14 @@ export component Trial inherits Window {
         read-work("");
         keys.focus();
     }
+    private property <bool> favorite-page: WorkEdit.opened && WorkEdit.page == "favorite-grid";
+    function leave-favorites() -> bool {
+        if !favorite-page { return true; }
+        if WorkEdit.busy { return false; }
+        WorkEdit.back();
+        keys.focus();
+        return !WorkEdit.opened;
+    }
     function leave-works() {
         Av.clear();
         close-work();
@@ -348,7 +360,7 @@ export component Trial inherits Window {
         keys.focus();
     }
     public function choose-works(category:int) {
-        if private-mode || !works-open || category == work-category {return;}
+        if private-mode || !works-open || !leave-favorites() || category == work-category {return;}
         if category != 4 { Av.clear(); }
         work-category = category;
         filter-works();
@@ -553,7 +565,7 @@ export component Trial inherits Window {
     in property <bool> releases-failed;
     out property <bool> release-open: schedule.opened || ReleaseHub.opened;
     public function release-page(books:bool) {
-        if private-mode || (!home-open && !works-open) {return;}
+        if !leave-favorites() || private-mode || (!home-open && !works-open) {return;}
         if Av.shown { Av.clear(); }
         calendar.close-picker();
         shelf.close-menu();
@@ -778,6 +790,7 @@ export component Trial inherits Window {
     callback find(string, int);
     callback accept-find(int,bool);
     public function open-find() {
+        if !leave-favorites() {return;}
         editions.close();
         if board-open {board-navigate(3); return;}
         if (private-mode || loading || drop-open || catalog-error || find-open || current >= 0) {return;}
@@ -1740,17 +1753,18 @@ export component Trial inherits Window {
         area: root.area;
         archive: Archive.opened; archive-available: Archive.available;
         home: root.home-open; works: root.works-open; comics: root.comics-open; notes: root.board-open;
-        memos => {root.show-board();}
+        memos => {if !root.leave-favorites() {return;}root.show-board();}
         server-enabled: root.server-enabled;
-        status => {root.cancel-peek();root.server-panel=true;keys.focus();}
+        status => {if !root.leave-favorites() {return;}root.cancel-peek();root.server-panel=true;keys.focus();}
         exchange-enabled: PcTools.available && !PcTools.busy && !root.safe-only && !root.board-open;
         unread: root.safe-only || root.private-mode ? 0 : PcTools.unread;
-        exchange => {root.show-exchange();}
+        exchange => {if !root.leave-favorites() {return;}root.show-exchange();}
         more-enabled: root.library && !root.board-open;
         more-active: root.more-menu || root.cleanup-page>0;
-        more-menu => {root.cancel-peek();root.more-menu=true;keys.focus();}
+        more-menu => {if !root.leave-favorites() {return;}root.cancel-peek();root.more-menu=true;keys.focus();}
         if root.board-open && !root.private-mode && Board.ready && !LinkVault.opened: NoteIndex {}
         workspace(index) => {
+            if !root.leave-favorites() {return;}
             editions.close();
             if root.board-open {root.board-navigate(index >= 3 ? index + 1 : index);}
             else if index == 4 {root.show-archive();}
@@ -1777,7 +1791,7 @@ export component Trial inherits Window {
                 {category:4, name:"AV", icon:"M8 1A7 7 0 1 0 8 15A7 7 0 1 0 8 1 M8 6A2 2 0 1 0 8 10A2 2 0 1 0 8 6"}
             ]: Action {
                 x: 8px; y: 28px + i * Graphite.row-step; width: parent.width - 17px; height: Graphite.row-height;
-                label: item.name; icon-only: true; checkable: true; active: !ReleaseHub.opened && item.category == root.work-category;
+                label: item.name; icon-only: true; checkable: true; active: !root.favorite-page && !ReleaseHub.opened && item.category == root.work-category;
                 Path {
                     x: 12px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
                     stroke: Graphite.secondary; stroke-width: 1.15px; fill: transparent; commands: item.icon;
@@ -1794,29 +1808,29 @@ export component Trial inherits Window {
             Text {x: 20px; y: 178px; height: 28px; text: "둘러보기"; font-size: Graphite.caption; font-weight: 600; color: Graphite.muted; vertical-alignment: center;}
             Action {
                 x:8px;y:206px + 2*Graphite.row-step;width:parent.width - 17px;height:Graphite.row-height;
-                label:"쇼케이스";icon-only:true;checkable:true;active:!ReleaseHub.opened && shelf.showcase;
+                label:"쇼케이스";icon-only:true;checkable:true;active:!root.favorite-page && !ReleaseHub.opened && shelf.showcase;
                 Path {x:12px;width:16px;height:16px;viewbox-width:16;viewbox-height:16;stroke-width:1.15px;fill:transparent;
                     stroke:Graphite.secondary;commands:"M7 1Q7 8 1 8Q7 8 7 15Q7 8 13 8Q7 8 7 1 M13 1V6 M10.5 3.5H15.5";}
                 Text {x:36px;text:parent.label;font-weight:parent.active ? 600 : 400;color:Graphite.ink;vertical-alignment:center;}
-                trigger=>{editions.close();Av.clear();shelf.exhibit();keys.focus();}
+                trigger=>{if !root.leave-favorites() {return;}editions.close();Av.clear();shelf.exhibit();keys.focus();}
                 shortcut(e)=>{shelf.key(e.text)}
             }
             if root.work-category==1 && WorkEdit.available && root.allow-asset-edit:Action {
-                x:8px;y:206px + 3*Graphite.row-step;width:parent.width - 17px;height:Graphite.row-height;
+                x:8px;y:parent.height - Graphite.row-height - 8px;width:parent.width - 17px;height:Graphite.row-height;
                 label:"카카오 연결 점검";icon-only:true;
                 Path {x:12px;width:16px;height:16px;viewbox-width:16;viewbox-height:16;stroke-width:1.15px;fill:transparent;
                     stroke:Graphite.secondary;commands:"M2 1H12V14H2Z M5 5H9 M5 9L8 12L15 5";}
                 Text {x:36px;text:parent.label;color:Graphite.ink;vertical-alignment:center;}
-                trigger=>{editions.close();shelf.close-menu();WorkEdit.act("review","");}
+                trigger=>{if !root.leave-favorites() {return;}editions.close();shelf.close-menu();WorkEdit.act("review","");}
                 shortcut(e)=>{shelf.key(e.text)}
             }
             if WorkEdit.available && root.allow-asset-edit && !root.safe-only: Action {
-                x:8px;y:206px + (root.work-category==1 ? 4 : 3)*Graphite.row-step;width:parent.width - 17px;height:Graphite.row-height;
-                label:"최애 캐릭터";icon-only:true;
+                x:8px;y:206px + 3*Graphite.row-step;width:parent.width - 17px;height:Graphite.row-height;
+                label:"최애 캐릭터";icon-only:true;checkable:true;active:root.favorite-page;
                 Path {x:12px;width:16px;height:16px;viewbox-width:16;viewbox-height:16;stroke-width:1.15px;fill:transparent;
                     stroke:Graphite.secondary;commands:"M8 14L2 8C-1 4 4 0 8 4C12 0 17 4 14 8Z";}
                 Text {x:36px;text:parent.label;color:Graphite.ink;vertical-alignment:center;}
-                trigger=>{editions.close();shelf.close-menu();WorkEdit.act("favorite-index","");}
+                trigger=>{if root.favorite-page {return;}editions.close();shelf.close-menu();Av.clear();WorkEdit.act("favorite-index","");keys.focus();}
                 shortcut(e)=>{shelf.key(e.text)}
             }
             if root.work-category==4 && WorkEdit.available && root.allow-asset-edit && !root.safe-only: Action {
@@ -1825,7 +1839,7 @@ export component Trial inherits Window {
                 Path {x:12px;width:16px;height:16px;viewbox-width:16;viewbox-height:16;stroke-width:1.15px;fill:transparent;
                     stroke:Graphite.secondary;commands:"M1 9L4 3H12L15 9V14H1Z M1 9H5Q8 14 11 9H15 M8 1V7 M6 5L8 7L10 5";}
                 Text {x:36px;text:parent.label;color:Graphite.ink;vertical-alignment:center;}
-                trigger=>{editions.close();shelf.close-menu();Av.clear();WorkEdit.act("av-inbox","");}
+                trigger=>{if !root.leave-favorites() {return;}editions.close();shelf.close-menu();Av.clear();WorkEdit.act("av-inbox","");}
                 shortcut(e)=>{shelf.key(e.text)}
             }
             for title[i] in ["발매 캘린더","신간"]: Action {
@@ -2730,6 +2744,10 @@ export component Trial inherits Window {
         dismiss => {root.navigate-back();}
     }
     shelf := WorkShelf {
+        manga-columns <=> root.manga-columns;
+        game-columns <=> root.game-columns;
+        film-columns <=> root.film-columns;
+        av-columns <=> root.av-columns;
         links-enabled:!root.safe-only;
         command-for(i,action,v)=>{
             if action=="trash" {WorkEdit.act("trash",root.work-rows[i].id);return;}
@@ -2741,7 +2759,7 @@ export component Trial inherits Window {
         }
         editable: WorkEdit.available && root.allow-asset-edit && !root.private-mode;
         add => {WorkEdit.act("new",root.work-category==1 ? "manga" : root.work-category==2 ? "game" : root.work-category==4 ? "av" : "movie");}
-        visible: root.works-open && !root.private-mode;
+        visible: root.works-open && !root.favorite-page && !root.private-mode;
         x: sidebar.width; y: 0px; width: parent.width - self.x; height: parent.height;
         compact: sidebar.collapsed; sections:root.work-sections;
         pack(sections,cols,stride)=>{root.pack-shelves(sections,cols,stride)}
@@ -2765,6 +2783,16 @@ export component Trial inherits Window {
         minimize => {root.minimized = true;}
         maximize => {root.maximized = !root.maximized;}
         quit => {root.close();}
+    }
+    if root.favorite-page && !root.private-mode: FavoriteBrowser {
+        x:sidebar.width; y:0px; width:parent.width - self.x; height:parent.height;
+        for name[i] in ["창 최소화",root.maximized ? "이전 크기로" : "창 최대화","창 닫기"]: Action {
+            x:parent.width - 108px + i * 36px; y:12px; width:36px; height:Graphite.tool-height;
+            label:name; icon-only:true;
+            icon:i == 0 ? "M3 8H13" : i == 2 ? "M3.5 3.5L12.5 12.5 M12.5 3.5L3.5 12.5" :
+                root.maximized ? "M2 5H11V14H2Z M5 5V2H14V11H11" : "M3.5 3.5H12.5V12.5H3.5Z";
+            trigger=>{if i == 0 {root.minimized=true;} else if i == 1 {root.maximized=!root.maximized;} else {root.close();}}
+        }
     }
     archive-page := ArchivePage {
         x: sidebar.width; width: parent.width - self.x; height: parent.height;
@@ -3031,7 +3059,7 @@ export component Trial inherits Window {
         panel-width:root.work-panel-width;
         manga:root.work-info.kind=="만화";av:root.work-info.kind=="AV";
         links:!root.safe-only;
-        visible: WorkEdit.opened && !root.private-mode;
+        visible: WorkEdit.opened && !root.favorite-page && !root.private-mode;
         frame:root.video-frame; video-error:root.video-error; paused <=> root.paused;
         has-sound:root.has-sound;sound <=> root.sound-on;
         privacy=>{root.toggle-privacy();}

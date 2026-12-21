@@ -20,8 +20,6 @@ export global Archive {
     in-out property <bool> masonry:true;
     in-out property <bool> captions;
     in-out property <bool> list-view;
-    in-out property <bool> folders-collapsed: true;
-    in-out property <bool> show-all-folders;
     in property <int> folder-count;
     in property <length> files-y: -1px;
     in-out property <bool> drawer-open;
@@ -201,9 +199,9 @@ export component ArchivePage inherits Rectangle {
     private property <length> offset: clamp(Archive.scroll, 0px, limit);
     private property <int> first: Archive.begin;
     private property <int> end: min(Archive.end, Archive.tiles.length, Archive.slots.length);
-    private property <{w:length, masonry:bool, list:bool, captions:bool, cols:int, fcol:bool, fall:bool, revision:int}> geometry: {
+    private property <{w:length, masonry:bool, list:bool, captions:bool, cols:int, revision:int}> geometry: {
         w:grid.width, masonry:Archive.masonry, list:Archive.list-view, captions:Archive.captions,
-        cols:Archive.columns, fcol:Archive.folders-collapsed, fall:Archive.show-all-folders, revision:revision
+        cols:Archive.columns, revision:revision
     };
     private property <int> measured: Archive.measured;
     changed measured => { if Archive.opened && Archive.masonry && !Archive.list-view && !reflow.running { reflow.running = true; } }
@@ -461,20 +459,9 @@ export component ArchivePage inherits Rectangle {
         clip:true;
         TouchArea { scroll-event(e) => { Archive.scroll = clamp(root.offset - e.delta-y, 0px, root.limit); return accept; } }
 
-        // Folder Band Header
-        if Archive.folder-count > 0: Rectangle {
-            y:-root.offset; width:parent.width; height:30px;
-            Action {
-                x:-4px; y:2px; width:108px; height:26px;
-                label:"폴더 " + Archive.folder-count;
-                icon:Archive.folders-collapsed ? "M6 4L10 8L6 12" : "M4 6L8 10L12 6";
-                trigger => { Archive.folders-collapsed = !Archive.folders-collapsed; Archive.scroll = 0px; }
-            }
-            if Archive.folder-count > 8 && !Archive.folders-collapsed: Action {
-                x:parent.width - 110px; y:2px; width:110px; height:26px;
-                label:Archive.show-all-folders ? "접기" : "+ " + (Archive.folder-count - 8) + "개 더 보기";
-                trigger => { Archive.show-all-folders = !Archive.show-all-folders; }
-            }
+        if Archive.folder-count > 0: Copy {
+            x:0px; y:-root.offset; height:30px; text:"폴더  " + Archive.folder-count;
+            font-size:Graphite.meta; font-weight:600; color:Graphite.secondary;
         }
 
         // Files Section Header (when folders are shown above)

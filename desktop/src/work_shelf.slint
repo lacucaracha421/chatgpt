@@ -189,11 +189,18 @@ export component WorkShelf inherits Rectangle {
         }
     }
     changed loading => {if loading {close-menu();}}
-    private property <ShelfView> manga: {mode: ShelfMode.books, density: 8};
-    private property <ShelfView> games: {mode: ShelfMode.model, density: 8};
-    private property <ShelfView> films: {mode: ShelfMode.flat, density: 8};
-    private property <ShelfView> av: {mode: ShelfMode.model, density: 8};
-    private property <ShelfView> view: category == 1 ? manga : category == 2 ? games : category == 3 ? films : category == 4 ? av : games;
+    in-out property <int> manga-columns;
+    private property <ShelfMode> manga-mode: ShelfMode.model;
+    in-out property <int> game-columns;
+    private property <ShelfMode> game-mode: ShelfMode.model;
+    in-out property <int> film-columns;
+    private property <ShelfMode> film-mode: ShelfMode.flat;
+    in-out property <int> av-columns;
+    private property <ShelfMode> av-mode: ShelfMode.model;
+    private property <ShelfView> view: {
+        mode: category == 1 ? manga-mode : category == 3 ? film-mode : category == 4 ? av-mode : game-mode,
+        density: category == 1 ? manga-columns : category == 3 ? film-columns : category == 4 ? av-columns : game-columns
+    };
     out property <bool> spines:!showcase && view.mode==ShelfMode.spines;
     out property <bool> physical: !showcase && (view.mode == ShelfMode.model || spines);
     private property <int> game-size:1;
@@ -225,7 +232,7 @@ export component WorkShelf inherits Rectangle {
     callback add();
     private property <[string]> names: ["","만화","게임","영화","AV"];
     private property <[int]> categories: [2,1,3,4];
-    private property <length> modes-width: category == 1 ? 186px : 94px;
+    private property <length> modes-width: category == 3 ? 64px : 94px;
     in property <[WorkTile]> rows;
     in property <bool> loading;
     in property <bool> failed;
@@ -252,7 +259,7 @@ export component WorkShelf inherits Rectangle {
     private property <length> available: max(1px, self.width - 2 * inset + gap);
     // CollectionList.tsx keeps the chosen shelf density until the workspace
     // is wider than a 1280px window with its 64px rail.
-    private property <int> columns: spines ? max(1,floor(available/(spine-height*0.085 + gap))) : physical ? max(view.density, floor(available / 1184px * view.density)) : view.density;
+    private property <int> columns: spines ? max(1,floor(available/(spine-height*0.085 + gap))) : view.density;
     private property <length> span: available / columns;
     private property <length> cell: max(1px, span - gap);
     private property <length> cover-height: spines ? spine-height : physical ? min(300px, max(1px,cell - 13px) / (0.8 * (2 / 3)))
@@ -302,11 +309,11 @@ export component WorkShelf inherits Rectangle {
         let anchor = bookcase ? book-anchor : cursor >= first && cursor < last ? cursor : first;
         stow();
         let old-group = grouped;
-        let next = {mode: mode, density: clamp(density, 5, 12)};
-        if category == 1 { manga = next; }
-        else if category == 2 { games = next; }
-        else if category == 3 { films = next; }
-        else if category == 4 { av = next; }
+        let count = clamp(density, 5, 12);
+        if category == 1 { manga-mode = mode; manga-columns = count; }
+        else if category == 2 { game-mode = mode; game-columns = count; }
+        else if category == 3 { film-mode = mode; film-columns = count; }
+        else if category == 4 { av-mode = mode; av-columns = count; }
         if old-group != grouped {
             cursor = -1;
             regroup();
@@ -454,26 +461,14 @@ export component WorkShelf inherits Rectangle {
             trigger=>{root.exhibit();}shortcut(e)=>{root.shortcut(e)}
         }
         if !root.showcase: SegmentTrack { x: root.width - 249px - root.modes-width; y: 9px; width: root.modes-width; height: 34px; }
-        if root.category == 1 && !root.showcase: Rectangle {
-            x: root.width - 249px - root.modes-width; width: root.modes-width;
-            for item[i] in [
-                {name: "책장", mode: ShelfMode.books},
-                {name: "모델링", mode: ShelfMode.model},
-                {name: "평면", mode: ShelfMode.flat}
-            ]: Action {
-                x: 3px + i * 60px; width: 60px; height: Graphite.tool-height;
-                label: item.name; active: root.view.mode == item.mode; checkable: true;
-                trigger => { if !self.active { root.set-view(item.mode,root.view.density); } }
-                shortcut(e) => { root.shortcut(e) }
-            }
-        }
-        for name[i] in ["책장","격자","선반"]: Action {
-            visible: !root.showcase && root.category != 1;
-            private property <ShelfMode> mode:i==0 ? ShelfMode.spines : i==1 ? ShelfMode.flat : ShelfMode.model;
-            x: root.width - 340px + i * 30px; width: 28px; height: Graphite.tool-height;
+        for name[i] in ["책장","평면","모델링"]: Action {
+            visible: !root.showcase && (root.category != 3 || i != 2);
+            private property <ShelfMode> mode: i == 0 ? (root.category == 1 ? ShelfMode.books : ShelfMode.spines)
+                : i == 1 ? ShelfMode.flat : ShelfMode.model;
+            x: root.width - 246px - root.modes-width + i * 30px; width: 28px; height: Graphite.tool-height;
             label: name; icon-only: true; active: root.view.mode == mode; checkable: true;
             icon: i==0 ? "M2 2H5V14H2Z M7 2H10V14H7Z M11 3L14 14" : i == 1 ? "M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 9H14V14H9Z" :
-                "M4 2H12 M3 4H13 M2 6H14V14H2Z";
+                "M8 1L14 4.5V11.5L8 15L2 11.5V4.5Z M2 4.5L8 8L14 4.5 M8 8V15";
             trigger => {
                 if !self.active { root.set-view(mode, root.view.density); }
             }

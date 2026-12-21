@@ -113,6 +113,10 @@ fn view_settings(app: &Trial) -> Value {
         "archiveMasonry": app.global::<super::Archive>().get_masonry(),
         "archiveCaptions": app.global::<super::Archive>().get_captions(),
         "archiveList": app.global::<super::Archive>().get_list_view(),
+        "collectionMangaColumns": app.get_manga_columns(),
+        "collectionGameColumns": app.get_game_columns(),
+        "collectionFilmColumns": app.get_film_columns(),
+        "collectionAvColumns": app.get_av_columns(),
         "columns": app.get_columns(),
         "justified": app.get_justified(),
         "groupDates": app.get_groups(),
@@ -246,6 +250,18 @@ fn load_view(app: &Trial, path: &Path) {
     if let Some(on) = view["archiveList"].as_bool() {
         archive.set_list_view(on);
     }
+    if let Some(columns) = number("collectionMangaColumns", 5, 12) {
+        app.set_manga_columns(columns);
+    }
+    if let Some(columns) = number("collectionGameColumns", 5, 12) {
+        app.set_game_columns(columns);
+    }
+    if let Some(columns) = number("collectionFilmColumns", 5, 12) {
+        app.set_film_columns(columns);
+    }
+    if let Some(columns) = number("collectionAvColumns", 5, 12) {
+        app.set_av_columns(columns);
+    }
     if let Some(columns) = number("columns", 3, 12) {
         app.set_columns(columns);
     }
@@ -308,6 +324,8 @@ pub fn check_view(app: &Trial, path: &Path) {
     app.set_remember_modes(true);
     app.set_private_mode(true);
     app.set_safe_only(true);
+    app.set_game_columns(7);
+    app.set_manga_columns(10);
     let expected = view_settings(app);
     save_view(app, path).unwrap();
     app.set_recent_destinations(Default::default());
@@ -328,6 +346,8 @@ pub fn check_view(app: &Trial, path: &Path) {
     archive.set_masonry(true);
     archive.set_captions(false);
     archive.set_list_view(false);
+    app.set_game_columns(8);
+    app.set_manga_columns(8);
     app.set_columns(6);
     app.set_justified(false);
     app.set_preferred_sort(0);

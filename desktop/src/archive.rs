@@ -462,7 +462,7 @@ fn publish_nav(ui: &Archive, session: &Session) {
                 .get(index + 1)
                 .is_some_and(|next| next.depth > item.depth);
         let place = &item.place;
-        let expanded = branch && session.expanded.get(place).copied().unwrap_or(false);
+        let expanded = branch && session.expanded.get(place).copied().unwrap_or(true);
         if branch && !expanded {
             hidden = Some(item.depth);
         }
@@ -567,7 +567,7 @@ fn publish(ui: &Archive, s: &Session, covers: &std::collections::HashMap<String,
     ui.set_revision(ui.get_revision().wrapping_add(1));
 }
 
-// Separate folders into a compact collapsible band above files, and lay out
+// Separate folders into a square grid above files, and lay out
 // files as a masonry wall, equal grid, or Explorer-style table list.
 fn arrange(app: &Trial, session: Rc<RefCell<Session>>) {
     let ui = app.global::<Archive>();
@@ -585,13 +585,6 @@ fn arrange(app: &Trial, session: Rc<RefCell<Session>>) {
             .iter()
             .take_while(|r| r.folder.is_some())
             .count();
-        let folders_collapsed = ui.get_folders_collapsed();
-        let show_all_folders = ui.get_show_all_folders();
-        let folder_cap = if show_all_folders {
-            folder_count
-        } else {
-            folder_count.min(8)
-        };
         let mut slots = Vec::with_capacity(session.page.rows.len());
         let mut y_cursor = 0f32;
         if folder_count > 0 {
@@ -599,32 +592,17 @@ fn arrange(app: &Trial, session: Rc<RefCell<Session>>) {
             let fcols = (total_width / 158.).round().max(1.) as usize;
             let fwidth = total_width / fcols as f32;
             for idx in 0..folder_count {
-                if folders_collapsed || idx >= folder_cap {
-                    slots.push(ArchiveSlot {
-                        column: 0,
-                        x: 0.,
-                        width: 0.,
-                        top: y_cursor,
-                        height: 0.,
-                    });
-                } else {
-                    let col = idx % fcols;
-                    let row = idx / fcols;
-                    slots.push(ArchiveSlot {
-                        column: col as i32,
-                        x: col as f32 * fwidth,
-                        width: (fwidth - 7.).max(1.),
-                        top: y_cursor + row as f32 * fwidth,
-                        height: (fwidth - 7.).max(1.),
-                    });
-                }
+                let col = idx % fcols;
+                let row = idx / fcols;
+                slots.push(ArchiveSlot {
+                    column: col as i32,
+                    x: col as f32 * fwidth,
+                    width: (fwidth - 7.).max(1.),
+                    top: y_cursor + row as f32 * fwidth,
+                    height: (fwidth - 7.).max(1.),
+                });
             }
-            if !folders_collapsed && folder_cap > 0 {
-                let frows = (folder_cap + fcols - 1) / fcols;
-                y_cursor += frows as f32 * fwidth + 8.;
-            } else {
-                y_cursor += 6.;
-            }
+            y_cursor += folder_count.div_ceil(fcols) as f32 * fwidth + 8.;
             ui.set_files_y(y_cursor);
             y_cursor += 30.;
         } else {
@@ -835,8 +813,6 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
             s.media.fetch_add(1, Ordering::Relaxed);
             s.page = Page::default();
             s.expanded.clear();
-            ui.set_folders_collapsed(true);
-            ui.set_show_all_folders(false);
             ui.set_tag_mode(Default::default());
             ui.set_tags(Default::default());
             ui.set_tiles(Default::default());
@@ -1112,10 +1088,6 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
                     player.invoke_expand(false);
                 }
                 s = state.borrow_mut();
-            }
-            if s.loc.place != loc.place {
-                ui.set_folders_collapsed(true);
-                ui.set_show_all_folders(false);
             }
             s.loc = loc;
             s.page = page;
