@@ -2988,6 +2988,12 @@ export component Trial inherits Window {
                 shortcut(e) => {root.nav-key(e)}
             }
             Action {
+                x: 132px; y: 231px; width: 124px; height: 32px; label: "동기화 문제";
+                enabled: PcTools.writable && !PcTools.busy;
+                trigger => {root.server-panel=false;root.show-settings();PcTools.open("issues");}
+                shortcut(e) => {root.nav-key(e)}
+            }
+            Action {
                 x: parent.width - 80px; y: 231px; width: 68px; height: 32px; label: "닫기";
                 trigger => {root.navigate-back();} shortcut(e) => {root.nav-key(e)}
             }

@@ -1,6 +1,8 @@
 //! Background work owned by one writable native PC library session.
 use super::{authority_pass, error::LibraryError, Library, MemoEditor};
-use crate::cloud::{backfill::BackfillControlState, client::SyncStatus, status_watch};
+use crate::cloud::{
+    backfill::BackfillControlState, client::SyncStatus, failure::CloudFailureReason, status_watch,
+};
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -101,6 +103,27 @@ impl PcSync {
 }
 
 impl MemoEditor {
+    pub fn pc_sync_health(&self, acknowledge: bool) -> Result<serde_json::Value, &'static str> {
+        let library = &self.0;
+        if acknowledge {
+            library
+                .acknowledge_authority_drops()
+                .map_err(|_| "취소 알림 확인 실패")?;
+        }
+        let mut health = library
+            .authority_sync_health()
+            .map_err(|_| "동기화 상태 확인 실패")?;
+        let (authority, assets, stopped, authority_held, asset_held) =
+            crate::workload::lane_health(library.root());
+        health.authority_pass_failure = authority;
+        health.asset_lane_failure = assets.or(library
+            .asset_materialization_recovery_failure()
+            .map_err(|_| "파일 복구 상태 확인 실패")?);
+        health.assets.stopped = stopped;
+        health.assets.held = asset_held;
+        health.authority_held = authority_held;
+        Ok(serde_json::json!(health))
+    }
     /// Use the same authenticated, one-time extension exchange as the desktop settings.
     pub fn extension_pairing_link(&self) -> Result<(String, String), Health> {
         let link = self.0.create_extension_pairing()?;
@@ -161,6 +184,15 @@ impl MemoEditor {
                         }
                     },
                 );
+                let (code, stopped, held) = match &result {
+                    Ok(lane) => (None, lane.stopped, lane.held),
+                    Err(error) => (
+                        Some(CloudFailureReason::from_error(error).code()),
+                        false,
+                        false,
+                    ),
+                };
+                crate::workload::store_lane(library.root(), true, code, stopped, held);
                 s.emit(Event::Media(match result {
                     Ok(r) => {
                         if r.changed && !notified.load(Ordering::Acquire) {
@@ -276,6 +308,7 @@ fn authority(library: &Library, s: &Session, polls: Receiver<()>, media: impl Fn
             let mut live = false;
             let health = match library.run_authority_pass() {
                 Ok((r, status)) => {
+                    crate::workload::store_lane(library.root(), false, r.failure, false, r.held);
                     changed = r.changed();
                     live = r.live;
                     if r.assets || r.albums || r.classifications {
@@ -301,7 +334,16 @@ fn authority(library: &Library, s: &Session, polls: Receiver<()>, media: impl Fn
                         Health::Off
                     }
                 }
-                Err(e) => e.into(),
+                Err(e) => {
+                    crate::workload::store_lane(
+                        library.root(),
+                        false,
+                        Some(CloudFailureReason::from_error(&e).code()),
+                        false,
+                        false,
+                    );
+                    e.into()
+                }
             };
             s.emit(Event::Authority(health, live));
             schedule.finished(

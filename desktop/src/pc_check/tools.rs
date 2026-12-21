@@ -22,6 +22,7 @@ pub(super) async fn check(app: &Trial, folder: &Path, case: &str) {
     delay(90).await;
     match case {
         "system" => system(app, folder).await,
+        "issues" => issues(app, folder, &db).await,
         "metadata" => metadata(app, folder, &db).await,
         "library" => switch(app, folder).await,
         "backups" => backups(app, folder, db).await,
@@ -267,4 +268,31 @@ async fn picks(app: &Trial, folder: &Path, root: &Path) {
     let prefs: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert!(prefs["long"] == 2 && prefs["short"] == 0 && prefs["videos"] == serde_json::json!([]));
     println!("Archive root, mode filter, favorite, persistent exclusion and reset passed");
+}
+
+async fn issues(app: &Trial, folder: &Path, db: &rusqlite::Connection) {
+    db.execute_batch("INSERT INTO authority_intent_drops VALUES('albums',1,'revisionConflict','one','2026-10-01T00:00:00Z')").unwrap();
+    let ui = app.global::<PcTools>();
+    ui.invoke_open("issues".into());
+    wait_for(app, "read sync issues", || !ui.get_busy()).await;
+    assert!(
+        ui.get_rows().iter().any(|r| r.detail.contains("다른 기기")),
+        "{}",
+        ui.get_status()
+    );
+    delay(100).await;
+    capture(app, &folder.join("issues.jpg"));
+    ui.invoke_act("ack".into());
+    wait_for(app, "acknowledge cancellation", || !ui.get_busy()).await;
+    assert_eq!(
+        db.query_row(
+            "SELECT dropped_count FROM authority_intent_drops WHERE domain='albums'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    assert!(!ui.get_rows().iter().any(|r| r.action == "ack"));
+    println!("Sync conflict detail and local acknowledgment passed");
 }

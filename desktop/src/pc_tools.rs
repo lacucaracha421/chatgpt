@@ -10,6 +10,7 @@ use std::{
 };
 
 mod metadata;
+mod sync_issues;
 mod backups;
 pub(crate) mod switch;
 pub(crate) mod system;
@@ -123,6 +124,7 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
         }
         match ui.get_page().as_str() {
             "system" => system::handle(&app, &action),
+            "issues" if app.get_allow_asset_edit() => sync_issues::handle(&app, &state, &action),
             "library" => switch::handle(&app, &state, &action),
             "backups" if app.get_allow_asset_edit() => backups::handle(&app, &state, &action),
             "metadata" if app.get_allow_asset_edit() && !app.get_safe_only() => {

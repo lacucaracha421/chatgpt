@@ -159,54 +159,61 @@ fn record_lane(
     stopped: bool,
     held: bool,
 ) {
-    let changed = {
-        let mut guard = LANE_HEALTH
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let health = &mut *guard;
-        if health.root.as_deref() != Some(root) {
-            *health = LaneHealth {
-                root: Some(root.to_path_buf()),
-                ..LaneHealth::default()
-            };
-        }
-        let visible = |h: &LaneHealth| {
-            (
-                h.authority.as_ref().map(|f| f.code),
-                h.assets.as_ref().map(|f| f.code),
-                h.asset_stopped,
-                h.authority_held,
-                h.asset_held,
-            )
-        };
-        let before = visible(health);
-        let slot = if assets {
-            &mut health.assets
-        } else {
-            &mut health.authority
-        };
-        match failure {
-            // Keep the time the failure began while the same cause repeats.
-            Some(code) if slot.as_ref().is_some_and(|f| f.code == code) => {}
-            Some(code) => {
-                *slot = Some(LaneFailure {
-                    code,
-                    at: chrono::Utc::now().to_rfc3339(),
-                })
-            }
-            None => *slot = None,
-        }
-        if assets {
-            health.asset_stopped = stopped;
-            health.asset_held = held;
-        } else {
-            health.authority_held = held;
-        }
-        before != visible(health)
-    };
-    if changed {
+    if store_lane(root, assets, failure, stopped, held) {
         let _ = app.emit("library://authority-health-changed", ());
     }
+}
+
+pub(crate) fn store_lane(
+    root: &Path,
+    assets: bool,
+    failure: Option<&'static str>,
+    stopped: bool,
+    held: bool,
+) -> bool {
+    let mut guard = LANE_HEALTH
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let health = &mut *guard;
+    if health.root.as_deref() != Some(root) {
+        *health = LaneHealth {
+            root: Some(root.to_path_buf()),
+            ..LaneHealth::default()
+        };
+    }
+    let visible = |h: &LaneHealth| {
+        (
+            h.authority.as_ref().map(|f| f.code),
+            h.assets.as_ref().map(|f| f.code),
+            h.asset_stopped,
+            h.authority_held,
+            h.asset_held,
+        )
+    };
+    let before = visible(health);
+    let slot = if assets {
+        &mut health.assets
+    } else {
+        &mut health.authority
+    };
+    match failure {
+        // Keep the time the failure began while the same cause repeats.
+        Some(code) if slot.as_ref().is_some_and(|f| f.code == code) => {}
+        Some(code) => {
+            *slot = Some(LaneFailure {
+                code,
+                at: chrono::Utc::now().to_rfc3339(),
+            })
+        }
+        None => *slot = None,
+    }
+    if assets {
+        health.asset_stopped = stopped;
+        health.asset_held = held;
+    } else {
+        health.authority_held = held;
+    }
+    before != visible(health)
 }
 
 /// Recorded failures, Asset stop, and the authority/Asset hold states for `root`.
