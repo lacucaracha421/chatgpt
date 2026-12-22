@@ -1318,6 +1318,18 @@ impl Library {
         destination: CharacterMoveTarget,
         asset_ids: Vec<String>,
     ) -> Result<u64> {
+        self.correct_character_placement(source, destination, asset_ids, false)
+    }
+
+    /// The Assets inspector can display pending estimates beside confirmed links.
+    /// Revalidate those estimates inside the same transaction as the correction.
+    pub(super) fn correct_character_placement(
+        &self,
+        source: CharacterMoveTarget,
+        destination: CharacterMoveTarget,
+        asset_ids: Vec<String>,
+        include_estimates: bool,
+    ) -> Result<u64> {
         if source.target_id == destination.target_id {
             return Err(Error::Invalid("다른 캐릭터를 선택해 주세요."));
         }
@@ -1334,16 +1346,33 @@ impl Library {
         if ids.is_empty() || ids.len() > 200 {
             return Err(Error::Invalid("한 번에 1~200개 자산을 선택해 주세요."));
         }
+        let mut pending = Vec::new();
         for id in &ids {
-            let editable: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM character_relations WHERE target_id=?1 AND asset_id=?2)
-                 AND NOT EXISTS(SELECT 1 FROM character_references WHERE target_id=?1 AND asset_id=?2)
-                 AND NOT EXISTS(SELECT 1 FROM character_learned_references WHERE target_id=?1 AND asset_id=?2)",
+            let (linked, protected): (bool, bool) = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM character_relations WHERE target_id=?1 AND asset_id=?2),
+                 EXISTS(SELECT 1 FROM character_references WHERE target_id=?1 AND asset_id=?2)
+                 OR EXISTS(SELECT 1 FROM character_learned_references WHERE target_id=?1 AND asset_id=?2)",
                 params![from.id, id],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
-            if !editable {
-                return Err(Error::Invalid("연결이 변경됐거나 참조 이미지가 포함돼 있어요. 다시 확인해 주세요."));
+            if protected || (!linked && (!include_estimates || from.is_extras())) {
+                return Err(Error::Invalid("연결이 변경됐거나 레퍼런스가 포함되어 있습니다."));
+            }
+            if !linked {
+                pending.push(id);
+            }
+        }
+        if !pending.is_empty() {
+            let series = from.series_classification_id.as_deref().ok_or(Error::Stale)?;
+            let one = (pending.len() == 1).then(|| pending[0].as_str());
+            let current = super::character_triage::placements(&tx, self.root(), series, one)?;
+            for id in pending {
+                if !current.iter().any(|p| {
+                    p.asset == *id && ((p.state == "estimated" && p.target == from.id)
+                        || p.estimates.iter().any(|(k, _)| *k == from.id))
+                }) {
+                    return Err(Error::Stale);
+                }
             }
         }
         let count = ids.len() as u64;

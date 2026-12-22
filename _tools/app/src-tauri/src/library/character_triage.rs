@@ -228,6 +228,27 @@ mod tests {
     use super::*;
     use crate::library::characters::tests::Fixture;
     #[test]
+    fn character_triage_correct_current_estimate() {
+        use crate::library::characters::CharacterMoveTarget;
+        let f = Fixture::new();
+        let source = f.target("A");
+        let destination = f.ready_in_series("B", &f.series);
+        let db = f.library.connection().unwrap();
+        let id = "asset-5";
+        db.execute("INSERT INTO character_tagger_candidates(target_id,asset_id,asset_hash,reason,pixai_score,canary_score,created_at) SELECT ?1,id,content_hash,'recommendation',0.9,0.9,'now' FROM assets WHERE id=?2", params![source.id,id]).unwrap();
+        drop(db);
+        let move_to = |ids| f.library.correct_character_placement(
+            CharacterMoveTarget {target_id:source.id.clone(),expected_fingerprint:source.fingerprint.clone()},
+            CharacterMoveTarget {target_id:destination.id.clone(),expected_fingerprint:destination.fingerprint.clone()},
+            ids, true);
+        assert!(move_to(vec![id.into(), "asset-6".into()]).is_err());
+        assert_eq!(move_to(vec![id.into()]).unwrap(), 1);
+        let current = MemoEditor(f.library.clone()).placement(&f.library.connection().unwrap(), &f.series, id).unwrap();
+        assert_eq!(current.target, destination.id);
+        assert!(current.estimates.iter().all(|(k,_)|k != &source.id));
+    }
+
+    #[test]
     fn character_triage_estimate_confirm_undo_and_extra() {
         let f = Fixture::new();
         let t = f.target("A");

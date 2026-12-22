@@ -114,10 +114,11 @@ fn assign(lib: &Library, data: &Value) -> Result<u64> {
         if targets.len() != 1 {
             return Err(Error::Invalid("이동할 위치는 한 곳만 선택할 수 있습니다."));
         }
-        return lib.correct_character_assignment(
+        return lib.correct_character_placement(
             serde_json::from_value(data["source"].clone())?,
             targets.remove(0),
             ids,
+            data["includeEstimates"] == true,
         );
     }
     let Some(series) = optional(data, "seriesId") else {
