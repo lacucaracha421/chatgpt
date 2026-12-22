@@ -971,13 +971,8 @@ fn query(
     items.truncate(limit);
     if !q.safe_only {
         for item in &mut items {
-            if let Some((state, _, name)) = classes.get(&item.id) {
-                item.class_mark = match state.as_str() {
-                    "estimated" => format!("{name} 추정"),
-                    "unclassified" => "미분류".into(),
-                    "extras" => "엑스트라".into(),
-                    _ => String::new(),
-                };
+            if let Some(class) = classes.get(&item.id) {
+                item.class_mark = class.mark(&q.series_filter);
             }
         }
     }

@@ -213,10 +213,11 @@ pub(super) fn preview(
     );
 }
 
-fn shared(row: &Value) -> bool {
-    row["otherCharacters"]
-        .as_array()
-        .is_some_and(|v| !v.is_empty())
+fn requires_person(row: &Value) -> bool {
+    row["boxes"].as_array().is_some_and(|v| v.len() > 1)
+        || row["otherCharacters"]
+            .as_array()
+            .is_some_and(|v| !v.is_empty())
 }
 
 fn chosen(data: &Value, row: &Value) -> Option<usize> {
@@ -230,7 +231,7 @@ fn chosen(data: &Value, row: &Value) -> Option<usize> {
     } else {
         match row["state"].as_str()? {
             "selected" | "single" => row["selectedIndex"].as_u64()? as usize,
-            "automatic" => row["automaticIndex"].as_u64()? as usize,
+            "automatic" if !requires_person(row) => row["automaticIndex"].as_u64()? as usize,
             _ => return None,
         }
     };
@@ -240,13 +241,13 @@ fn chosen(data: &Value, row: &Value) -> Option<usize> {
     .then_some(index)
 }
 
-// Shared references must have an explicit person. Otherwise the original only
-// prompts until six usable references support automatic recognition.
+// Multiple detected people and shared photos always require a choice.
+// Other unresolved references are optional once six are usable.
 fn pending(data: &Value, skip: Option<usize>) -> Option<usize> {
     let list = data["rows"].as_array()?;
     let unresolved = |i: usize| Some(i) != skip && chosen(data, &list[i]).is_none();
     (0..list.len())
-        .find(|&i| shared(&list[i]) && unresolved(i))
+        .find(|&i| requires_person(&list[i]) && unresolved(i))
         .or_else(|| {
             if list.iter().filter(|r| chosen(data, r).is_some()).count() >= 6 {
                 return None;
@@ -261,7 +262,7 @@ fn status(ui: &SeriesHub, data: &Value, row: &Value) {
     let list = data["rows"].as_array().unwrap();
     let required = list
         .iter()
-        .filter(|r| shared(r) && chosen(data, r).is_none())
+        .filter(|r| requires_person(r) && chosen(data, r).is_none())
         .count();
     let picked = data["regions"].as_object().unwrap().len();
     ui.set_chosen(i32::from(

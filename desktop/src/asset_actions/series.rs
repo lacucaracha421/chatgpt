@@ -684,6 +684,25 @@ fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, 
     if series.is_empty() {
         return;
     }
+    // A manual entry may have fewer than five references. Reuse the
+    // person picker before binding any selected group photos to it.
+    if op == "reference-add"
+        && ui.get_dialog() == "reference-add"
+        && ui.get_target().manual
+        && ui.get_target().enabled
+    {
+        drop(st);
+        reference::preview(
+            app,
+            library,
+            state,
+            "reference-add-preview",
+            series,
+            id,
+            &value,
+        );
+        return;
+    }
     if matches!(
         op.as_str(),
         "reference-preview"

@@ -69,7 +69,33 @@ const MEMBERS: &str = "), memberships(target_id,asset_id,accepted) AS (
        OR (m.accepted=1 AND EXISTS(SELECT 1 FROM asset_classifications ac WHERE ac.asset_id=m.asset_id AND ac.classification_id IN (SELECT id FROM ancestors)))
 )";
 
-type Classes = HashMap<String, (String, String, String)>;
+#[derive(Debug, Default)]
+pub(super) struct Class {
+    state: String,
+    estimates: Vec<(String, String)>,
+}
+
+impl Class {
+    pub(super) fn mark(&self, filter: &str) -> String {
+        let wanted = filter.strip_prefix("target:");
+        if filter != "confirmed" {
+            if let Some((_, name)) = self
+                .estimates
+                .iter()
+                .find(|(id, _)| wanted.is_none_or(|t| t == id))
+            {
+                return format!("{name} 추정");
+            }
+        }
+        match self.state.as_str() {
+            "unclassified" => "미분류".into(),
+            "extras" => "엑스트라".into(),
+            _ => String::new(),
+        }
+    }
+}
+
+type Classes = HashMap<String, Class>;
 
 // The shelf, filter tabs and continuation pages share one immutable
 // classification pass. Reloading the shelf creates a new snapshot, so late
@@ -99,7 +125,18 @@ fn classes(db: &Connection, root: &Path, id: &str) -> rusqlite::Result<Classes> 
     return Ok(
         app_lib::library::character_triage::placements(db, root, id, None)?
             .into_iter()
-            .map(|p| (p.asset, (p.state, p.target, p.name)))
+            .map(|mut p| {
+                if p.state == "estimated" && p.estimates.is_empty() {
+                    p.estimates.push((p.target, p.name));
+                }
+                (
+                    p.asset,
+                    Class {
+                        state: p.state,
+                        estimates: p.estimates,
+                    },
+                )
+            })
             .collect(),
     );
     #[cfg(not(feature = "home-account"))]
@@ -110,13 +147,20 @@ fn classes(db: &Connection, root: &Path, id: &str) -> rusqlite::Result<Classes> 
 }
 pub(super) fn projected(classes: &Classes, filter: &str) -> String {
     let members = filter.contains(':');
-    let list = classes
-        .iter()
-        .filter(|(_, (state, _, _))| {
-            if members { matches!(state.as_str(), "estimated" | "extras") } else { state == filter }
-        })
-        .map(|(id, (_, target, _))| (id, target))
-        .collect::<Vec<_>>();
+    let mut list: Vec<(&str, &str)> = Vec::new();
+    for (id, class) in classes {
+        if members {
+            for (target, _) in &class.estimates {
+                list.push((id, target));
+            }
+            if class.state == "extras" {
+                list.push((id, ""));
+            }
+        } else if class.state == filter || (filter == "estimated" && !class.estimates.is_empty()) {
+            // The estimated tab counts photos, even when several people are pending.
+            list.push((id, ""));
+        }
+    }
     serde_json::to_string(&list).unwrap_or_default()
 }
 fn with_estimates(slot: &str) -> String {
@@ -530,10 +574,12 @@ fn load(
     while let Some(row) = rows.next()? {
         data.all += row.get::<_, i32>(1)?;
         data.needs_review += row.get::<_, i32>(2)?;
-        if let Some((kind, _, _)) = classes.get(&row.get::<_, String>(0)?) {
-            match kind.as_str() {
+        if let Some(class) = classes.get(&row.get::<_, String>(0)?) {
+            if !class.estimates.is_empty() {
+                data.estimated += 1;
+            }
+            match class.state.as_str() {
                 "confirmed" => data.confirmed += 1,
-                "estimated" => data.estimated += 1,
                 "unclassified" => data.unclassified += 1,
                 "extras" => data.extras += 1,
                 "excluded" => data.excluded += 1,

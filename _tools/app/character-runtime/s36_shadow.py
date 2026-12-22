@@ -43,7 +43,7 @@ def extract_query(model, request, cancelled=lambda: False, *, keep_fallback=Fals
 
 
 def score(data, features, query_hash, now, cancelled=lambda: False, groups=None, crops=None, local=None,
-          heads=None, fallback=None, on_heads=None):
+          heads=None, fallback=None, on_heads=None, people=None):
     # The calibration's group, reference resolution and witness implementation,
     # not a second approximate scorer. Import lazily: baseline never depends on it.
     from replay_eval import Replay, duplicate_groups, time_ns
@@ -68,7 +68,10 @@ def score(data, features, query_hash, now, cancelled=lambda: False, groups=None,
         if review is not None:
             review[target["id"]] = positive
         if query is not None and not query.fallback and positive:
-            per_crop = knn(query.vectors, np.stack(list(positive.values())))
+            pool = np.stack(list(positive.values()))
+            per_crop = knn(query.vectors, pool)
+            if people is not None and len(query.vectors) > 1:
+                people[target["id"]] = (pool, len({groups.get(k, k) for k in positive}), per_crop)
             result[target["id"]] = float(per_crop.min())
             if crops is not None:
                 # The person crop that decided the image score (one person, one character).
@@ -104,16 +107,93 @@ def provisional_gallery(model, cache, data, cancelled):
     resident = getattr(model, "shadow_features", None)
     if not isinstance(resident, GalleryFeatures) or resident.root != cache.root:
         resident = model.shadow_features = GalleryFeatures(cache)
+    from reference_regions import project_reference
     for target, hashes in data["provisional"].items():
         examples = {}
-        for h in hashes:
+        for example in hashes:
             check_cancel(cancelled)
+            region = example if isinstance(example, dict) else None
+            h = region.get("contentHash") if region is not None else example
             feature = resident.read(cache, h) if is_hash(h) else None
-            if feature is not None and len(feature.vectors) == 1:
-                examples[h] = feature.vectors[0]
+            if feature is None:
+                continue
+            try:
+                selected, status, _ = project_reference(feature, region)
+            except ValueError:
+                continue
+            if status in ("single", "selected"):
+                examples[h] = selected.vectors[0]
         if examples:
             gallery[target] = (hashes, examples)
     return gallery
+
+
+def person_matches(data, gallery, groups, h, query, pools, heads=None, context=None):
+    """Compare rivals on the same person. A head can suggest, never place."""
+    if query is None or query.fallback or len(query.vectors) < 2:
+        return None
+    targets = {t["id"]: t for t in data["targets"]}
+    if len({t.get("series_id") for t in targets.values()}) > 1:
+        return None
+    for t, (_, examples) in gallery.items():
+        unique = {groups.get(k, k): v for k, v in examples.items()}
+        unique.pop(groups.get(h, h), None)
+        if unique:
+            pool = np.stack(list(unique.values()))
+            pools[t] = (pool, len(unique), knn(query.vectors, pool))
+    if not pools:
+        return None
+
+    def area(b):
+        return (b[2]-b[0]) * (b[3]-b[1])
+
+    def winners(boxes, distances, head):
+        largest = max(map(area, boxes))
+        for i, box in enumerate(boxes):
+            if area(box) < largest * .20:
+                continue
+            if head:
+                x, y, r, b = box
+                w, height = context["size"] if "size" in context else context["image"].size
+                if min(r-x, b-y) < 36 or area(box) < .008 * w * height:
+                    continue
+                # Head indices are not body indices. Require one enclosing body.
+                containing = [j for j, (l, top, right, bottom) in enumerate(query.boxes)
+                              if l <= (x+r)/2 <= right and top <= (y+b)/2 <= bottom]
+                if len(containing) != 1:
+                    continue
+                crop = containing[0]
+            else:
+                crop = i
+            ranked = sorted((float(ds[i]), t) for t, ds in distances.items())
+            d, t = ranked[0]
+            support = pools[t][1]
+            rivals = [v for v, _ in ranked[1:]]
+            if support < 3 and t not in gallery:
+                continue
+            limit = .16 if rivals and support >= 3 else (.10 if support == 1 else .12)
+            if d > limit or (rivals and rivals[0]-d < .04):
+                continue
+            row = dict(target=t, crop=crop, bounds=list(query.boxes[crop]), distance=d,
+                       support=support, head=head, peers=rivals)
+            if t in gallery:
+                row["hashes"] = gallery[t][0]
+            else:
+                row["revision"] = targets[t].get("revision")
+            yield row
+
+    body = list(winners(query.boxes, {t: p[2] for t, p in pools.items()}, False))
+    if heads is not None and context and context.get("heads") and len(heads) == len(context["heads"]):
+        body.extend(winners(context["heads"], {t: knn(heads, p[0]) for t, p in pools.items()}, True))
+    # Resolve duplicate boxes once. Disagreement over one person is not a second identity.
+    from anime_head import _overlap
+    chosen = {}
+    for row in sorted(body, key=lambda x: (x["head"], x["distance"])):
+        if any(other["target"] != row["target"] and _overlap(row["bounds"], other["bounds"]) >= .5
+               for other in body):
+            continue
+        chosen.setdefault(row["target"], row)
+    return list(chosen.values())
 
 
 def provisional_match(gallery, groups, h, query, scores):
@@ -202,14 +282,22 @@ def handle(model, request, cancelled=lambda: False):
     else:
         groups = saved[1]
     gallery = provisional_gallery(model, cache, data, cancelled)
+    person_context = {} if query is not None and len(query.boxes) > 1 else None
     if not ids:
+        heads = (additional_vectors(model, request, query, cancelled, person_context)
+                 if person_context is not None and gallery else None)
+        check_cancel(cancelled)
         return {"type": "s36_shadow_result", "assetId": request["assetId"],
                 "queryAvailable": query is not None, "contentHash": request["hash"],
                 "featureId": identity, "scores": {}, "crops": {}, "localVisual": {},
-                "provisional": provisional_match(gallery, groups, request["hash"], query, {})}
+                "provisional": provisional_match(gallery, groups, request["hash"], query, {}),
+                "people": person_matches(data, gallery, groups, request["hash"], query, {},
+                                         heads, person_context)}
     crops, local = {}, {}
     context = {} if request.get("initialImport") or data.get("localQuery", {}).get("names") else None
-    heads = additional_vectors(model, request, fallback if fallback is not None else query, cancelled, context)
+    people = {}
+    heads = additional_vectors(model, request, fallback if fallback is not None else query, cancelled,
+                               context if context is not None else person_context)
 
     def on_heads(replay, vectors):
         if not request.get("initialImport") or not context or cancelled():
@@ -219,7 +307,7 @@ def handle(model, request, cancelled=lambda: False):
 
     scores = score(data, features, request["hash"], time_ns(request["scoredAt"]), cancelled,
                    groups=groups, crops=crops, local=local, heads=heads, fallback=fallback,
-                   on_heads=on_heads)
+                   on_heads=on_heads, people=people)
     check_cancel(cancelled)
     if query is not None:
         from haruka_review import add_review
@@ -233,7 +321,9 @@ def handle(model, request, cancelled=lambda: False):
             "queryAvailable": query is not None and not query.fallback,
             "contentHash": request["hash"], "featureId": identity,
             "scores": scores, "crops": crops, "localVisual": local,
-            "provisional": provisional_match(gallery, groups, request["hash"], query, scores)}
+            "provisional": provisional_match(gallery, groups, request["hash"], query, scores),
+            "people": person_matches(data, gallery, groups, request["hash"], query, people,
+                                     heads, context or person_context)}
 
 
 MAX_BATCH_QUERIES = 32
@@ -280,7 +370,7 @@ class GalleryFeatures:
 
 
 def score_batch(data, features, query_hashes, now, cancelled=lambda: False, groups=None, local=None,
-                heads=None):
+                heads=None, people=None, gallery=None, contexts=None):
     """Replay once, retaining query-dependent reference resolution and float order."""
     from replay_eval import Replay, duplicate_groups, time_ns
     check_cancel(cancelled)
@@ -303,6 +393,7 @@ def score_batch(data, features, query_hashes, now, cancelled=lambda: False, grou
     for index, h in enumerate(query_hashes):
         check_cancel(cancelled)
         query, result = features.get(h), {}
+        pools = {}
         vectors = heads.get(h) if heads and local is not None else None
         review = {} if vectors is not None else None
         group = groups.get(h, h)
@@ -321,8 +412,15 @@ def score_batch(data, features, query_hashes, now, cancelled=lambda: False, grou
                             if groups.get(key, key) != group}
             if review is not None:
                 review[t] = positive
-            result[t] = (float(knn(query.vectors, np.stack(list(positive.values()))).min())
-                         if query is not None and not query.fallback and positive else None)
+            result[t] = None
+            if query is not None and not query.fallback and positive:
+                pool = np.stack(list(positive.values()))
+                per_crop = knn(query.vectors, pool)
+                result[t] = float(per_crop.min())
+                if people is not None and len(query.vectors) > 1:
+                    pools[t] = (pool, len({groups.get(k, k) for k in positive}), per_crop)
+        if people is not None:
+            people.append(person_matches(data, gallery, groups, h, query, pools, vectors, contexts.get(h)))
         if review is not None:
             add_matches(review, groups, vectors, local[index], cancelled)
         results.append(result)
@@ -380,19 +478,26 @@ def handle_batch(model, request, cancelled=lambda: False):
         model.shadow_groups = (group_key, groups)
     else:
         groups = saved[1]
-    local = []
-    heads = {}
+    local, people = [], []
+    heads, contexts = {}, {}
+    gallery = provisional_gallery(model, cache, data, cancelled)
     if not request["cachedOnly"]:
         for q in queries:
             check_cancel(cancelled)
-            heads[q["hash"]] = additional_vectors(model, q, features.get(q["hash"]), cancelled)
+            query = features.get(q["hash"])
+            context = {} if query is not None and len(query.boxes) > 1 else None
+            heads[q["hash"]] = additional_vectors(model, q, query, cancelled, context)
+            if context:
+                # Do not retain decoded originals for the life of a batch.
+                context["size"] = context.pop("image").size
+                contexts[q["hash"]] = context
     scores = score_batch(data, features, [q["hash"] for q in queries],
-                         time_ns(request["scoredAt"]), cancelled, groups, local, heads)
+                         time_ns(request["scoredAt"]), cancelled, groups, local, heads,
+                         people, gallery, contexts)
     check_cancel(cancelled)
-    gallery = provisional_gallery(model, cache, data, cancelled)
     return {"type": "s36_shadow_batch_result", "results": [
         {"type": "s36_shadow_result", "assetId": q["assetId"], "contentHash": q["hash"],
          "featureId": identity, "queryAvailable": q["hash"] in features, "scores": value,
-         "localVisual": evidence,
+         "localVisual": evidence, "people": matches,
          "provisional": provisional_match(gallery, groups, q["hash"], features.get(q["hash"]), value)}
-        for q, value, evidence in zip(queries, scores, local)]}
+        for q, value, evidence, matches in zip(queries, scores, local, people)]}

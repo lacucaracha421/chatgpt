@@ -286,6 +286,7 @@ pub fn bind(
                 && app.get_facts_index() == index
         };
         let series = app.get_series_id().to_string();
+        let filter = app.global::<crate::SeriesHub>().get_filter().to_string();
         // Coalesce repeated navigation while holding an arrow key.
         Timer::single_shot(Duration::from_millis(65), move || {
             if !weak.upgrade().is_some_and(|app| active(&app)) {
@@ -294,7 +295,7 @@ pub fn bind(
             let (tx, rx) = futures_channel::oneshot::channel();
             let task = pending.clone();
             std::thread::spawn(move || {
-                let result = library::facts(&root, &id, safe_only, &series);
+                let result = library::facts(&root, &id, safe_only, &series, &filter);
                 if task.load(Ordering::Relaxed) != ticket {
                     return;
                 }

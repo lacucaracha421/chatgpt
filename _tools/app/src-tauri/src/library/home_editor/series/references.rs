@@ -100,9 +100,7 @@ pub(super) fn perform(lib: &Library, op: &str, target: Target, value: &str) -> R
         .filter_map(|r| r.asset_id.clone())
         .collect::<Vec<_>>();
     match op {
-        "reference-preview" | "reference-add-preview" | "reference-bind"
-            if target.manual_only || !target.enabled =>
-        {
+        "reference-preview" | "reference-add-preview" | "reference-bind" if !target.enabled => {
             Err(Error::Stale)
         }
         "reference-preview" => {
@@ -118,7 +116,7 @@ pub(super) fn perform(lib: &Library, op: &str, target: Target, value: &str) -> R
                     combined.push(id);
                 }
             }
-            if combined.len() == ids.len() {
+            if combined.len() == ids.len() && !target.manual_only {
                 return Err(Error::Invalid("이미 등록된 레퍼런스"));
             }
             inspect(lib, series, Some(&target), combined)

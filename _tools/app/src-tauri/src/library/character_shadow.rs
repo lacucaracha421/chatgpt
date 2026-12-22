@@ -442,7 +442,7 @@ impl Cache {
             parsed.insert(target.clone(), score);
         }
         let tx = self.0.transaction()?;
-        provisional::record(&tx, pending, &response["provisional"], at, origin)?;
+        provisional::record(&tx, pending, response, at, origin)?;
         for (target, &score) in &parsed {
             let peers = peer_scores_for(target, &parsed, None);
             let verdict = policy.verdict_with_peers(score, &peers, rejections);
@@ -659,7 +659,8 @@ impl Library {
         // keeps only its closest character. Characters 학습 인식 does not place (yet) and
         // already-judged ones still take part, so they can block a look-alike, but only
         // open pairs of characters it places are written.
-        let crops = response["crops"].as_object();
+        let people = response["people"].as_array();
+        let mut crop_map = response["crops"].as_object().cloned().unwrap_or_default();
         let autotag_targets = self.character_autotag_targets(tx, &pending.asset_id)?;
         let parsed_scores: BTreeMap<String, Option<f64>> = scores
             .iter()
@@ -674,13 +675,40 @@ impl Library {
             let Some(score) = parsed_scores.get(&target.id).copied().flatten() else {
                 continue;
             };
-            let peers = peer_scores_for(&target.id, &parsed_scores, Some(&series_by_target));
+            // The best score for another character may belong to an entirely
+            // different person. Compare runners-up on this specific body only.
+            let (score, peers) = if let Some(rows) = people {
+                let Some(person) = rows.iter().find(|p| p["target"] == target.id) else {
+                    continue;
+                };
+                if person["head"] != false
+                    || person["revision"] != target.revision
+                    || !person["hashes"].is_null()
+                    || !provisional::supported(person)
+                {
+                    continue;
+                }
+                let d = person["distance"].as_f64().ok_or(Error::Stale)?;
+                if d + 1e-6 < score {
+                    continue;
+                }
+                crop_map.insert(target.id.clone(), person["crop"].clone());
+                (
+                    d,
+                    serde_json::from_value::<Vec<f64>>(person["peers"].clone())?,
+                )
+            } else {
+                (
+                    score,
+                    peer_scores_for(&target.id, &parsed_scores, Some(&series_by_target)),
+                )
+            };
             if policy.verdict_with_peers(Some(score), &peers, rejections) != "automatic" {
                 continue;
             }
             // Without crop information (older worker) all candidates share one person.
-            let crop = crops
-                .and_then(|c| c.get(&target.id))
+            let crop = crop_map
+                .get(&target.id)
                 .and_then(Value::as_u64)
                 .unwrap_or(u64::MAX);
             candidates.push((crop, score, target));
@@ -698,6 +726,7 @@ impl Library {
         {
             return Ok(0);
         }
+        let crops = Some(&crop_map);
         for (score, target) in winners.into_values() {
             // Check current links again under the write lock. Characters without a
             // known PixAI name can still use their established manual gallery.
@@ -750,6 +779,11 @@ impl Library {
                 .and_then(Value::as_u64)
             {
                 snapshot["prediction"]["queryCrop"] = json!(crop);
+                if let Some(person) =
+                    people.and_then(|rows| rows.iter().find(|p| p["target"] == target.id))
+                {
+                    snapshot["prediction"]["personBounds"] = person["bounds"].clone();
+                }
             }
             self.accept_s36_in(
                 tx,
@@ -1060,6 +1094,80 @@ mod tests {
         json!({"type":"s36_shadow_result","assetId":pending.asset_id,"contentHash":pending.content_hash,
                "featureId":"a".repeat(64),"queryAvailable":true,"scores":{target: score}})
     }
+    #[test]
+    fn separate_people_keep_the_other_estimate_after_automatic_placement() {
+        use crate::library::{character_triage, home_editor::MemoEditor};
+        let (f, first, mut policy, mut pending) = s36_fixture();
+        let other = f.ready("Second");
+        pending.outcomes.insert(other.id.clone(), "none".into());
+        policy.margin_min_peers = Some(1);
+        policy.automatic_min_peer_margin = Some(0.04);
+        let result = json!({
+            "type":"s36_shadow_result","assetId":pending.asset_id,
+            "contentHash":pending.content_hash,"featureId":policy.feature_id,"queryAvailable":true,
+            "scores":{first.id.clone():0.07,other.id.clone():0.08},
+            "crops":{first.id.clone():0,other.id.clone():1},
+            "people":[
+                {"target":first.id,"revision":first.revision,"distance":0.07,"support":5,
+                 "peers":[0.21],"crop":0,"head":false,"bounds":[2,2,40,80]},
+                {"target":other.id,"revision":other.revision,"distance":0.08,"support":5,
+                 "peers":[0.23],"crop":1,"head":false,"bounds":[52,2,90,80]}
+            ]
+        });
+        Cache::open(f.library.root())
+            .unwrap()
+            .record(&pending, &policy, &result, 100, &pending.native_at)
+            .unwrap();
+        let read = || {
+            character_triage::placements(
+                &f.library.connection().unwrap(),
+                f.library.root(),
+                &f.series,
+                None,
+            )
+            .unwrap()
+            .into_iter()
+            .find(|p| p.asset == pending.asset_id)
+            .unwrap()
+        };
+        assert_eq!(read().estimates.len(), 2);
+        let learning = LearningTargets::of([first.id.clone()]);
+        assert_eq!(
+            f.library
+                .publish_s36(&pending, &policy, &result, 100, &learning)
+                .unwrap(),
+            1
+        );
+        let mixed = read();
+        assert_eq!(mixed.state, "confirmed");
+        assert_eq!(mixed.target, first.id);
+        assert_eq!(
+            mixed.estimates,
+            vec![(other.id.clone(), other.display_name.clone())]
+        );
+        let editor = MemoEditor(f.library.clone());
+        let decide = |op| {
+            editor
+                .classify_photo(
+                    &f.series,
+                    &pending.asset_id,
+                    "estimated",
+                    &other.id,
+                    &pending.content_hash,
+                    op,
+                )
+                .unwrap()
+        };
+        let token = decide("accept");
+        assert_eq!(read().count, 2);
+        assert!(read().estimates.is_empty());
+        editor.undo_classification(token).unwrap();
+        assert_eq!(read(), mixed);
+        decide("reject");
+        assert!(read().estimates.is_empty());
+        assert_eq!(read().target, first.id);
+    }
+
     #[test]
     fn manual_examples_can_only_suggest_and_a_correction_retires_the_guess() {
         use crate::library::{

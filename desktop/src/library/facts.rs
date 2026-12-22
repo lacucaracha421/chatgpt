@@ -122,7 +122,13 @@ pub(super) fn source_url(value: &str) -> String {
     }
 }
 
-pub fn facts(root: &Path, id: &str, safe_only: bool, series: &str) -> Result<Facts, String> {
+pub fn facts(
+    root: &Path,
+    id: &str,
+    safe_only: bool,
+    series: &str,
+    filter: &str,
+) -> Result<Facts, String> {
     let root = local_root(root)?;
     let (mut conn, _guards) = open(&root)?;
     // Read the selection and its artist from the same snapshot, even if the
@@ -171,11 +177,14 @@ pub fn facts(root: &Path, id: &str, safe_only: bool, series: &str) -> Result<Fac
         .map_err(|_| CATALOG_ERROR)?;
     if !series.is_empty() && !safe_only {
         #[cfg(feature = "home-account")]
-        if let Some(p) =
+        if let Some(mut p) =
             app_lib::library::character_triage::placements(&tx, &root, series, Some(id))
                 .map_err(|_| CATALOG_ERROR)?
                 .pop()
         {
+            if filter != "confirmed" {
+                p.focus_estimate(filter.strip_prefix("target:"));
+            }
             result.class_state = p.state;
             result.class_name = if p.count > 1 {
                 format!("{} 외 {}명", p.name, p.count - 1)

@@ -96,6 +96,9 @@ fn crop_of(evidence: &Value) -> Option<Crop> {
         return None;
     }
     if evidence["engine"] == "s36" {
+        if let Some(bounds) = super::character_scan::box_region(&evidence["personBounds"]) {
+            return Some(Crop::Box(bounds));
+        }
         return usize::try_from(evidence["queryCrop"].as_u64()?).ok().map(Crop::Index);
     }
     if evidence["passed"] != true {

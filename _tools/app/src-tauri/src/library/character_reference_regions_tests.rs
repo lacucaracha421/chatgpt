@@ -565,6 +565,41 @@ fn shared_settings(
     }
 }
 
+#[test]
+fn manual_character_can_use_only_its_bound_person_from_a_shared_photo() {
+    use crate::library::{
+        character_shadow::provisional, character_workflow::ManualCharacterRequest,
+    };
+    let (f, momoka, _, hash) = shared_image_fixture();
+    let manual = f
+        .library
+        .create_manual_character(ManualCharacterRequest {
+            series_id: f.series.clone(),
+            display_name: "Second person".into(),
+            asset_ids: vec!["asset-5".into()],
+        })
+        .unwrap();
+    let seeds = || provisional::for_asset(&f.library.connection().unwrap(), "asset-5").unwrap();
+    assert!(!seeds().contains_key(&manual.id));
+    let choice = binding(&hash, [55, 5, 98, 75]);
+    let draft = shared_settings(
+        &manual,
+        &["asset-5"],
+        RegionBindings::from([("asset-5".into(), choice.clone())]),
+    );
+    let saved = f.library.save_character_settings(draft, true).unwrap();
+    assert!(saved.manual_only);
+    assert_eq!(
+        seeds()[&manual.id],
+        vec![serde_json::to_value(choice).unwrap()]
+    );
+    assert!(f
+        .library
+        .character_relations_for_asset("asset-5")
+        .unwrap()
+        .contains(&momoka.id));
+}
+
 const SHARED_HINT: &str =
     "다른 캐릭터(모모카)에 등록된 이미지입니다. 인물 영역을 지정하면 레퍼런스로 쓸 수 있습니다.";
 

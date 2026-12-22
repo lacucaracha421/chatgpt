@@ -15,6 +15,25 @@ pub struct Placement {
     pub name: String,
     pub can_clear: bool,
     pub count: i32,
+    pub estimates: Vec<(String, String)>,
+}
+
+impl Placement {
+    /// Focus one pending person without changing the asset's confirmed state.
+    pub fn focus_estimate(&mut self, target: Option<&str>) {
+        let Some((id, name)) = self
+            .estimates
+            .iter()
+            .find(|(id, _)| target.is_none_or(|t| id == t))
+        else {
+            return;
+        };
+        self.state = "estimated".into();
+        self.target.clone_from(id);
+        self.name.clone_from(name);
+        self.count = 0;
+        self.can_clear = false;
+    }
 }
 
 pub fn placements(
@@ -51,6 +70,18 @@ pub fn placements(
             name: r.get(4)?,
             can_clear: r.get(5)?,
             count: r.get(6)?,
+            estimates: r
+                .get::<_, Option<String>>(7)?
+                .map(|s| serde_json::from_str(&s))
+                .transpose()
+                .map_err(|e| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        7,
+                        rusqlite::types::Type::Text,
+                        Box::new(e),
+                    )
+                })?
+                .unwrap_or_default(),
         })
     })?;
     rows.collect()
@@ -105,7 +136,10 @@ impl MemoEditor {
     ) -> Result<Undo> {
         let mut db = self.0.connection()?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let before = self.placement(&tx, series, id)?;
+        let mut before = self.placement(&tx, series, id)?;
+        if state == "estimated" {
+            before.focus_estimate(Some(target));
+        }
         if before.state != state || before.target != target || before.hash != hash {
             return Err(Error::Stale);
         }

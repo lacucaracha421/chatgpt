@@ -29,6 +29,35 @@ def dataset():
 
 
 class ShadowTests(unittest.TestCase):
+    def test_bound_people_in_shared_examples_are_scored_independently(self):
+        from reference_regions import region_binding
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            cache = S36FeatureCache(root, cleanup=False)
+            refs = [feature(x * 64, 0, 1) for x in "abc"]
+            query = feature("d" * 64, 0, 1, 0)
+            for item in refs + [query]:
+                cache.write(item)
+            model = SimpleNamespace(cache_root=root)
+            data = dataset()
+            data.update(targets=[], references=[], provisional={
+                "left": [region_binding(x, 0) for x in refs],
+                "right": [region_binding(x, 1) for x in refs]})
+            snapshot = root / "snapshot.json"
+            snapshot.write_text(json.dumps(data))
+            request = dict(featureId=feature_id(), targets=[], hash=query.content_hash, assetId="new",
+                           cachedOnly=True, mediaKind="image", snapshotPath=str(snapshot),
+                           scoredAt="2026-02-01T00:00:00Z")
+            result = handle(model, request)
+            self.assertEqual(result["scores"], {})
+            self.assertEqual([(r["target"], r["crop"]) for r in result["people"]],
+                             [("left", 0), ("right", 1)])
+            # A stale box cannot silently switch the reference to the other person.
+            for binding in data["provisional"]["left"]:
+                binding["bounds"] = [1, 1, 2, 2]
+            snapshot.write_text(json.dumps(data))
+            self.assertEqual([r["target"] for r in handle(model, request)["people"]], ["right"])
+
     def test_manual_examples_only_suggest_distinct_unambiguous_single_people(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -76,7 +105,9 @@ class ShadowTests(unittest.TestCase):
             Image.new("RGB", (500, 300)).save(source)
             h = hashlib.sha256(source.read_bytes()).hexdigest()
             cache = S36FeatureCache(root, cleanup=False)
-            cache.write(feature(h, 0, 1, 2))
+            group = feature(h, 0, 1, 2)
+            group.boxes[:] = [(0, 0, 140, 300), (145, 0, 300, 290), (390, 0, 450, 80)]
+            cache.write(group)
             data = dataset()
             data["targets"], data["references"] = [], []
             for axis, name in enumerate(["a", "b", "c"]):
@@ -102,6 +133,11 @@ class ShadowTests(unittest.TestCase):
                 live = handle(model, request)
                 history = handle(model, dict(request, initialImport=False))
             self.assertEqual(live["scores"], history["scores"])
+            cached = handle(model, dict(request, cachedOnly=True, initialImport=False,
+                                        queries=[dict(hash=h, assetId="group")]))["results"][0]
+            self.assertEqual([(r["target"], r["crop"], r["revision"]) for r in live["people"]],
+                             [("a", 0, 1), ("b", 1, 1)])
+            self.assertEqual(cached["people"], live["people"])
             self.assertEqual(live["localVisual"]["a"]["headMatches"][0]["tag"], "alice")
             self.assertEqual(live["localVisual"]["b"]["headMatches"][0]["bounds"], boxes[1])
             self.assertNotIn("headMatches", live["localVisual"]["c"])
