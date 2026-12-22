@@ -33,7 +33,9 @@ fn model<T: 'static + Clone>(v: Vec<T>) -> ModelRc<T> {
 fn display(v: &Value) -> String {
     let mut parts = vec![text(v, "seriesName"), text(v, "groupName")];
     if v["kind"] == "extras" {
-        parts.push("미등록");
+        if parts.iter().all(|s| s.is_empty()) {
+            parts.push("기타");
+        }
     } else {
         parts.push(text(v, "name"));
     }
@@ -50,6 +52,8 @@ pub(super) fn handles(op: &str) -> bool {
 pub(super) fn reset(ui: &AssetActions) {
     ui.set_safe_blocked(false);
     ui.set_character_stage(Default::default());
+    ui.set_correcting(Default::default());
+    ui.set_correcting_rows(Default::default());
     ui.set_scope(Default::default());
     ui.set_can_create(false);
     ui.set_container(false);
@@ -79,6 +83,9 @@ impl Picker {
             if current.kind == "group" {
                 c.group = current.id.to_string();
             }
+        }
+        if in_series && !current.group_id.is_empty() {
+            c.group = current.group_id.to_string();
         }
         let folders = data["folders"].as_array().ok_or(STALE)?;
         let series = data["series"].as_array().ok_or(STALE)?;
@@ -110,11 +117,7 @@ impl Picker {
             if !c.scope.is_empty() {
                 ui.set_scope(text(row, "name").into());
             }
-            if op == "character"
-                && (!in_series
-                    || (!matches!(current.kind.as_str(), "character" | "extras")
-                        && hub.get_filter() != "excluded"))
-            {
+            if op == "character" && (!in_series || hub.get_filter() != "excluded") {
                 c.create_id = text(row, "id").into();
                 c.create_name = text(row, "name").into();
                 c.container = row["isContainer"] == true;
@@ -168,7 +171,7 @@ impl Picker {
                 })
                 .ok_or(STALE)?;
             ui.set_context(if source.is_empty() {
-                "미등록에 추가합니다.".into()
+                "선택한 위치로 지정합니다.".into()
             } else {
                 format!("{source_label}에서 빼고 옮깁니다.").into()
             });
@@ -179,30 +182,21 @@ impl Picker {
         }
         ui.set_context(if op == "character-correct" {
             format!("{source_label}에서 빼고 옮길 곳 선택").into()
-        } else if in_series {
-            "클릭으로 지정 · Ctrl+클릭 여러 명 · 다른 시리즈는 폴더 이동".into()
         } else {
-            "클릭으로 지정 · Ctrl+클릭 여러 명 · 시리즈 폴더로 이동".into()
+            "클릭으로 지정 · Ctrl+클릭 여러 명".into()
         });
-        let recent = ui.get_recent().iter().collect::<Vec<_>>();
+
         let mut groups = std::collections::HashMap::<String, usize>::new();
         for row in &rows {
             *groups.entry(text(row, "groupId").into()).or_default() +=
                 usize::from(row["kind"] != "extras");
         }
         rows.sort_by_cached_key(|row| {
-            let matched = row["matched"].as_u64().unwrap_or_default();
-            let last = recent
-                .iter()
-                .position(|v| row["id"] == v.as_str())
-                .unwrap_or(usize::MAX);
             (
-                std::cmp::Reverse(matched),
-                last,
                 text(row, "seriesName").to_lowercase(),
                 text(row, "groupName").is_empty(),
                 text(row, "groupName").to_lowercase(),
-                row["kind"] == "extras",
+                row["kind"] != "extras",
                 text(row, "name").to_lowercase(),
             )
         });
@@ -210,11 +204,7 @@ impl Picker {
         for mut row in rows {
             let group = text(&row, "groupId").to_owned();
             let mut label = display(&row);
-            if row["matched"].as_u64().unwrap_or_default() > 0 {
-                label = format!("추천   {label}   ·   {}장", row["matched"]);
-            } else if recent.iter().any(|v| row["id"] == v.as_str()) {
-                label = format!("최근   {label}");
-            } else if !group.is_empty() && groups[&group] > 3 {
+            if !group.is_empty() {
                 if added.insert(group.clone()) {
                     if current.group_id.as_str() == group || c.group == group {
                         c.open_groups.insert(group.clone());
@@ -228,6 +218,13 @@ impl Picker {
                     c.rows.push(json!({"kind":"header","groupId":group,"seriesId":row["seriesId"],"title":title}));
                 }
                 row["foldable"] = true.into();
+            }
+            if row["kind"] == "extras" {
+                label = if group.is_empty() {
+                    format!("{}  ›  이 시리즈로 지정", text(&row, "seriesName"))
+                } else {
+                    format!("{}  ›  이 그룹으로 지정", text(&row, "groupName"))
+                };
             }
             if in_series && !current.id.is_empty() && row["id"] == current.id.as_str() {
                 label.push_str("   ·   현재");
@@ -253,7 +250,21 @@ impl Picker {
                     continue;
                 }
                 if !q.is_empty() {
-                    if r["kind"] == "header" || !text(r, "title").to_lowercase().contains(&q) {
+                    let label = format!(
+                        "{} {} {} {}",
+                        text(r, "seriesName"),
+                        text(r, "groupName"),
+                        text(r, "title"),
+                        text(r, "name")
+                    )
+                    .to_lowercase();
+                    if r["kind"] == "extras"
+                        && r["foldable"] == true
+                        && !c.open_groups.contains(text(r, "groupId"))
+                    {
+                        continue;
+                    }
+                    if !q.split_whitespace().all(|w| label.contains(w)) {
                         continue;
                     }
                 } else if r["foldable"] == true && !c.open_groups.contains(text(r, "groupId")) {
@@ -277,9 +288,9 @@ impl Picker {
                         format!(
                             "{}  {title}",
                             if c.open_groups.contains(text(v, "groupId")) {
-                                "⌄"
+                                "−"
                             } else {
-                                "›"
+                                "+"
                             }
                         )
                         .into()
@@ -408,6 +419,7 @@ pub(super) fn submit(app: &Trial, db: &Library, state: Shared) {
         let rows = p.chosen.iter().map(|&i| &c.rows[i]).collect::<Vec<_>>();
         if !c.source.is_null() {
             data["source"] = target(&c.source);
+            data["includeEstimates"] = true.into();
         }
         if !c.series.is_empty() {
             data["seriesId"] = c.series.clone().into();
@@ -417,14 +429,6 @@ pub(super) fn submit(app: &Trial, db: &Library, state: Shared) {
     };
     let count = p.ids.len();
     let generation = p.generation;
-    let recent = p
-        .chosen
-        .iter()
-        .filter_map(|&i| {
-            let row = &c.rows[i];
-            (row["kind"] == "character").then(|| SharedString::from(text(row, "id")))
-        })
-        .collect::<Vec<_>>();
     drop(p);
     ui.set_saving(true);
     ui.set_busy(true);
@@ -464,16 +468,6 @@ pub(super) fn submit(app: &Trial, db: &Library, state: Shared) {
                     ui.set_problem(msg.into());
                 }
                 return;
-            }
-            if !recent.is_empty() {
-                let mut ids = recent;
-                for id in ui.get_recent().iter() {
-                    if !ids.contains(&id) {
-                        ids.push(id);
-                    }
-                }
-                ids.truncate(6);
-                ui.set_recent(model(ids));
             }
             let stale = app.get_session() != state.borrow().session;
             dismiss(&app, &state);
@@ -547,6 +541,8 @@ pub(super) fn attach(app: &Trial, state: Shared, db: Rc<Library>) {
         });
         ui.set_busy(true);
         ui.set_safe_blocked(true);
+        ui.set_correcting_rows(rows);
+        ui.set_correcting(source.clone());
         ui.set_op(op);
         let p = p.clone();
         library.write(

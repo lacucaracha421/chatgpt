@@ -78,6 +78,9 @@ impl Picker {
             return;
         }
         let q = query.trim().to_lowercase();
+        if ui.get_op() == "folder-move" {
+            self.chosen.clear();
+        }
         self.new_album = None;
         self.artist = None;
         ui.set_can_create_album(

@@ -67,8 +67,9 @@ import { ArtistSource, ArtistLink, StyleImage, ArtistHub, ArtistStrip, ArtistDia
 import { ViewerActions, ViewerLine } from "viewer_actions.slint";
 export { ArtistSource, ArtistLink, StyleImage, ArtistHub, ViewerActions, ViewerLine }
 import { AssetActions, AssetBar, AssetMenu, AssetDialog } from "asset_actions.slint";
-import { SeriesHub, SeriesCard, SeriesOption, SeriesShelf, SeriesDialog, SeriesToolbar, SeriesMenu } from "series.slint";
-export { SeriesHub, SeriesCard, SeriesOption }
+import { SeriesHub, SeriesCard, SeriesOption, RosterRow, SeriesShelf, SeriesDialog, SeriesToolbar, SeriesMenu } from "series.slint";
+export { SeriesHub, SeriesCard, SeriesOption, RosterRow }
+import { People } from "people.slint";
 import { FolderShelf } from "folder_shelf.slint";
 import { Transfer, TransferLayer } from "transfer.slint";
 import { Management, ManagementLayer } from "management.slint";
@@ -122,7 +123,6 @@ export component Trial inherits Window {
         cancel-peek();
         menu-index = -1;
         options-open = false;
-        toolbar.cancel-search();
         keys.focus();
         drop-epoch += 1;
         drop-error = false;
@@ -213,7 +213,7 @@ export component Trial inherits Window {
     public function show-archive() {
         if !Archive.available || private-mode || current >= 0 || drop-open || Archive.opened {return;}
         dismiss-find(); leave-home(); leave-comics(); leave-works();
-        cancel-peek(); toolbar.cancel-search(); options-open = false; menu-index = -1;
+        cancel-peek(); options-open = false; menu-index = -1;
         Archive.opened = true;
         Archive.request("load",-1,""); keys.focus();
     }
@@ -229,7 +229,7 @@ export component Trial inherits Window {
         dismiss-find();
         leave-archive();
         if comics-open {return;}
-        leave-works(); leave-home(); cancel-peek(); toolbar.cancel-search();
+        leave-works(); leave-home(); cancel-peek();
         options-open = false; menu-index = -1; comics-open = true;
         Comics.session(true); Comics.load(0); keys.focus();
     }
@@ -350,7 +350,6 @@ export component Trial inherits Window {
         close-work();
         leave-home();
         cancel-peek();
-        toolbar.cancel-search();
         options-open = false;
         menu-index = -1;
         works-open = true;
@@ -589,7 +588,6 @@ export component Trial inherits Window {
         if (private-mode || loading || catalog-error || current >= 0 || drop-open) {return;}
         dismiss-find();
         cancel-peek();
-        toolbar.cancel-search();
         options-open = false;
         menu-index = -1;
         leave-archive();
@@ -745,6 +743,7 @@ export component Trial inherits Window {
     public function apply-tag(key:string, name:string, excluded:bool) {
         if (private-mode || loading || catalog-error || key == "") {return;}
         dismiss-find();
+        SeriesHub.directory=false;
         if (current >= 0) {close-viewer();}
         if (!update-tag(key,name,excluded)) {
             tags-full = true;
@@ -753,8 +752,6 @@ export component Trial inherits Window {
         }
         tags-full = false;
         if (comics-open || works-open || home-open || overview-open) {navigate(0);return;}
-        info-open = false;
-        toolbar.cancel-search();
         browse(query,favorite,oldest,0);
         keys.focus();
     }
@@ -777,7 +774,25 @@ export component Trial inherits Window {
         read-facts(facts-index);
     }
 
+    in-out property <int> find-range;
     out property <bool> find-open;
+    public function narrow-assets(value:string) {
+        dismiss-find();SeriesHub.directory=false;
+        if current>=0 {close-viewer();}
+        browse(value,favorite,oldest,0);
+    }
+    public function global-tag(key:string,name:string,excluded:bool) {
+        dismiss-find();
+        SeriesHub.directory = false;
+        clear-filters();
+        area = 0;
+        group-id = "";
+        group-name = "";
+        tag-filters = [];
+        tags-full = false;
+        request-places();
+        if update-tag(key, name, excluded) { browse("", false, sort-mode == 1, 0); }
+    }
     in property <bool> find-loading;
     in property <bool> find-failed;
     in property <[MatchRow]> find-rows;
@@ -795,7 +810,6 @@ export component Trial inherits Window {
         cancel-peek();
         options-open = false;
         menu-index = -1;
-        toolbar.cancel-search();
         calendar.close-picker();
         find-open = true;
         prepare-find(true);
@@ -811,6 +825,7 @@ export component Trial inherits Window {
     public function visit(kind: int, key: string, name: string) {
         if (private-mode || loading || catalog-error) {return;}
         dismiss-find();
+        SeriesHub.directory=false;
         if (current >= 0) { close-viewer(); }
         if kind == 5 && key == "settings" {show-settings();return;}
         if kind == 5 && (key == "similarity" || key == "trash") {show-cleanup(key=="trash" ? 3 : 1);return;}
@@ -826,6 +841,8 @@ export component Trial inherits Window {
             return;
         }
         clear-filters();
+        tag-filters = [];
+        tags-full = false;
         area = kind == 3 ? 1 : kind == 4 ? 2 : 0;
         group-id = indexed ? key : "";
         group-name = indexed ? name : "";
@@ -847,7 +864,7 @@ export component Trial inherits Window {
     out property <length> grid-height: grid.height;
     in-out property <bool> collapsed <=> sidebar.collapsed;
     in-out property <length> sidebar-width <=> sidebar.expanded-width;
-    private property <length> dock-target: info-open ? (current >= 0 ? 340px : clamp(root.width * 0.21, 260px, 340px)) : 0px;
+    private property <length> dock-target: info-open ? (current >= 0 ? 340px : clamp(root.width * 0.245, 276px, 340px)) : 0px;
     private property <length> dock-width: dock-target;
     out property <bool> grid-settled: grid-visible && !loading && current < 0 && dock-width == dock-target;
     animate dock-width { duration: root.reduced-motion ? 0ms : 200ms; easing: ease-out; }
@@ -862,7 +879,6 @@ export component Trial inherits Window {
     // Preserve location, sort order and the privacy preference.
     function reset-results() {
         if private-mode || loading || current >= 0 {return;}
-        toolbar.cancel-search();
         tag-filters = [];
         tags-full = false;
         media-filter = 0;
@@ -875,7 +891,6 @@ export component Trial inherits Window {
     function clear-filters() {
         from-unfiled-review = false;
         cancel-peek();
-        toolbar.cancel-search();
         menu-index = -1;
         info-open = library && preferred-info;
         options-open = false;
@@ -917,19 +932,16 @@ export component Trial inherits Window {
         group-index.request-covers();
     }
     function search-here() {
-        if (private-mode || loading) { return; }
-        if (overview-open) {
-            sidebar.collapsed = false;
-            group-index.focus-search();
-        } else { toolbar.focus-search(); }
+        open-find();
+        if find-open {palette.local(overview-open ? (area==1 ? 3 : 4) : 1,query);}
     }
     function pick-folder(index:int) {pick-series(index,"",false);}
     function pick-series(index:int, group:string, edit:bool) {
         if (loading && area != 0) || private-mode || index < 0 || index >= folders.length {return;}
         if loading && folder-id == folders[index].id && !folders[index].series {return;}
+        SeriesHub.directory=false;
         SeriesHub.requested=folders[index].series ? (group=="" ? "all" : "group:"+group) : "";
         SeriesHub.edit-group=edit ? group : "";
-        toolbar.cancel-search();
         area = 0;
         group-id = "";
         group-name = "";
@@ -941,7 +953,6 @@ export component Trial inherits Window {
     }
     function open-menu(i:int, px:length, py:length) {
         if private-mode || loading || i < 0 || i == masked-index {return;}
-        toolbar.cancel-search();
         cancel-peek();
         menu-x = px;
         menu-y = py;
@@ -989,7 +1000,7 @@ export component Trial inherits Window {
     changed show-dates => { resize-grid(); }
     changed grid-width => { resize-grid(); }
     changed layout-height => { resize-grid(); }
-    out property <bool> searching: toolbar.editing || group-index.editing;
+    out property <bool> searching: find-open;
     out property <bool> strip-visible: viewer.strip-visible;
     callback browse(string, bool, bool, int);
     callback reshuffle();
@@ -1205,7 +1216,6 @@ export component Trial inherits Window {
         dismiss-find();
         cancel-peek();
         menu-index = -1;
-        toolbar.cancel-search();
         viewer.cancel-edit();
         options-open = false;
         clear-drop();
@@ -1262,7 +1272,6 @@ export component Trial inherits Window {
             scroll-to(scroll-position);
             cancel-peek();
             menu-index = -1;
-            toolbar.cancel-search();
             viewer.cancel-edit();
             if (video) { play-video(false); }
             options-open = false;
@@ -1379,7 +1388,6 @@ export component Trial inherits Window {
         cancel-peek();
         shelf.close-menu();
         calendar.close-picker();
-        toolbar.cancel-search();
         settings-start=0;
         settings-open=true;
         keys.focus();
@@ -1391,7 +1399,6 @@ export component Trial inherits Window {
         options-open=false;
         dismiss-find();
         cancel-peek();
-        toolbar.cancel-search();
         suspend-cleanup();
         if cleanup-page==5 && board-open {lock-board();leave-board(-1);}
         cleanup-page=page;
@@ -1449,6 +1456,7 @@ export component Trial inherits Window {
         if Board.confirm {Board.confirm = false;return;}
         if board-open { if !private-mode {Board.back();} return; }
         if (find-open) { dismiss-find(); }
+        else if SeriesHub.directory {SeriesHub.directory=false;keys.focus();}
         else if Av.shown {Av.back();keys.focus();}
         else if (work-dialog) {
             if mouse && work-view.model-open && !work-view.enlarged {
@@ -1493,8 +1501,6 @@ export component Trial inherits Window {
         else if VideoControls.expanded {leave-fullscreen();}
         else if (current >= 0 && info-open) { toggle-info(); }
         else if (current >= 0) { close-viewer(); }
-        else if (group-index.editing) { keys.focus(); }
-        else if (toolbar.editing) { toolbar.cancel-search(); }
         else if (info-open) { toggle-info(); }
         else if (marked-count > 0) { clear-selection(); }
         else if (!private-mode && !loading && indexed && group-id != "") {
@@ -1661,7 +1667,7 @@ export component Trial inherits Window {
                 if (event.text == "+") { root.magnify(1.25); return accept; }
                 if (event.text == "-") { root.magnify(0.8); return accept; }
             } else {
-                if (event.modifiers.control && (event.text == "f" || event.text == "F")) { toolbar.focus-search(); return accept; }
+                if (event.modifiers.control && (event.text == "f" || event.text == "F")) { root.search-here(); return accept; }
                 if (event.modifiers.control && event.text == Key.PageDown) { root.scroll-to(root.scroll-position + grid.height); return accept; }
                 if (event.modifiers.control && event.text == Key.PageUp) { root.scroll-to(root.scroll-position - grid.height); return accept; }
                 if (event.text == Key.Escape) {
@@ -1696,7 +1702,11 @@ export component Trial inherits Window {
                             (root.marked-count > 0 || root.selected >= 0) {
                         let focus = root.marked-count > 0 ? -1 : root.selected;
                         if event.text == Key.Delete {root.asset-command("trash",focus); return accept;}
-                        if event.text == "c" || event.text == "C" {root.asset-command("character",focus); return accept;}
+                        if event.text == "c" || event.text == "C" {
+                            root.info-open=true;
+                            let replace=root.in-series && (SeriesHub.current.kind=="character" || SeriesHub.current.kind=="extras");
+                            root.asset-command(replace?"character-correct":"character",focus);return accept;
+                        }
                         if event.text == "f" || event.text == "F" {
                             let liked = focus < 0 ? AssetActions.all-liked(root.marked-indices,root.likes) : root.likes[focus];
                             root.asset-command(liked ? "unlike" : "like",focus);
@@ -1905,6 +1915,7 @@ export component Trial inherits Window {
             if !root.private-mode: FolderIndex {
                 x: 0px; y: 0px; width: sidebar.width; height: parent.height;
                 shortcut(e) => {root.nav-key(e)}
+                search=>{root.open-find();if root.find-open {palette.local(2,"");}}
                 folders: IndexTree.sidebar(root.folders,IndexTree.groups); ready: root.folders-ready; failed: root.folders-error;
                 selected: root.in-series && SeriesHub.selected-group!="" ? "character-group:"+SeriesHub.selected-group : root.folder-id;
                 browsing: root.loading;
@@ -2054,7 +2065,7 @@ export component Trial inherits Window {
         safe-only: root.safe-only; available: !root.loading && !root.folder-saving;
         editable: root.allow-asset-edit;
         direct-only: root.direct-only;
-        scope(direct) => {toolbar.cancel-search(); toolbar.scope(direct);}
+        scope(direct) => {toolbar.scope(direct);}
         new-series => {Management.new-series(root.folder-id);}
         pick(i) => {root.pick-folder(i);}
         shortcut(e) => {root.nav-key(e)}
@@ -2095,7 +2106,6 @@ export component Trial inherits Window {
                 root.clear-selection();
                 root.info-open = false;
                 root.preferred-info = false;
-                toolbar.cancel-search();
                 keys.focus();
             }
         }
@@ -2255,7 +2265,6 @@ export component Trial inherits Window {
                     }
                     clicked => {
                         if moved-away {return;}
-                        toolbar.cancel-search();
                         root.choose(parent.index,toggle,range);
                         keys.focus();
                     }
@@ -2327,6 +2336,14 @@ export component Trial inherits Window {
         command(op) => {root.asset-command(op,-1);}
         shortcut(e) => {root.nav-key(e)}
     }
+    private property <bool> people-visible: series-shelf.visible && SeriesHub.directory && current < 0;
+    changed people-visible => {if !people-visible {SeriesHub.directory=false;}}
+    if root.people-visible: People {
+        x:grid.x; y:folder-shelf.y; width:grid.width; height:parent.height - self.y - 35px;
+        close=>{SeriesHub.directory=false;keys.focus();}
+        search=>{root.open-find();}
+        privacy=>{root.toggle-privacy();}
+    }
     if root.peeking: Rectangle {
         x: grid.x; y: grid.y; width: grid.width; height: grid.height;
         background: #0000007a;
@@ -2389,6 +2406,8 @@ export component Trial inherits Window {
         selected: root.info-index >= 0 || root.multi-info; viewing: root.current >= 0;
         masked: root.private-mode || (!root.multi-info && root.info-index >= 0 && root.info-index == root.masked-index);
         title: root.reveal-info ? root.titles[root.info-index] : "";
+        preview:root.reveal-info ? root.previews[root.info-index] : root.peek-image;
+        move-folder=>{root.asset-command("folder-move",root.multi-info ? -1 : root.info-index);}
         liked: root.reveal-info && root.likes[root.info-index];
         detail: root.reveal-info ? root.details[root.info-index] : {artist:"",handle:"",published:"",file:"",collected:"",filename:"",kind:""};
         close-panel => { root.toggle-info(); }
@@ -2399,9 +2418,11 @@ export component Trial inherits Window {
         open-marked(i) => {root.subset-position = i; root.open-at(root.marked-indices[i]);}
         clear-marks => {root.clear-selection(); keys.focus();}
         toggle-like => {root.asset-command(root.likes[root.info-index] ? "unlike" : "like",root.info-index);}
-        classification: root.in-series && SeriesHub.editable && SeriesHub.filter != "excluded" && !root.post-mode && !root.series-loading;
+        classification: root.allow-asset-edit && !root.safe-only && !root.private-mode && (!root.in-series || (SeriesHub.editable && SeriesHub.filter != "excluded")) && !root.post-mode && !root.series-loading && !root.loading;
         classify(op,id) => {
-            if root.reveal-info && root.facts-owner == root.info-index {
+            if root.multi-info {
+                AssetActions.character-source(op,root.marked-indices,id);
+            } else if root.reveal-info && root.facts-owner == root.info-index {
                 if op=="character-edit" {SeriesHub.revise(id);}
                 else {AssetActions.character-source(op,[root.info-index],id);}
             }
@@ -2459,6 +2480,7 @@ export component Trial inherits Window {
         AssetActions.op == "trash" || AssetActions.op == "restore" || AssetActions.op == "album-remove" || AssetActions.op == "album-add");
     if root.quick-save: TouchArea { scroll-event(_) => {return accept;} }
     if AssetActions.op != "" && !root.quick-save && !root.private-mode: AssetDialog {
+        estimate:AssetActions.correcting-rows.length==1 && AssetActions.correcting-rows[0]==root.info-index && !root.multi-info && root.in-series && root.facts-owner==root.info-index && root.facts.class-state=="estimated" && root.facts.class-target==AssetActions.correcting;
         privacy => {root.toggle-privacy();}
     }
     if Management.op != "" && !root.private-mode: ManagementLayer {
@@ -2892,6 +2914,10 @@ export component Trial inherits Window {
     palette := Palette {
         x: 0px; y: 0px; width: root.width; height: root.height;
         visible: root.find-open;
+        context:root.grid-visible && !root.overview-open;
+        context-name:root.in-series && !SeriesHub.at-root ? SeriesHub.current.name :
+            root.indexed ? root.group-name : root.folder-name!="" ? root.folder-name : "현재 위치";
+        range-mode <=> root.find-range;
         rows: root.find-rows; loading: root.find-loading; failed: root.find-failed;
         search(q,scope) => {root.find(q,scope);}
         pick(i,excluded) => {root.accept-find(i,excluded);}

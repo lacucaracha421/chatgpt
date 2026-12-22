@@ -157,3 +157,51 @@ pub fn tags(root: &Path, id: &str, safe_only: bool) -> Result<Vec<Tag>, String> 
     rows.collect::<Result<_, _>>()
         .map_err(|_| CATALOG_ERROR.into())
 }
+
+/// Searchable traits from the displayed portrait, respecting manual tag edits.
+pub(super) fn appearance(
+    db: &rusqlite::Connection,
+    entries: &mut [super::SeriesEntry],
+) -> rusqlite::Result<()> {
+    let ids: Vec<_> = entries
+        .iter()
+        .filter(|e| !e.is_group && !e.extras)
+        .filter_map(|e| e.covers.first().map(|c| &c.id))
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let source = visible("asset_id IN (SELECT value FROM json_each(?1))", "?2");
+    let mut q = db.prepare(&format!("SELECT asset_id,tag FROM ({source})"))?;
+    let mut tags = std::collections::HashMap::<String, String>::new();
+    let mut rows = q.query((serde_json::to_string(&ids).unwrap_or_default(), DICTIONARY))?;
+    while let Some(row) = rows.next()? {
+        let word = match row.get::<_, String>(1)?.as_str() {
+            "black_hair" => "흑발",
+            "white_hair" => "백발",
+            "blonde_hair" => "금발",
+            "silver_hair" => "은발",
+            "brown_hair" => "갈색",
+            "pink_hair" => "분홍",
+            "red_hair" => "빨강",
+            "blue_hair" => "파랑",
+            "green_hair" => "초록",
+            "purple_hair" => "보라",
+            "short_hair" => "단발",
+            "long_hair" => "긴머리",
+            "twintails" => "양갈래",
+            "hat" => "모자",
+            "glasses" => "안경",
+            "scarf" => "목도리",
+            "headphones" => "헤드폰",
+            _ => continue,
+        };
+        tags.entry(row.get(0)?).or_default().push_str(word);
+    }
+    for entry in entries {
+        if let Some(words) = entry.covers.first().and_then(|c| tags.get(&c.id)) {
+            entry.appearance.clone_from(words);
+        }
+    }
+    Ok(())
+}

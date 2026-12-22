@@ -7,14 +7,19 @@ import { FolderDrag, Folder, IndexTree, IndexScroll } from "folder_index.slint";
 
 export struct SeriesCard {
     id:string, name:string, kind:string, count:int, cover:image, mosaic:[image],
-    manual:bool, enabled:bool, references:int, group-id:string, description:string, thumbnail-id:string,
+    manual:bool, enabled:bool, references:int, group-id:string, description:string, appearance:string, thumbnail-id:string,
 }
 export struct SeriesOption {
     id:string, name:string, cover:image, checked:bool, blocked:bool,
     left:float, top:float, span-x:float, span-y:float,
 }
 
+export struct RosterRow { title:string, group-id:string, members:[int], top:int, extent:int }
 export global SeriesHub {
+    in-out property <bool> directory;
+    in-out property <[int]> visible-members;
+    pure callback window-members([RosterRow],int,int) -> [int];
+    pure callback roster([SeriesCard],int,int,string,string,int) -> [RosterRow];
     in property <[SeriesCard]> cards;
     in-out property <int> shelf-rows: 1; // 0: 접기, 1: 1줄, 2: 2줄
     in property <[string]> folder-ids;
@@ -73,7 +78,7 @@ export global SeriesHub {
     in property <int> unclassified;
     in property <int> confirmed;
     in property <int> estimated;
-    in-out property <bool> show-marks: true;
+    in-out property <bool> show-marks;
     in property <[string]> marks;
     in property <bool> can-undo;
     callback classify(string);  // op "scan","undo","accept","reject","extra","clear","pick"
@@ -176,7 +181,7 @@ export component SeriesToolbar inherits Rectangle {
     private property <bool> crumb-shown: root.detail && !root.compact;
     init => { SeriesHub.series-crumb-visible = root.crumb-shown; }
     changed crumb-shown => { SeriesHub.series-crumb-visible = root.crumb-shown; }
-    private property <string> name: detail ? (SeriesHub.current.kind == "extras" ? "미등록" : SeriesHub.current.name) : SeriesHub.name;
+    private property <string> name: detail ? (SeriesHub.current.kind == "extras" ? "기타" : SeriesHub.current.name) : SeriesHub.name;
     private property <int> count: detail ? matching : SeriesHub.total;
     clip:true;
     in property <[Folder]> folders;
@@ -184,7 +189,7 @@ export component SeriesToolbar inherits Rectangle {
     callback shortcut(KeyEvent) -> EventResult;
     private property <[int]> parents:IndexTree.ancestors(folders,SeriesHub.series-key);
     private property <bool> show-organize: SeriesHub.editable || SeriesHub.excluded > 0 || SeriesHub.filter == "excluded";
-    private property <bool> has-pending: SeriesHub.editable && SeriesHub.confirm-count > 0;
+    private property <bool> has-pending: false;
     private property <length> right-edge: show-organize ? organize.x : SeriesHub.editable ? add.x : root.width;
     private property <length> crumb-limit:min(174px,max(0px,(right-edge - 174px)/max(1, (ancestor.visible ? 1 : 0) + (series.visible ? 1 : 0) + (group.visible ? 1 : 0))));
     ancestor := SeriesCrumb {
@@ -231,7 +236,7 @@ export component SeriesToolbar inherits Rectangle {
         x:SeriesHub.editable ? add.x - self.width - 6px : root.width - self.width;
         y:10px; height:32px;
         width:!root.show-organize ? 0px : root.compact ? (root.has-pending ? 58px : 34px) : (root.has-pending ? 104px : 74px);
-        label:"정리" + (root.has-pending ? " " + SeriesHub.number(SeriesHub.confirm-count) : ""); icon-only:true;
+        label:"정리"; icon-only:true;
         icon:"M1 9L3 3H13L15 9V13H1Z M1 9H5L6 11H10L11 9H15";
         active:SeriesHub.dialog=="series-organize"; busy:!root.available;
         Rectangle {
@@ -269,14 +274,12 @@ export component SeriesMenu inherits Rectangle {
     callback privacy();
     private property <bool> help:SeriesHub.dialog=="series-help";
     private property <bool> add:SeriesHub.dialog=="series-add";
-    private property <int> rows:add ? (SeriesHub.filter=="excluded" ? 1 : 2) : 4;
+    private property <int> rows:add ? (SeriesHub.filter=="excluded" ? 1 : 2) : 2;
     private property <int> cursor: -1;
     init => { keys.focus(); }
     pure function row-enabled(i:int) -> bool {
         if add { return true; }
-        if i == 0 { return SeriesHub.editable && SeriesHub.confirm-count != 0; }
-        if i == 1 { return SeriesHub.editable && !SeriesHub.saving; }
-        if i == 2 { return SeriesHub.editable; }
+        if i == 0 { return SeriesHub.editable && !SeriesHub.saving; }
         return true;
     }
     function dismiss() {SeriesHub.close();root.finished();}
@@ -288,9 +291,7 @@ export component SeriesMenu inherits Rectangle {
             if i==0 {SeriesHub.compose(false);}
             else {SeriesHub.ask("group-create");}
         }
-        else if i==0 {Organizer.open("confirm",SeriesHub.series-key);}
-        else if i==1 {SeriesHub.classify("scan");}
-        else if i==2 {Organizer.open("suggest",SeriesHub.series-key);}
+        else if i==0 {SeriesHub.classify("scan");}
         else {SeriesHub.select("excluded","");}
     }
     function handle(e:KeyEvent) -> EventResult {
@@ -312,7 +313,7 @@ export component SeriesMenu inherits Rectangle {
         x:clamp(SeriesHub.anchor-x - (root.help ? 0px : self.width),6px,root.width - self.width - 6px);
         y:clamp(SeriesHub.anchor-y + 5px,6px,root.height - self.height - 6px);
         width:root.help ? 366px : root.add ? 186px : 244px;
-        height:root.help ? 204px : root.add ? root.rows*34px + 12px : 4*34px + 9px + 12px;
+        height:root.help ? 204px : root.rows*34px + 12px;
         background:Graphite.panel; border-width:1px; border-color:Graphite.strong; border-radius:Graphite.dialog-radius;
         drop-shadow-blur:16px; drop-shadow-offset-y:5px; drop-shadow-color:#00000040;
         if root.help: VerticalLayout {
@@ -323,30 +324,20 @@ export component SeriesMenu inherits Rectangle {
                 "확정 · 캐릭터가 확정된 이미지",
                 "추정 · 자동 분류로 추정한 이미지",
                 "미분류 · 캐릭터가 지정되지 않은 이미지",
-                "미등록 · 기존 미등록 분류의 이미지"
+                "기타 · 기존 기타 분류의 이미지"
             ]: Text {
                 text:line; wrap:word-wrap; font-size:Graphite.label; color:Graphite.secondary;
             }
         }
-        if !root.help && !root.add: Rectangle {
-            x:10px; y:6px + 3*34px + 4px; width:parent.width - 20px; height:1px; background:Graphite.border;
-        }
         for i in root.help ? 0 : root.rows: Action {
             private property <string> row-title: root.add ? (i==0 ? "캐릭터 만들기" : "그룹 만들기") :
-                i==0 ? "확인" : i==1 ? "유사 이미지 모으기" : i==2 ? "새 캐릭터 제안" : "제외함";
-            private property <string> row-count: root.add ? "" :
-                i==0 ? (SeriesHub.confirm-count < 0 ? "" : SeriesHub.number(SeriesHub.confirm-count)) :
-                i==1 ? "" :
-                i==2 ? (SeriesHub.proposal-count > 0 ? SeriesHub.number(SeriesHub.proposal-count) : "") :
-                (SeriesHub.excluded >= 0 ? SeriesHub.number(SeriesHub.excluded) : "");
-            private property <string> row-icon: root.add ? "" :
-                i==0 ? "M2 8L6 12L14 4" :
-                i==1 ? "M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M11.5 9V14 M9 11.5H14" :
-                i==2 ? "M5 5A3 3 0 1 1 11 5A3 3 0 1 1 5 5 M1 14Q2 9 7 9 M12 8V14 M9 11H15" :
+                i==0 ? "유사 이미지 모으기" : "제외함";
+            private property <string> row-count: !root.add && i==1 && SeriesHub.excluded >= 0 ? SeriesHub.number(SeriesHub.excluded) : "";
+            private property <string> row-icon: i==0 ? "M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M11.5 9V14 M9 11.5H14" :
                 "M8 2A6 6 0 1 0 8 14A6 6 0 1 0 8 2 M4 4L12 12";
-            x:6px; y:6px + i*34px + (!root.add && i==3 ? 9px : 0px); width:parent.width - 12px; height:34px;
+            x:6px; y:6px + i*34px; width:parent.width - 12px; height:34px;
             label:row-title + (row-count != "" ? " · " + row-count : "");
-            active:!root.add && i==3 && SeriesHub.filter=="excluded";
+            active:!root.add && i==1 && SeriesHub.filter=="excluded";
             enabled:root.row-enabled(i);
             icon-only:true;
             if root.cursor == i && root.row-enabled(i): Rectangle {
@@ -406,15 +397,15 @@ export component SeriesShelf inherits Rectangle {
     private property <[int]> children: SeriesHub.at-root && has-heading ? SeriesHub.folder-indices(folders, SeriesHub.folder-ids) : [];
     private property <int> card-count: SeriesHub.cards.length + children.length;
     private property <bool> has-cards: has-heading && (card-count > 0 || SeriesHub.staging);
-    private property <bool> can-expand-two: card-count * stride - 12px > viewport;
+    private property <bool> can-expand-two: card-count * stride - 10px > viewport;
     private property <int> effective-rows: !has-cards ? 0
         : SeriesHub.shelf-rows == 2 ? (can-expand-two ? 2 : 1)
         : clamp(SeriesHub.shelf-rows, 0, 1);
     private property <int> row-count: effective-rows == 2 ? 2 : 1;
     private property <int> col-count: effective-rows == 2 ? ceil(card-count / 2) : card-count;
-    private property <length> row-pitch: 142px;
+    private property <length> row-pitch: 96px;
     private property <length> bar-height: 44px;
-    private property <length> track-height: effective-rows == 2 ? 284px : effective-rows == 1 ? 142px : 0px;
+    private property <length> track-height: effective-rows == 2 ? 192px : effective-rows == 1 ? 96px : 0px;
     private property <bool> show-suggestions: detail && current.kind == "extras" && SeriesHub.editable && SeriesHub.suggestions.length > 0;
     private property <length> suggestion-scroll;
     out property <length> travel: 0px;
@@ -423,8 +414,8 @@ export component SeriesShelf inherits Rectangle {
 
     private property <length> viewport: max(0px, self.width - 32px);
     private property <length> scroll;
-    private property <length> stride: 162px;
-    private property <length> limit: max(0px, root.col-count * stride - 12px - viewport);
+    private property <length> stride: 82px;
+    private property <length> limit: max(0px, root.col-count * stride - 10px - viewport);
     private property <length> offset: clamp(scroll, 0px, limit);
     private property <int> first-col: floor(offset / stride);
     private property <int> end-col: min(root.col-count, ceil((offset + viewport) / stride));
@@ -444,7 +435,7 @@ export component SeriesShelf inherits Rectangle {
         rows: effective-rows
     };
     function load() {
-        if self.visible && effective-rows > 0 && end > first {
+        if self.visible && !SeriesHub.directory && effective-rows > 0 && end > first {
             SeriesHub.visible-range(first, min(end, SeriesHub.cards.length));
         }
         if self.visible && children.length > 0 {
@@ -453,6 +444,8 @@ export component SeriesShelf inherits Rectangle {
         }
     }
     init => { load(); }
+    private property <bool> listing: SeriesHub.directory;
+    changed listing => { if !listing { load(); } }
     changed range => { load(); }
     changed shelf-scope => { suggestion-scroll = 0px; scroll = 0px; cursor = 0; drag.cancel(); }
     changed effective-rows => { scroll = clamp(scroll, 0px, limit); drag.cancel(); }
@@ -490,7 +483,7 @@ export component SeriesShelf inherits Rectangle {
     function point(i:int) {
         cursor = clamp(i, 0, max(0, root.card-count - 1));
         let col = effective-rows == 2 ? floor(cursor / 2) : cursor;
-        scroll = clamp(offset, max(0px, (col + 1) * stride - 12px - viewport), col * stride);
+        scroll = clamp(offset, max(0px, (col + 1) * stride - 10px - viewport), col * stride);
     }
     focus := FocusScope {
         width: 0px; enabled: root.ready && root.effective-rows > 0;
@@ -515,7 +508,6 @@ export component SeriesShelf inherits Rectangle {
         }
     }
 
-    // Row 1: Clean 44px bar (pure scope filter on left, icon-only 0/1/2-row toggle on right)
     if root.leaving-group: Rectangle {
         x: 16px; y: 6px; width: root.viewport; height: 32px;
         background: root.take-out ? Graphite.accent : Graphite.control;
@@ -527,145 +519,40 @@ export component SeriesShelf inherits Rectangle {
     }
     if !root.leaving-group: Rectangle {
         x: 16px; y: 0px; width: root.viewport; height: root.bar-height;
-        private property <bool> compact-tools: root.viewport < (root.show-undo ? 764px : 660px);
-        private property <length> mark-w: compact-tools ? 34px : 94px;
-        private property <length> undo-w: !root.show-undo ? 0px : compact-tools ? 34px : 94px;
-        private property <length> right-w: (undo-w > 0px ? undo-w + 6px : 0px) + mark-w + (root.switch-w > 0px ? root.switch-w + 6px : 0px);
-        private property <length> excluded-w: !root.in-group && root.excluded-active ? 84px : 0px;
-        private property <length> left-limit: max(0px, self.width - right-w - 10px - (excluded-w > 0px ? excluded-w + 8px : 0px));
-
-        // Inside a group: quick back (only when series crumb is hidden) + 그룹 전체
-        if root.in-group: HorizontalLayout {
-            x: 0px; y: 6px; width: parent.left-limit; height: 32px; spacing: 6px; alignment: start;
-            if !SeriesHub.series-crumb-visible: Action {
-                width: 76px; height: 32px; label: "전체로"; icon: "M10 3L5 8L10 13"; busy: !root.ready;
-                trigger => { SeriesHub.select("all", ""); }
-                shortcut(e) => { root.shortcut(e) }
-            }
-            Action {
-                width: 84px; height: 32px; label: "그룹 전체"; checkable: true;
-                active: root.current.kind == "group"; busy: !root.ready;
-                trigger => { SeriesHub.select("group", root.group-id); }
-                shortcut(e) => { root.shortcut(e) }
-            }
-        }
-
-        // At series root or root character: single row scope filters (전체 / 확정 / 추정 / 미분류 / 엑스트라)
-        if !root.in-group: HorizontalLayout {
-            private property <length> track-limit: parent.left-limit;
-            x: 0px; y: 6px; width: parent.left-limit + (parent.excluded-w > 0px ? parent.excluded-w + 8px : 0px); height: 32px; spacing: 8px; alignment: start;
-            scope-track := SegmentTrack {
-                framed: true; height: 32px;
-                private property <int> seg-count: root.extras-visible ? 5 : 4;
-                width: min(parent.track-limit, seg-count * 90px + 6px);
-                private property <length> step: max(1px, (self.width - 6px) / seg-count);
-                for item[i] in [
-                    {id: "all", name: "전체", count: SeriesHub.total},
-                    {id: "confirmed", name: "확정", count: SeriesHub.confirmed},
-                    {id: "estimated", name: "추정", count: SeriesHub.estimated},
-                    {id: "unclassified", name: "미분류", count: SeriesHub.unclassified},
-                    {id: "extras", name: "엑스트라", count: SeriesHub.extras}
-                ]: seg := Action {
-                    visible: i != 4 || root.extras-visible;
-                    x: 3px + i * parent.step; y: 3px; width: parent.step; height: 26px;
-                    private property <int> amount: self.active && root.matching >= 0 && !SeriesHub.staging ? root.matching : item.count;
-                    private property <bool> tight: self.width < 66px;
-                    private property <bool> show-count: self.width >= 70px && self.amount >= 0;
-                    private property <bool> on: i == 0
-                        ? (SeriesHub.at-root && SeriesHub.filter == "all")
-                        : i == 4 ? (SeriesHub.filter == "extras")
-                        : (SeriesHub.at-root && SeriesHub.filter == item.id);
-                    label: item.name + (self.amount < 0 ? "" : " " + SeriesHub.number(self.amount)); icon-only: true;
-                    checkable: true; active: on; busy: !root.ready;
-                    HorizontalLayout {
-                        alignment: center; spacing: 4px;
-                        Text {
-                            text: item.name;
-                            font-size: seg.tight ? Graphite.caption : Graphite.meta;
-                            font-weight: seg.active ? 600 : 500;
-                            color: seg.active ? Graphite.ink : Graphite.muted;
-                            vertical-alignment: center; overflow: elide;
-                        }
-                        if seg.show-count: Text {
-                            text: SeriesHub.number(seg.amount); font-size: Graphite.caption; font-weight: 500;
-                            color: seg.active ? Graphite.secondary : Graphite.faint;
-                            vertical-alignment: center;
-                        }
-                    }
-                    trigger => { SeriesHub.select(item.id, ""); }
-                    shortcut(e) => { root.shortcut(e) }
+            HorizontalLayout {
+                x:0px; y:6px; height:30px; width:parent.width - 38px; spacing:5px; alignment:start;
+                Action {
+                    label: "그림 " + SeriesHub.number(root.matching); width:92px;
+                    active: true; busy: !root.ready;
+                    trigger => {root.toggle(true);}
+                    shortcut(e)=>{root.shortcut(e)}
+                }
+                Action {
+                    width:94px; label:"인물 " + SeriesHub.number(SeriesHub.member-count) + "명";
+                    busy:!root.ready; trigger=>{SeriesHub.directory=true;}
+                    shortcut(e)=>{root.shortcut(e)}
+                }
+                if root.detail || root.excluded-active: Action {
+                    label:root.in-group ? "그룹 전체" : "시리즈 전체"; width:94px;
+                    busy:!root.ready; trigger=>{SeriesHub.back();}
+                    shortcut(e)=>{root.shortcut(e)}
+                }
+                if root.viewport>470px && SeriesHub.editable && !root.excluded-active: Action {
+                    label:"새 캐릭터"; width:104px; busy:!root.ready;
+                    icon:"M8 2V14 M2 8H14";trigger=>{SeriesHub.compose(false);}
+                    shortcut(e)=>{root.shortcut(e)}
                 }
             }
-            if root.excluded-active: Action {
-                width: 84px; height: 32px; label: "제외함 해제"; active: true; icon-only: true; busy: !root.ready;
-                Rectangle {
-                    border-radius: Graphite.control-radius; border-width: 1px; border-color: Graphite.strong;
-                    background: parent.highlighted ? Graphite.hover : Graphite.selected;
-                    Text {
-                        x: 10px; width: parent.width - 28px; text: "제외함";
-                        font-size: Graphite.meta; font-weight: 600; color: Graphite.ink;
-                        vertical-alignment: center; overflow: elide;
-                    }
-                    Path {
-                        x: parent.width - 18px; y: 10px; width: 12px; height: 12px; viewbox-width: 16; viewbox-height: 16;
-                        fill: transparent; stroke: Graphite.secondary; stroke-width: 1.6px;
-                        commands: "M3 3L13 13 M13 3L3 13";
-                    }
-                }
-                trigger => { SeriesHub.select("all", ""); }
-                shortcut(e) => { root.shortcut(e) }
+            if root.has-cards: Action {
+                x:parent.width - 30px; y:7px; width:30px; height:28px;
+                label:root.effective-rows>0 ? "인물 접기" : "인물 펼치기";icon-only:true;
+                icon:root.effective-rows>0?"M3 10L8 5L13 10":"M3 5L8 10L13 5";
+                trigger=>{SeriesHub.shelf-rows=root.effective-rows>0 ? 0 : 1;root.toggle(SeriesHub.shelf-rows>0);}
+                shortcut(e)=>{root.shortcut(e)}
             }
-        }
-
-        // Right: undo + classification mark toggle + 0/1/2 row filmstrip height toggle
-        if root.show-undo: SegmentTrack {
-            x: mark-box.x - self.width - 6px; y: 6px; framed: true;
-            width: parent.undo-w; height: 32px;
-            Action {
-                x: 3px; y: 3px; width: parent.width - 6px; height: 26px;
-                label: "실행 취소"; icon: "M4 6H10A4 4 0 1 1 10 14H6 M6 3L3 6L6 9";
-                icon-only: parent.width < 60px;
-                busy: !root.ready || SeriesHub.saving;
-                trigger => { SeriesHub.classify("undo"); }
-                shortcut(e) => { root.shortcut(e) }
-            }
-        }
-        mark-box := SegmentTrack {
-            x: parent.width - root.switch-w - (root.switch-w > 0px ? 6px : 0px) - self.width; y: 6px; framed: true;
-            width: parent.mark-w; height: 32px;
-            Action {
-                x: 3px; y: 3px; width: parent.width - 6px; height: 26px;
-                checkable: true; active: SeriesHub.show-marks;
-                label: "분류 표시"; icon: "M2 3H8L14 9L8 15L2 9Z M5.5 6.5H6.5V7.5H5.5Z";
-                icon-only: parent.width < 60px;
-                busy: !root.ready;
-                trigger => { SeriesHub.show-marks = !SeriesHub.show-marks; }
-                shortcut(e) => { root.shortcut(e) }
-            }
-        }
-        if root.has-cards: SegmentTrack {
-            x: parent.width - self.width; y: 6px; framed: true;
-            width: root.switch-w; height: 32px;
-            for mode[mi] in [
-                {rows: 0, label: "캐릭터 접기", icon: "M2.5 4H13.5 M5 10.5L8 7.5L11 10.5"},
-                {rows: 1, label: "1줄 보기", icon: "M2 4.5H7V11.5H2Z M9 4.5H14V11.5H9Z"},
-                {rows: 2, label: "2줄 펼치기", icon: "M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 9H14V14H9Z"}
-            ]: Action {
-                visible: mi != 2 || root.can-expand-two;
-                x: 3px + mi * 28px; y: 3px; width: 28px; height: 26px;
-                icon-only: true; label: mode.label; icon: mode.icon;
-                checkable: true; active: root.effective-rows == mode.rows;
-                busy: !root.ready;
-                trigger => {
-                    SeriesHub.shelf-rows = mode.rows;
-                    root.toggle(mode.rows > 0);
-                }
-                shortcut(e) => { root.shortcut(e) }
-            }
-        }
     }
 
-    // Row 2: 1-row or 2-row horizontal filmstrip (existing 150x132 card size)
+    // Row 2: 1-row or 2-row horizontal filmstrip (compact cards)
     if root.effective-rows > 0: Rectangle {
         x: 16px; y: root.bar-height; width: root.viewport; height: root.track-height; clip: true;
 
@@ -693,9 +580,9 @@ export component SeriesShelf inherits Rectangle {
             private property <bool> marked: (root.effective-rows == 1 ? drag.hovered == slot : hit2.has-hover) || (focus.has-focus && root.cursor == slot);
             x: card-col * root.stride - root.offset;
             y: card-row * root.row-pitch;
-            width: 150px; height: 132px;
+            width: 72px; height: 90px;
             accessible-role: button;
-            accessible-label: (item.kind == "extras" ? "미등록" : item.name) + " 열기" + (item.count < 0 ? "" : " " + item.count + "장");
+            accessible-label: (item.kind == "extras" ? "기타" : item.name) + " 열기" + (item.count < 0 ? "" : " " + item.count + "장");
             accessible-enabled: root.navigable;
             accessible-action-default => { root.open(slot, false); }
             opacity: root.effective-rows == 1 && drag.dragging && drag.source == slot ? 0.5 : 1;
@@ -705,7 +592,7 @@ export component SeriesShelf inherits Rectangle {
                 width: 2px; background: Graphite.accent;
             }
             Rectangle {
-                y: 0px; height: 106px; background: Graphite.surface; border-radius: Graphite.mark-radius; clip: true;
+                x: 8px; y: 0px; width:56px; height:56px; background: Graphite.surface; border-radius: Graphite.mark-radius; clip: true;
                 if item.cover.width > 0 && item.mosaic.length == 0: Image { source: item.cover; width: 100%; height: 100%; image-fit: cover; }
                 for shot[n] in item.mosaic: Image {
                     private property <bool> triple: item.mosaic.length == 3;
@@ -737,37 +624,18 @@ export component SeriesShelf inherits Rectangle {
                     background: Graphite.accent; border-radius: Graphite.mark-radius;
                     Text { text: "제안"; color: Graphite.on-accent; horizontal-alignment: center; vertical-alignment: center; font-size: Graphite.meta; }
                 }
-                if marked && !child && item.kind != "extras": Rectangle {
-                    x: parent.width - 36px; y: 4px; width: 32px; height: 30px; background: Graphite.bg; border-radius: Graphite.control-radius;
-                    Path {
-                        width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
-                        fill: transparent; stroke: Graphite.ink; stroke-width: 1.5px;
-                        commands: "M10 3L13 6M3 10L11 2L14 5L6 13L2 14Z";
-                    }
-                }
-            }
-            Path {
-                x: 0px; y: 113px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
-                stroke: active ? Graphite.ink : Graphite.secondary; stroke-width: 1.4px; fill: transparent;
-                commands: item.kind == "folder" || item.kind == "extras" ? "M1 3H6L8 5H15V13H1Z"
-                    : item.kind != "group" && item.kind != "series" ? "M5 5A3 3 0 1 1 11 5A3 3 0 1 1 5 5 M2 14C2 8 14 8 14 14Z"
-                    : "M2 5A2.5 2.5 0 1 1 7 5A2.5 2.5 0 1 1 2 5 M9 5A2.5 2.5 0 1 1 14 5A2.5 2.5 0 1 1 9 5 M1 14C1 8 8 8 8 14 M8 14C8 8 15 8 15 14";
-            }
-            total := Text {
-                x: parent.width - self.width; y: 110px; height: 22px; width: min(self.preferred-width, 90px);
-                text: item.count < 0 ? "" : SeriesHub.number(item.count) + "장"; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
             }
             Text {
-                x: 20px; y: 110px; height: 22px; width: max(0px, total.x - self.x - 4px);
-                text: item.kind == "extras" ? "미등록" : item.name;
-                color: Graphite.ink; font-size: Graphite.body; font-weight: active ? 700 : 500; overflow: elide; vertical-alignment: center;
+                x:0px; y:60px; height:30px; width:parent.width;
+                text: item.kind == "extras" ? "기타" : item.name;
+                color: active ? Graphite.ink : Graphite.secondary; font-weight: active ? 700 : 500;
+                horizontal-alignment:center; font-size:Graphite.meta; overflow:elide; wrap:char-wrap;
             }
             hit2 := TouchArea {
                 enabled: root.effective-rows == 2 && root.navigable;
                 mouse-cursor: pointer;
                 clicked => {
-                    let edit-btn = !child && item.kind != "extras" && self.mouse-y >= 4px && self.mouse-y <= 34px && self.mouse-x >= 114px;
-                    root.open(slot, edit-btn);
+                root.open(slot, false);
                 }
                 pointer-event(e) => {
                     if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
@@ -785,12 +653,12 @@ export component SeriesShelf inherits Rectangle {
 
     // 1-row drag-and-drop & horizontal wheel handler
     drag := FolderDrag {
-        x: 16px; y: root.bar-height; width: root.viewport; height: 132px; horizontal: true;
+        x: 16px; y: root.bar-height; width: root.viewport; height: 90px; horizontal: true;
         enabled: root.effective-rows == 1 && root.navigable;
-        stride: root.stride; span: 150px; offset: root.offset; count: root.card-count; limit: root.limit;
+        stride: root.stride; span: 72px; offset: root.offset; count: root.card-count; limit: root.limit;
         siblings(a, b) => { root.siblings(a, b) }
         move-to(value) => { root.scroll = value; }
-        tap(i, toggle) => { root.open(i, i < SeriesHub.cards.length && SeriesHub.cards[i].kind != "extras" && self.mouse-y >= 4px && self.mouse-y <= 34px && self.mouse-x + root.offset - i * root.stride >= self.span - 36px); }
+        tap(i, toggle) => { root.open(i,false); }
         context(i, x, y) => { root.open(i, true); }
         lift(i) => { root.cursor = i; focus.focus(); }
         transfer-ready: root.take-out || root.into-group >= 0;
@@ -1251,7 +1119,7 @@ export component SeriesDialog inherits Rectangle {
             Rectangle {y:114px; height:1px; background:Graphite.border;}
             SeriesButton {x:0px; y:124px; width:132px; label:"시리즈 등록 해제"; enabled:SeriesHub.editable;
                 trigger=>{root.send("unregister-preview","","");} shortcut(e)=>{root.handle(e)}}
-            SeriesButton {x:138px; y:124px; width:116px; label:"미등록 추가"; enabled:SeriesHub.editable;
+            SeriesButton {x:138px; y:124px; width:116px; label:"기타 추가"; enabled:SeriesHub.editable;
                 trigger=>{root.send("extras",root.group-id,"");} shortcut(e)=>{root.handle(e)}}
         }
         if root.selection: VerticalLayout {
@@ -1636,7 +1504,7 @@ export component SeriesDialog inherits Rectangle {
             wrap:word-wrap; overflow:elide; font-size:Graphite.label; color:SeriesHub.problem != "" ? Graphite.danger : Graphite.muted;
             text:SeriesHub.problem != "" ? SeriesHub.problem :
                 root.group-editor ? (SeriesHub.group-count>0 ? "다른 그룹에 속한 캐릭터는 목록에서 제외됩니다." :
-                    root.group ? "구성원을 모두 빼도 그룹과 미등록 이미지는 유지됩니다." : "선택하지 않으면 미등록만 있는 그룹을 만듭니다.") :
+                    root.group ? "구성원을 모두 빼도 그룹과 기타 이미지는 유지됩니다." : "선택하지 않으면 기타만 있는 그룹을 만듭니다.") :
                 root.op == "manual" ? (root.group-id != "" ? SeriesHub.current.name + "   ·   " : "") + "선택한 이미지 " + SeriesHub.selection-count + "장으로 수동 캐릭터를 만듭니다." :
                 root.op == "create" ? (root.group-id != "" ? SeriesHub.current.name : SeriesHub.name) + "에 캐릭터를 만듭니다." :
                 root.op == "convert" ? "캐릭터 이름   " + root.item.name : "";

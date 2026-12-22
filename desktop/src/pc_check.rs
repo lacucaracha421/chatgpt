@@ -827,7 +827,7 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     delay(270).await;
     let editor = app.global::<super::Metadata>();
     capture(app, &folder.join("creator-panel.jpg"));
-    super::desktop_check::click(app, 1250., 174., slint::platform::PointerEventButton::Left);
+    super::desktop_check::click(app, 1250., 527., slint::platform::PointerEventButton::Left);
     delay(90).await;
     assert!(editor.get_editing());
     commit(app, "새 작가");
@@ -1955,7 +1955,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     let group = hub.get_groups().row_data(0).unwrap();
     // Before a first member joins, the bucket is the group's only destination.
     app.invoke_open_find();
-    commit(app, "주인공 미등록");
+    commit(app, "주인공 기타");
     press(app, Key::Return);
     wait_for(app, "Extras-only group", || {
         !app.get_find_open() && !app.get_loading()
@@ -1976,6 +1976,14 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     })
     .await;
     capture(app, &folder.join("series-shelf.jpg"));
+    click(app.get_sidebar_width() + 145., 73.);
+    wait_for(app, "series people", || {
+        hub.get_directory() && hub.get_visible_members().row_count() > 0
+    })
+    .await;
+    capture(app, &folder.join("series-people.jpg"));
+    press(app, Key::Escape);
+    assert!(!hub.get_directory());
     let expanded = app.get_grid_height();
     let scroll = (app.get_total_height() - app.get_unobscured_height()).clamp(0., 300.);
     app.invoke_scroll_to(300.);
@@ -2236,16 +2244,11 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     let card_x = |id: &str| {
         app.get_sidebar_width()
             + 16.
-            + 162.
-                * hub
-                    .get_cards()
-                    .iter()
-                    .position(|r| r.id == id)
-                    .unwrap() as f32
+            + 82. * hub.get_cards().iter().position(|r| r.id == id).unwrap() as f32
     };
     let x1 = card_x(first.id.as_str());
     let x2 = card_x(next.id.as_str());
-    super::desktop_check::drag_folder(app, (x1 + 40., 142.), (x2 + 112., 142.), true).await;
+    super::desktop_check::drag_folder(app, (x1 + 40., 142.), (x2 + 64., 142.), true).await;
     wait_for(app, "reorder within group", group_ready_after_save).await;
     assert_eq!(grouped(), [next.id.clone(), first.id.clone()]);
     async fn carry(app: &Trial, start: f32, x: f32, y: f32, path: &std::path::Path) {
@@ -2532,6 +2535,11 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     wait_for(app, "character picker", || !actions.get_busy()).await;
     assert!(actions.get_can_create(), "{}", actions.get_problem());
     capture(app, &folder.join("character-picker.jpg"));
+    let group_only = || actions.get_names().iter().any(|s| s.contains("이 그룹으로 지정"));
+    assert!(!group_only());
+    actions.invoke_character_command("quick".into(), 0);
+    assert!(group_only() && actions.get_choice().is_empty());
+    capture(app, &folder.join("character-picker-expanded.jpg"));
     actions.invoke_character_command("create".into(), -1);
     wait_for(app, "picker draft", || !promo.get_busy()).await;
     assert!(promo.get_ready(), "{}", promo.get_problem());
@@ -2647,7 +2655,9 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     commit(app, "푸른하늘");
     wait_for(app, "same name across series", || !app.get_find_loading()).await;
     let matches = app.get_find_rows();
-    assert_eq!(matches.row_count(), 2);
+    assert_eq!(app.get_find_range(), 2);
+    assert_eq!(matches.iter().filter(|row| row.character).count(), 2);
+    assert_eq!(matches.row_data(2).unwrap().kind, 1); // Global title search follows the people.
     let here = matches.row_data(0).unwrap();
     let there = matches.row_data(1).unwrap();
     assert_eq!(here.name, there.name);

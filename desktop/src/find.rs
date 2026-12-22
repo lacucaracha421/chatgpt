@@ -275,13 +275,22 @@ impl Search {
             .filter(|s| !s.is_empty())
             .collect();
         let assets = !app.get_home_open() && !app.get_comics_open() && !app.get_works_open();
+        let local = assets && app.get_find_range() == 1;
         let mut ranks = Vec::new();
         for (index, row) in self.entries.iter().enumerate() {
             if self.scope != 0 && self.scope != row.kind {
                 continue;
             }
+            if local && !matches!(row.kind, 6 | 7) {
+                continue;
+            }
             if key.is_empty() {
-                if let Some(position) = self.recent.iter().position(|i| *i == index) {
+                if let Some(position) = self
+                    .recent
+                    .iter()
+                    .position(|i| *i == index)
+                    .filter(|_| !assets)
+                {
                     ranks.push((position as i32, index));
                 } else if self.scope != 0 || row.kind == 5 {
                     ranks.push((RECENT_LIMIT as i32, index));
@@ -335,7 +344,12 @@ impl Search {
             }
             rows.push(MatchRow {
                 name: row.name.as_str().into(),
-                detail: if key.is_empty() && self.recent.contains(&index) {
+                detail: if assets
+                    && app.get_find_range() != 2
+                    && (row.kind == 6 || (row.kind == 7 && self.scope == 0))
+                {
+                    format!("현재 위치에서 필터링 · {}", row.detail).into()
+                } else if !assets && key.is_empty() && self.recent.contains(&index) {
                     format!("최근 · {}", row.detail).into()
                 } else {
                     match row.rank(&tag_key, &words).and_then(|(_, alias)| alias) {
@@ -343,7 +357,11 @@ impl Search {
                         None => row.detail.as_str().into(),
                     }
                 },
-                count: row.count,
+                count: if assets && app.get_find_range() != 2 && matches!(row.kind, 6 | 7) {
+                    -1
+                } else {
+                    row.count
+                },
                 kind: row.kind,
                 character: row
                     .series
@@ -357,7 +375,15 @@ impl Search {
                 name: if typed.is_empty() {
                     "모든 에셋 보기".into()
                 } else {
-                    format!("에셋에서 ‘{typed}’ 검색").into()
+                    format!(
+                        "{}에서 ‘{typed}’ 검색",
+                        if local {
+                            "현재 위치"
+                        } else {
+                            "모든 에셋"
+                        }
+                    )
+                    .into()
                 },
                 detail: "제목 · 파일명 · 작가".into(),
                 count: -1,
@@ -574,7 +600,14 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
                 )
             }
         };
-        if row.kind == 2 {
+        let assets = !app.get_home_open()
+            && !app.get_comics_open()
+            && !app.get_works_open()
+            && !app.get_overview_open();
+        let scope = state.borrow().scope;
+        if row.kind == 1 && assets && app.get_find_range() == 1 {
+            app.invoke_narrow_assets(id.into());
+        } else if row.kind == 2 {
             if app.get_loading() || app.get_catalog_error() {
                 return;
             }
@@ -606,14 +639,25 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
             }
         } else if row.kind == 9 {
             app.invoke_show_work(-1, id.into());
+        } else if row.kind == 7 && assets && scope == 0 {
+            let date = format!("저장일 {id}").into();
+            if app.get_find_range() == 2 {
+                app.invoke_visit(1, date, Default::default());
+            } else {
+                app.invoke_narrow_assets(date);
+            }
         } else if matches!(row.kind, 7 | 8) {
             app.invoke_show_home(id.into());
         } else if row.kind == 6 {
-            app.invoke_apply_tag(id.into(), row.name, excluded);
+            if assets && app.get_find_range() == 2 {
+                app.invoke_global_tag(id.into(), row.name, excluded);
+            } else {
+                app.invoke_apply_tag(id.into(), row.name, excluded);
+            }
         } else {
             app.invoke_visit(row.kind, id.into(), row.name);
         }
-        if let Some(key) = recent.filter(|_| !app.get_find_open()) {
+        if let Some(key) = recent.filter(|_| !assets && !app.get_find_open()) {
             remember(&app, &key);
         }
     });

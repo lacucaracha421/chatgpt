@@ -33,6 +33,10 @@ export component Palette inherits Rectangle {
     callback dismiss();
     callback privacy();
 
+    in property <bool> context;
+    in property <string> context-name;
+    in-out property <int> range-mode;
+    private property <length> range-height:context ? 36px : 0px;
     private property <int> scope;
     private property <int> cursor;
     private property <bool> queued;
@@ -51,9 +55,14 @@ export component Palette inherits Rectangle {
 
     public function begin() {
         field.text = "";
-        scope = 0;
+        scope = 0;range-mode=0;
         field.focus();
         refresh();
+    }
+    public function local(kind:int,value:string) {
+        range-mode=kind==1 ? 1 : 0;
+        field.text=kind==1 ? value : "";
+        switch-scope(kind);field.select-all();
     }
     public function works() {switch-scope(9);}
     function refresh() {
@@ -94,7 +103,10 @@ export component Palette inherits Rectangle {
         }
         if (event.text == Key.Escape) { queued = false; dismiss(); return accept; }
         if (event.text == Key.Tab || event.text == Key.Backtab) {
-            switch-scope(mod(scope + (event.modifiers.shift || event.text == Key.Backtab ? 10 : 1), 11));
+            if root.context && !event.modifiers.control {
+                range-mode=mod(range-mode+(event.modifiers.shift || event.text==Key.Backtab ? 2 : 1),3);
+                root.refresh();
+            } else {switch-scope(mod(scope + (event.modifiers.shift || event.text == Key.Backtab ? 10 : 1), 11));}
             return accept;
         }
         if (event.text == Key.Return) {
@@ -121,7 +133,7 @@ export component Palette inherits Rectangle {
     surface := Rectangle {
         x: (parent.width - self.width) / 2; y: min(parent.height * 0.12, 96px);
         width: min(640px, parent.width - 32px);
-        height: min(560px, parent.height - 2 * self.y, 168px + max(root.stride, root.extent));
+        height: min(560px, parent.height - 2 * self.y, 168px + root.range-height + max(root.stride, root.extent));
         border-radius: Graphite.dialog-radius; border-color: Graphite.light ? Graphite.strong : #49494f; border-width: 1px; background: Graphite.raised;
         drop-shadow-blur: 28px; drop-shadow-offset-y: 12px; drop-shadow-color: #00000055;
         TouchArea { clicked => { field.focus(); } scroll-event(_) => { return accept; } }
@@ -169,8 +181,20 @@ export component Palette inherits Rectangle {
             trigger => { root.switch-scope(i); }
             shortcut(event) => { root.handle-key(event) }
         }
+        if root.context: Rectangle {
+            x:17px;y:102px;height:32px;width:parent.width - 34px;
+            for opt[i] in ["자동",root.context-name,"전체"]:Action {
+                x:i==0 ? 0px : i==1 ? 60px : 222px; width:i==1 ? 158px : 56px;height:27px;
+                label:opt;active:root.range-mode==i;
+                trigger=>{root.range-mode=i;field.focus();root.refresh();}
+                shortcut(e)=>{root.handle-key(e)}
+            }
+            Text {x:286px;width:parent.width - self.x;height:27px;
+                text:root.range-mode==0?"이동은 전체 · 조건은 현재 위치":"검색 범위 전환  Tab";
+                color:Graphite.muted;font-size:Graphite.meta;horizontal-alignment:right;vertical-alignment:center;}
+        }
         list := Rectangle {
-            x: 9px; y: 105px; width: parent.width - 18px; height: parent.height - 168px;
+            x: 9px; y: 105px + root.range-height; width: parent.width - 18px; height: parent.height - 168px - root.range-height;
             clip: true;
             TouchArea {
                 visible: !root.failed;

@@ -194,62 +194,19 @@ export component Toolbar inherits Rectangle {
     in property <bool> private-mode;
     in property <bool> favorite;
     in property <bool> oldest;
-    private property <bool> requested;
     in property <string> query;
     in property <bool> loading;
-    out property <bool> editing: field.has-focus && !private-mode;
     callback apply(string, bool, bool);
     callback privacy();
     callback finished();
     callback global-search();
 
-    // Keep the committed filter in the host. Only expose it to the input
-    // while the gallery is visible, and discard unfinished edits on blur.
-    private property <string> committed: private-mode ? "" : query;
-    changed committed => { if (!editing) { field.text = committed; } }
-    changed editing => { if (!editing) { requested = false; field.text = committed; } }
-
-    public function focus-search() {
-        if (!private-mode && !loading) {
-            requested = true;
-            field.focus();
-            field.select-all();
-        }
-    }
-    public function cancel-search() {
-        if (field.has-focus) {
-            field.text = committed;
-            finished();
-        }
-    }
-    function submit(text: string, favorites: bool, ascending: bool) {
-        if (!private-mode && !loading) {
-            apply(text, favorites, ascending);
-            finished();
-        }
-    }
-    function handle-key(event: KeyEvent) -> EventResult {
-        if (event.text == Key.F8) {
-            root.cancel-search();
-            root.privacy();
-            return accept;
-        }
-        if (event.text == Key.Escape) {
-            field.text = committed;
-            root.finished();
-            return accept;
-        }
-        if (event.modifiers.control && (event.text == "q" || event.text == "Q")) {
-            root.global-search();
-            return accept;
-        }
-        if (event.modifiers.control && (event.text == "f" || event.text == "F")) {
-            root.focus-search();
-            return accept;
-        }
+    function handle-key(event:KeyEvent)->EventResult {
+        if event.text==Key.F8 {privacy();return accept;}
+        if event.text==Key.Escape {finished();return accept;}
+        if event.modifiers.control && (event.text=="q" || event.text=="Q" || event.text=="f" || event.text=="F") {global-search();return accept;}
         return reject;
     }
-
 
     in property <bool> info-open;
     in property <bool> menu-open;
@@ -281,7 +238,7 @@ export component Toolbar inherits Rectangle {
     callback reset-safe();
 
     private property <bool> available: !private-mode;
-    private property <bool> input-visible: !overview && !private-mode && (requested || editing || query != "");
+    private property <bool> input-visible: !overview && !private-mode && query != "";
     private property <bool> show-scope: !input-visible && available && area == 2 && folder != "";
     private property <bool> narrow: self.width < 720px;
     private property <length> scope-width: !show-scope ? 0px : narrow ? 90px : 128px;
@@ -363,20 +320,20 @@ export component Toolbar inherits Rectangle {
         visible: !root.overview && !root.hide-media;
         x: options.x - 6px - self.width; y: 9px;
         available: root.available; loading: root.loading || root.media-busy; media: root.media;
-        select-media(i) => { root.cancel-search(); root.select-media(i); }
+        select-media(i) => { root.select-media(i); }
     }
     options := Action {
         visible: !root.overview;
         x: root.width - 148px - self.width; y: 12px; width: root.narrow ? 28px : 60px; height: Graphite.tool-height;
-        label: "보기"; active: root.menu-open; icon-only: root.narrow;
+        label: "필터"; active: root.menu-open; icon-only: root.narrow;
         icon: "M2 4H14 M2 8H14 M2 12H14 M6 2V6 M11 6V10 M5 10V14";
-        trigger => { root.cancel-search(); root.menu(); }
+        trigger => { root.menu(); }
     }
     Action {
         visible: !root.overview;
         x: root.width - 144px; y: 12px; width: 28px; height: Graphite.tool-height; label: "에셋 정보"; icon-only: true;
         icon: "M2 3Q2 2.5 3 2.5H13Q14 2.5 14 3V13Q14 13.5 13 13.5H3Q2 13.5 2 13Z M6 3V13 M10 3V13"; active: root.info-open; checkable: true;
-        trigger => { root.cancel-search(); root.info(); }
+        trigger => { root.info(); }
     }
     for value[i] in ["창 최소화",root.expanded ? "이전 크기로" : "창 최대화","창 닫기"]: Action {
         x: root.width - 108px + i*36px; y: 12px; width: 36px; height: Graphite.tool-height;
@@ -386,57 +343,12 @@ export component Toolbar inherits Rectangle {
         trigger => { if (i == 0) {root.minimize();} else if (i == 1) {root.maximize();} else {root.quit();} }
     }
     search := Rectangle {
-        x: 16px; y: 9px; width: min(420px,root.edge - self.x - root.filter-room); height: 34px;
-        visible: root.input-visible;
-        background: Graphite.surface; border-radius: Graphite.control-radius; border-width: 1px;
-        border-color: root.editing ? Graphite.accent : focus-hit.has-hover ? Graphite.border-hover : Graphite.strong;
-        focus-hit := TouchArea {
-            enabled: root.input-visible; mouse-cursor: text;
-            clicked => { root.focus-search(); }
-        }
-        Path {
-            x: 10px; y: 9px; width: 16px; height: 16px;
-            viewbox-width: 16; viewbox-height: 16;
-            stroke: Graphite.muted; stroke-width: 1.5px; fill: transparent;
-            commands: "M11.5 6.5 A5 5 0 1 0 1.5 6.5 A5 5 0 1 0 11.5 6.5 M10 10 L14.5 14.5";
-        }
-        Text {
-            x: 34px; width: parent.width - 44px;
-            visible: root.private-mode || (!root.editing && root.query == "");
-            text: root.private-mode ? "검색 비공개" : "제목·파일명·작가 검색";
-            color: Graphite.muted; vertical-alignment: center; font-size: Graphite.label;
-        }
-        Rectangle {
-            x: 34px; width: parent.width - 68px;
-            visible: root.input-visible;
-            clip: true;
-            field := TextInput {
-                enabled: root.available && !root.loading;
-                text: root.committed;
-                single-line: true; accessible-label: "제목 검색";
-                color: Graphite.ink; vertical-alignment: center; font-size: Graphite.label;
-                selection-foreground-color: Graphite.on-accent;
-                selection-background-color: Graphite.accent;
-                property <length> shift;
-                width: max(parent.width - 2px, self.preferred-width);
-                x: clamp(shift, parent.width - self.width - 2px, 0px);
-                cursor-position-changed(pos) => {
-                    if (pos.x + self.x < 0px) {
-                        shift = -pos.x;
-                    } else if (pos.x + self.x > parent.width - 2px) {
-                        shift = parent.width - 2px - pos.x;
-                    }
-                }
-                accepted => { root.submit(self.text, root.favorite, root.oldest); }
-                key-pressed(event) => { root.handle-key(event) }
-            }
-        }
-        if !root.private-mode && (field.text != "" || root.query != ""): Action {
-            x: search.width - 31px; y: 3px; width: 28px; height: 28px;
-            label: "검색어 지우기"; enabled: root.available; busy: root.loading;
-            icon-only: true; icon: "M4 4 L12 12 M12 4 L4 12";
-            trigger => { root.submit("", root.favorite, root.oldest); }
-            shortcut(event) => { root.handle-key(event) }
-        }
+        x:16px;y:12px;width:min(262px,max(0px,root.edge - 24px - root.filter-room));height:Graphite.tool-height;
+        visible:root.input-visible;
+        Action {width:parent.width - 32px;height:parent.height;label:root.query;active:true;
+            trigger=>{root.global-search();}shortcut(e)=>{root.handle-key(e)}}
+        Action {x:parent.width - 30px;width:28px;height:parent.height;label:"검색 조건 해제";
+            icon-only:true;icon:"M4 4 L12 12 M12 4 L4 12";busy:root.loading;
+            trigger=>{root.apply("",root.favorite,root.oldest);}shortcut(e)=>{root.handle-key(e)}}
     }
 }

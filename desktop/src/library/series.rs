@@ -36,6 +36,7 @@ pub struct SeriesEntry {
     pub enabled: bool,
     pub manual: bool,
     pub description: String,
+    pub appearance: String,
     pub thumbnail_id: String,
     pub count: i32,
     pub covers: Vec<Item>,
@@ -327,11 +328,7 @@ fn read_places(db: &Connection, safe_only: bool) -> rusqlite::Result<Vec<SeriesP
         places.push(SeriesPlace {
             series_id: row.get(0)?,
             id,
-            name: if extras {
-                "미등록".into()
-            } else {
-                row.get(2)?
-            },
+            name: if extras { "기타".into() } else { row.get(2)? },
             group_id,
             kind: if extras {
                 PlaceKind::Extras
@@ -460,7 +457,7 @@ fn load(
         Ok(SeriesEntry {
             id: r.get(0)?,
             name: if extras {
-                "미등록".to_owned()
+                "기타".to_owned()
             } else {
                 r.get(1)?
             },
@@ -590,6 +587,8 @@ fn load(
     if safe_only {
         data.entries.retain(|e| e.count > 0);
     }
+    // Use only the eligible artwork already selected for this shelf.
+    super::tags::appearance(db, &mut data.entries)?;
     Ok(data)
 }
 

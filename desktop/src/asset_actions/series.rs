@@ -16,6 +16,8 @@ use std::{
     },
 };
 
+#[path = "directory.rs"]
+mod directory;
 #[path = "../extras.rs"]
 mod extras;
 #[path = "../reference.rs"]
@@ -44,6 +46,7 @@ fn card(entry: &SeriesEntry) -> SeriesCard {
         manual: entry.manual,
         enabled: entry.enabled,
         description: entry.description.as_str().into(),
+        appearance: entry.appearance.as_str().into(),
         thumbnail_id: entry.thumbnail_id.as_str().into(),
         references: entry.references.len() as i32,
         ..Default::default()
@@ -243,7 +246,9 @@ fn present_with_art(app: &Trial, state: &State, prior: &Series) {
             .data
             .entries
             .iter()
-            .filter(|e| e.group_id == shelf_group)
+            // Named people are visible from the series. Each group's unnamed
+            // bucket only belongs in that group's strip.
+            .filter(|e| e.group_id == shelf_group || (shelf_group.is_empty() && !e.extras))
             .map(|entry| {
                 let mut row = card(entry);
                 if let Some(old) = ready.remove(&row.id) {
@@ -1013,12 +1018,12 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
         for (label, n) in [
             ("캐릭터", members),
             ("그룹", groups),
-            ("미등록", i32::from(extras)),
+            ("기타", i32::from(extras)),
             ("제안", proposals),
             ("폴더", folders),
         ] {
             if n > 0 {
-                parts.push(if label == "미등록" {
+                parts.push(if label == "기타" {
                     label.to_owned()
                 } else {
                     format!("{label} {n}")
@@ -1123,7 +1128,16 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
         }
     });
     let weak = app.as_weak();
-    ui.on_select(move |kind, id| select(&weak.unwrap(), &kind, &id));
+    let visits = directory::Visits::default();
+    directory::attach(app, visits.clone());
+    ui.on_select(move |kind, id| {
+        let app = weak.unwrap();
+        app.global::<SeriesHub>().set_directory(false);
+        if kind == "character" {
+            *visits.borrow_mut().entry(id.clone()).or_default() += 1;
+        }
+        select(&app, &kind, &id);
+    });
     let weak = app.as_weak();
     ui.on_back(move || {
         let app = weak.unwrap();
@@ -1166,8 +1180,15 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
         st.window.fetch_add(1, Ordering::Relaxed);
         let mut work = Vec::new();
         let mut samples = Vec::new();
+        let directory = ui.get_directory();
+        let visible: std::collections::HashSet<_> = ui.get_visible_members().iter().collect();
         for (i, mut c) in cards.iter().enumerate() {
-            if !(first..end).contains(&(i as i32)) {
+            let show = if directory {
+                visible.contains(&(i as i32))
+            } else {
+                (first..end).contains(&(i as i32))
+            };
+            if !show {
                 if c.cover.size().width > 0 {
                     c.cover = Image::default();
                     c.mosaic = Default::default();

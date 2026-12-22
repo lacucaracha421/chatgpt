@@ -46,6 +46,9 @@ impl Captions {
     }
     pub fn search(&self, query: &Query, bench: bool) -> Arc<Vec<usize>> {
         let text = query.search.to_lowercase();
+        let saved = text
+            .strip_prefix("저장일 ")
+            .and_then(|s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
         let duration = query.duration_range();
         let mut ids: Vec<_> = self
             .rows
@@ -63,7 +66,8 @@ impl Captions {
                         .is_none_or(|range| video && range.contains(&4_000))
                     && (query.aspect == 0 || self.aspects[*id % self.aspects.len()] == query.aspect)
                     && (!query.favorite || liked(*id))
-                    && (title.to_lowercase().contains(&text)
+                    && (saved.is_some_and(|day| super::calendar::sample_date(*id) == day)
+                        || title.to_lowercase().contains(&text)
                         || super::places::artist(*id).to_lowercase().contains(&text)
                         || (!video && format!("asset-{id}.jpg").contains(&text)))
             })

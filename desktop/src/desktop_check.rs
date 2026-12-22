@@ -1777,15 +1777,15 @@ pub fn run(app: &Trial, folder: PathBuf) {
             b.invoke_back();
             b.invoke_back();
             held(Key::Control, &|| type_text("q"));
-            wait("recent note", || !app.get_find_loading()).await;
-            let recent = app.get_find_rows().row_data(0).unwrap();
-            assert_eq!(recent.name, "독서 기록");
-            assert!(recent.detail.starts_with("최근"));
+            wait("asset search after note", || !app.get_find_loading()).await;
+            assert!(!app.get_find_rows().iter().any(|row| {
+                row.kind == 10 || row.detail.starts_with("최근")
+            }));
             type_text("1권 읽음");
             assert!(!app.get_find_rows().iter().any(|r| r.kind == 10));
             key(Key::Escape);
             assert!(!app.get_home_open() && !app.get_find_open());
-            println!("Encrypted notes, title-only search, recents, entry and subscription editing passed");
+            println!("Encrypted notes, title-only search, hidden recent destinations, entry and subscription editing passed");
         }
         // Hover the lens of a different tile without opening or selecting it.
         wait("asset grid layout", || app.get_grid_settled()).await;
@@ -2007,16 +2007,15 @@ pub fn run(app: &Trial, folder: PathBuf) {
         back(app).await;
         wait("return to artists", || app.get_overview_open()).await;
         search("lune");
-        assert_eq!(app.get_places().row_count(), 1);
-        key(Key::Return);
+        wait("artist in unified search",|| !app.get_find_loading() && app.get_find_rows().row_data(0).is_some_and(|r|r.kind==3)).await;
         key(Key::Return);
         assert_eq!(app.get_group_id(), "Lune");
         key(Key::Escape);
-        assert!(app.get_overview_open() && app.get_places().row_count() == 1);
+        assert!(app.get_overview_open() && app.get_places().row_count()==7);
         key(Key::F8);
         assert!(app.get_private_mode() && app.get_places().row_count() == 0);
         key(Key::F8);
-        assert_eq!(app.get_places().row_count(), 1);
+        assert_eq!(app.get_places().row_count(), 7);
         click(app, 48., 205., Left);
         assert_eq!(app.get_places_count(), 3);
         wait("album covers", covers_ready).await;
@@ -2112,10 +2111,15 @@ pub fn run(app: &Trial, folder: PathBuf) {
         .await;
         assert!(app.get_siblings().row_data(1).unwrap().active);
         capture(app, &folder.join("info.jpg"));
-        click(app, 1080., 612., Left);
+        window.dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(1080., 612.), delta_x:0., delta_y:-323.,
+        });
+        delay(80).await;
+        capture(app, &folder.join("info-scrolled.jpg"));
+        click(app, 1080., 689., Left);
         delay(80).await;
         capture(app, &folder.join("tags.jpg"));
-        click(app, 1080., 684., Left);
+        click(app, 1010., 761., Left);
         assert_eq!(app.get_tag_filters().row_data(0).unwrap().key, "lake");
         assert_eq!(app.get_total(), 252);
         delay(250).await;
@@ -2143,14 +2147,19 @@ pub fn run(app: &Trial, folder: PathBuf) {
         app.invoke_browse("장면 0002".into(), false, false, 0);
         assert_eq!(app.get_total(), 1);
         app.invoke_choose(0, true, false);
-        window.dispatch_event(WindowEvent::KeyPressed { text: "i".into() });
+        if !app.get_info_open() { window.dispatch_event(WindowEvent::KeyPressed { text: "i".into() }); }
         wait("filtered post", || {
             app.get_siblings().row_count() == 4
                 && app.get_siblings().iter().all(|r| r.cover.size().width > 0)
         })
         .await;
         delay(240).await;
-        click(app, 1055., 540., Left);
+        window.dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(1080., 540.), delta_x:0., delta_y:-323.,
+        });
+        delay(80).await;
+        capture(app, &folder.join("filtered-post.jpg"));
+        click(app, 1010., 543., Left);
         assert!(app.get_original().size().width > 0);
         wait("post viewer", || {
             app.get_post_mode() && app.get_loaded() == 0
@@ -2182,7 +2191,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         wait("inspector after post", || app.get_facts_owner() == 1).await;
         println!("Same-post viewer, tag search, privacy and filtered return passed");
         wait("post inspector layout", || app.get_grid_settled()).await;
-        click(app, 1252., 318., Left);
+        click(app, 1252., 641., Left);
         assert!(app.get_copied() && clipboard.borrow().as_str() == app.get_facts().source.as_str());
         key(Key::F8);
         assert!(!app.get_reveal_info());
@@ -2191,7 +2200,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         wait("inspector restored", || app.get_facts_owner() == 1).await;
         wait("restored inspector layout", || app.get_grid_settled()).await;
         let artist = app.get_facts().artist_id;
-        click(app, 1067., 224., Left);
+        click(app, 1010., 547., Left);
         assert!(!app.get_info_open());
         assert_eq!(app.get_group_id(), artist);
         assert_eq!(app.get_area(), 1);
@@ -2227,6 +2236,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert!(app.get_home_open() && app.get_month_view().date == "2026-11-02");
         key(Key::Escape);
         held(Key::Control, &|| type_text("q"));
+        // The explicit date category still opens the calendar.
+        click(app, 750., 176., Left);
         type_text("2026-10-29");
         wait("find saved date", || {
             !app.get_find_loading() && app.get_find_rows().row_data(0).is_some_and(|r| r.kind == 7)
@@ -2257,6 +2268,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_folder_id(), "water");
         held(Key::Control, &|| type_text("q"));
         key(Key::Tab);
+        key(Key::Tab);
         type_text("장면 000");
         key(Key::Return);
         wait("global asset search", || !app.get_find_open()).await;
@@ -2278,6 +2290,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert!(!app.get_collapsed());
         search("장면 000");
         key(Key::Return);
+        wait("local search", || !app.get_find_open()).await;
         assert_eq!(app.get_total(), 9);
         wait("filtered thumbnails", || {
             app.get_previews().row_data(8).unwrap().size().width > 0
@@ -2325,6 +2338,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         delay(240).await;
         search("장면 0000");
         key(Key::Return);
+        wait("local search", || !app.get_find_open()).await;
         assert_eq!(app.get_total(), 0);
         delay(80).await;
         capture(app, &folder.join("empty.jpg"));

@@ -12,7 +12,6 @@ export component GroupIndex inherits Rectangle {
     in property <[Group]> groups;
     in property <string> selected;
     in property <string> query;
-    out property <bool> editing: field.has-focus && root.visible;
     callback pick(int);
     callback filter(string);
     callback finished();
@@ -40,8 +39,6 @@ export component GroupIndex inherits Rectangle {
     }
     changed selected => {pending = selected; reveal();}
     changed albums => {reveal();}
-    private property <bool> requested;
-    private property <bool> show-search: artists || requested || editing || query != "";
     private property <bool> folded;
     private property <length> stride: Graphite.row-step;
     private property <length> scroll;
@@ -54,8 +51,7 @@ export component GroupIndex inherits Rectangle {
     private property <int> end: min(total, first + ceil(list.height / stride) + (separated ? 2 : 1));
     private property <{start: int, stop: int}> range: {start: first, stop: end};
     clip: true;
-    changed area => { scroll = 0px; folded = false; requested = false; }
-    changed editing => { if (!editing) { requested = false; } }
+    changed area => { scroll = 0px; folded = false; }
     changed range => { request-covers(); }
     changed visible => { if (root.visible) { request-covers(); } }
     public function request-covers() {
@@ -64,17 +60,14 @@ export component GroupIndex inherits Rectangle {
     changed query => {
         scroll = 0px;
         folded = false;
-        if (field.text != query) { field.text = query; }
     }
     public function focus-search() {
-        requested = true;
-        field.focus();
-        field.select-all();
+        global-search();
     }
     function handle-key(event: KeyEvent) -> EventResult {
         if (event.text == Key.F8) { root.finished(); root.privacy(); return accept; }
         if (event.text == Key.Escape) {
-            if (field.text != "") { root.filter(""); }
+            if query!="" {root.filter("");}
             root.finished();
             return accept;
         }
@@ -89,49 +82,8 @@ export component GroupIndex inherits Rectangle {
         return reject;
     }
 
-    Rectangle {
-        visible: root.show-search;
-        x: 8px; y: 0px; width: root.width - 16px; height: Graphite.row-height;
-        background: Graphite.surface; border-radius: Graphite.control-radius; border-width: 1px;
-        border-color: root.editing ? Graphite.focus : focus-hit.has-hover ? Graphite.border-hover : Graphite.strong;
-        focus-hit := TouchArea { mouse-cursor: text; clicked => { root.focus-search(); } }
-        Path {
-            x: 10px; width: 14px; height: 14px; viewbox-width: 16; viewbox-height: 16;
-            stroke: Graphite.muted; stroke-width: 1.5px; fill: transparent;
-            commands: "M11.5 6.5 A5 5 0 1 0 1.5 6.5 A5 5 0 1 0 11.5 6.5 M10 10 L14.5 14.5";
-        }
-        if !root.editing && field.text == "": Text {
-            x: 32px; width: parent.width - 44px; text: root.placeholder;
-            color: Graphite.muted; vertical-alignment: center; font-size: Graphite.label;
-        }
-        Rectangle {
-            x: 32px; width: parent.width - 62px; clip: true;
-            field := TextInput {
-                enabled: root.visible && root.show-search;
-                text: root.query; single-line: true; accessible-label: root.placeholder;
-                color: Graphite.ink; vertical-alignment: center; font-size: Graphite.label;
-                selection-foreground-color: Graphite.on-accent; selection-background-color: Graphite.accent;
-                property <length> shift;
-                width: max(parent.width - 2px, self.preferred-width);
-                x: clamp(shift, parent.width - self.width - 2px, 0px);
-                cursor-position-changed(pos) => {
-                    if (pos.x + self.x < 0px) { shift = -pos.x; }
-                    else if (pos.x + self.x > parent.width - 2px) { shift = parent.width - 2px - pos.x; }
-                }
-                edited => { root.filter(self.text); }
-                accepted => { root.finished(); }
-                key-pressed(event) => { root.handle-key(event) }
-            }
-        }
-        if field.text != "": Action {
-            x: parent.width - 27px; width: 24px; height: 24px;
-            label: "검색어 지우기"; icon-only: true; icon: "M4 4 L12 12 M12 4 L4 12";
-            trigger => { root.filter(""); field.focus(); }
-            shortcut(event) => { root.handle-key(event) }
-        }
-    }
     header := Rectangle {
-        x: 8px; y: root.show-search ? 38px : 0px;
+        x: 8px; y: 0px;
         width: root.width - 16px; height: Graphite.row-height;
         border-radius: Graphite.control-radius;
         background: root.artists ? transparent : toggle.pressed ? Graphite.pressed : toggle.has-hover ? Graphite.hover : transparent;
@@ -147,7 +99,7 @@ export component GroupIndex inherits Rectangle {
             color: Graphite.muted; vertical-alignment: center; font-size: Graphite.caption; font-weight: 600;
         }
         toggle := TouchArea {
-            x: 0px; width: parent.width - (root.show-search ? 0px : 30px);
+            x: 0px; width: parent.width - 30px;
             visible: !root.artists; enabled: !root.artists; mouse-cursor: pointer;
             accessible-role: button; accessible-label: root.folded ? "앨범 펼치기" : "앨범 접기";
             accessible-expandable: true; accessible-expanded: !root.folded;
@@ -162,12 +114,12 @@ export component GroupIndex inherits Rectangle {
             }
         }
         if !root.artists && Management.editable: Action {
-            x: parent.width - (root.show-search ? 28px : 58px); width: 26px; height: 26px;
+            x: parent.width - 58px; width: 26px; height: 26px;
             label: "새 앨범"; icon-only: true; icon: "M2 8H14M8 2V14";
             trigger => {root.folded = false; Management.open(true,"","","","",false,false,self.absolute-position.x,self.absolute-position.y + self.height + 4px);}
             shortcut(e) => {root.handle-key(e)}
         }
-        if !root.show-search: Action {
+        Action {
             x: parent.width - 28px; width: 26px; height: 26px;
             label: root.placeholder; icon-only: true;
             icon: "M11.5 6.5 A5 5 0 1 0 1.5 6.5 A5 5 0 1 0 11.5 6.5 M10 10 L14.5 14.5";

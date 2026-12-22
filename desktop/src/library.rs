@@ -905,14 +905,23 @@ fn query(
     } else {
         columns
     };
+    let search = q.search.trim();
+    let saved = search
+        .strip_prefix("저장일 ")
+        .filter(|v| chrono::NaiveDate::parse_from_str(v, "%Y-%m-%d").is_ok());
+    let term = if saved.is_some() {
+        "date(asset.collected_at,'localtime')=?2"
+    } else {
+        "?2='' OR instr(lower(asset.title), lower(?2))
+                      OR instr(lower(asset.original_name), lower(?2))
+                      OR instr(lower(asset.creator_name), lower(?2))
+                      OR instr(lower(asset.creator_handle), lower(?2))"
+    };
     let filtered = format!(
         "SELECT {columns}
          FROM {from}
          WHERE {scope} AND ({area_scope}) {tag_scope}
-           AND (?2='' OR instr(lower(asset.title), lower(?2))
-                      OR instr(lower(asset.original_name), lower(?2))
-                      OR instr(lower(asset.creator_name), lower(?2))
-                      OR instr(lower(asset.creator_handle), lower(?2)))
+           AND ({term})
            AND (?3=0 OR pilot_favorite)
            AND (?6=0 OR (?6=1 AND asset.media_kind='image') OR (?6=2 AND asset.media_kind='video'))
            AND (?7=0
@@ -926,7 +935,7 @@ fn query(
     let mut statement = conn.prepare(&sql).map_err(listing_error)?;
     let args = params![
         id,
-        q.search.trim(),
+        saved.unwrap_or(search),
         q.favorite,
         (limit + usize::from(limit >= PAGE_SIZE)) as i64,
         &q.after,

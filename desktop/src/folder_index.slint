@@ -200,13 +200,13 @@ export component FolderIndex inherits Rectangle {
     private property <length> scroll;
     private property <length> stride: Graphite.row-step;
     private property <[string]> opened <=> IndexTree.opened-folders;
-    private property <bool> searching;
+    callback search();
     private property <bool> folded;
     private property <bool> listing: !folded;
     private property <[string]> branches: IndexTree.branches(folders);
-    private property <[TreeRow]> rows: IndexTree.project(folders, opened, field.text);
+    private property <[TreeRow]> rows: IndexTree.project(folders, opened, "");
     private property <[int]> pins: IndexTree.pins(folders);
-    private property <length> header: pins.length == 0 || searching ? 0px : min(self.height / 3, Graphite.row-height + pins.length * stride);
+    private property <length> header: pins.length == 0 ? 0px : min(self.height / 3, Graphite.row-height + pins.length * stride);
     private property <length> list-y: header + Graphite.row-height;
     private property <length> viewport: max(0px, self.height - list-y);
     function menu(index:int, px:length, py:length) {
@@ -222,7 +222,7 @@ export component FolderIndex inherits Rectangle {
     private property <string> pending;
     clip: true;
     pure function indent(index:int) -> length {
-        return searching ? 0px : min(folders[rows[index].source].depth * 24px, max(0px, self.width - 145px));
+        return min(folders[rows[index].source].depth * 24px, max(0px, self.width - 145px));
     }
     function reorder(origin:int, destination:int, after:bool) {
         if !drag.enabled || destination < 0 || origin == destination {return;}
@@ -261,36 +261,16 @@ export component FolderIndex inherits Rectangle {
             focus-path(selected);
         }
     }
-    function start-search() {
-        folded = false;
-        searching = true;
-        field.focus();
-        field.select-all();
-    }
-    function end-search() {
-        searching = false;
-        field.text = "";
-        cursor = 0;
-        scroll = 0px;
-        reveal-selection();
-    }
     function choose(source:int) {
         if !available { return; }
         let entry = folders[source];
-        if searching { end-search(); }
         if entry.id == selected { focus-path(entry.id); }
         if entry.group-key!="" {root.open-group(entry.source,entry.group-key,false);}
         else {pick(entry.source);}
     }
     function handle-key(e: KeyEvent) -> EventResult {
-        if e.text == Key.Escape && searching {
-            end-search();
-            finished();
-            return accept;
-        }
         if e.modifiers.control && (e.text == "f" || e.text == "F") {
-            start-search();
-            return accept;
+            root.search();return accept;
         }
         return shortcut(e);
     }
@@ -298,7 +278,6 @@ export component FolderIndex inherits Rectangle {
     changed selected => {
         if selected != "" {
             folded = false;
-            if searching { end-search(); }
         }
         reveal-selection();
     }
@@ -355,7 +334,7 @@ export component FolderIndex inherits Rectangle {
             IndexScroll { limit: pinned.limit; offset: pinned.offset; move-to(y) => {pinned.scroll = y;} }
         }
     }
-    if !root.searching: Rectangle {
+    Rectangle {
         y: root.header; height: Graphite.row-height;
         if Management.editable: Action {
             x: root.width - (root.branches.length > 0 && root.listing ? 72px : 40px); width: 28px; height: 28px;
@@ -389,54 +368,6 @@ export component FolderIndex inherits Rectangle {
                 let index = IndexTree.locate(root.folders,root.rows,root.selected);
                 root.point(max(0,index));
             }
-            shortcut(e) => { root.handle-key(e) }
-        }
-    }
-    Rectangle {
-        visible: root.searching;
-        x: 8px; y: 0px; width: root.width - 16px; height: 30px;
-        background: Graphite.surface; border-width: 1px; border-radius: Graphite.control-radius;
-        border-color: field.has-focus ? Graphite.focus : Graphite.strong;
-        TouchArea { mouse-cursor: text; clicked => { field.focus(); } }
-        Path {
-            x: 10px; width: 14px; height: 14px; viewbox-width: 16; viewbox-height: 16;
-            stroke: Graphite.muted; stroke-width: 1.5px; fill: transparent;
-            commands: "M11.5 6.5 A5 5 0 1 0 1.5 6.5 A5 5 0 1 0 11.5 6.5 M10 10 L14.5 14.5";
-        }
-        if field.text == "": Text {
-            x: 32px; width: parent.width - 62px; text: "폴더 찾기";
-            font-size: Graphite.label; color: Graphite.muted; vertical-alignment: center;
-        }
-        Rectangle {
-            x: 32px; width: parent.width - 62px; clip: true;
-            field := TextInput {
-                single-line: true; enabled: root.searching; accessible-label: "폴더 찾기";
-                color: Graphite.ink; vertical-alignment: center; font-size: Graphite.label;
-                selection-foreground-color: Graphite.on-accent; selection-background-color: Graphite.accent;
-                private property <length> shift;
-                width: max(parent.width - 2px, self.preferred-width);
-                x: clamp(shift, parent.width - self.width - 2px, 0px);
-                cursor-position-changed(pos) => {
-                    if pos.x + self.x < 0px { shift = -pos.x; }
-                    else if pos.x + self.x > parent.width - 2px { shift = parent.width - 2px - pos.x; }
-                }
-                edited => { root.cursor = 0; root.scroll = 0px; }
-                accepted => {
-                    if root.cursor < root.rows.length { root.choose(root.rows[root.cursor].source); }
-                }
-                key-pressed(e) => {
-                    if e.text == Key.UpArrow || e.text == Key.DownArrow {
-                        root.point(root.cursor + (e.text == Key.UpArrow ? -1 : 1));
-                        return accept;
-                    }
-                    return root.handle-key(e);
-                }
-            }
-        }
-        Action {
-            x: parent.width - 28px; width: 26px; height: 26px;
-            label: "폴더 찾기 닫기"; icon-only: true; icon: "M4 4 L12 12 M12 4 L4 12";
-            trigger => { root.end-search(); root.finished(); }
             shortcut(e) => { root.handle-key(e) }
         }
     }
@@ -480,7 +411,7 @@ export component FolderIndex inherits Rectangle {
     }
     if root.listing && (root.failed || (root.ready && root.rows.length == 0)): Text {
         x: 20px; y: root.list-y; height: Graphite.row-height; width: parent.width - 32px; overflow: elide;
-        text: root.failed ? "폴더 불러오기 실패" : root.searching ? "검색 결과 없음" : "표시할 폴더 없음";
+        text: root.failed ? "폴더 불러오기 실패" : "표시할 폴더 없음";
         color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
     }
     if root.listing: Rectangle {
@@ -518,7 +449,7 @@ export component FolderIndex inherits Rectangle {
                     opacity: drag.dragging && drag.source == root.first + i ? 0.55 : 1;
                     width: parent.width - self.x;
                     y: 1px; height: parent.height - 2px;
-                    tree: field.text == ""; tab-stop: false;
+                    tree: true; tab-stop: false;
                     compact-group: self.tree && folder.color-key == "" &&
                         (folder.group-key != "" || (folder.series && folder.icon-key == ""));
                     if link.compact-group && !node.branch: Rectangle {
@@ -529,7 +460,7 @@ export component FolderIndex inherits Rectangle {
                     count: folder.group-key=="" ? folder.count : IndexTree.groups[folder.group-index].count;
                     icon-key: folder.icon-key; color-key: folder.color-key; kind: folder.kind;
                     selected: folder.id == root.selected; busy: !root.available;
-                    focus-ring: !drag.dragging && (keys.has-focus || field.has-focus) && root.cursor == root.first + i;
+                    focus-ring: !drag.dragging && keys.has-focus && root.cursor == root.first + i;
                     activate => { root.choose(node.source); }
                 }
                 TransferTarget {
@@ -565,7 +496,7 @@ export component FolderIndex inherits Rectangle {
     }
     drag := FolderDrag {
         x: 8px; y: root.list-y; width: parent.width - 17px; height: root.viewport;
-        enabled: IndexTree.sortable && root.listing && root.available && !root.browsing && !root.searching;
+        enabled: IndexTree.sortable && root.listing && root.available && !root.browsing;
         stride: root.stride; count: root.rows.length; offset: root.offset; limit: root.limit;
         left(index) => {root.indent(index)}
         branch(index) => {root.rows[index].branch}

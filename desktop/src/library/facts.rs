@@ -175,26 +175,30 @@ pub fn facts(
                 .collect::<rusqlite::Result<_>>()
         })
         .map_err(|_| CATALOG_ERROR)?;
-    if !series.is_empty() && !safe_only {
-        #[cfg(feature = "home-account")]
-        if let Some(mut p) =
-            app_lib::library::character_triage::placements(&tx, &root, series, Some(id))
-                .map_err(|_| CATALOG_ERROR)?
-                .pop()
-        {
-            if filter != "confirmed" {
-                p.focus_estimate(filter.strip_prefix("target:"));
+    if !safe_only {
+        // Outside a series the inspector still shows the stored links. The
+        // series-specific projection below is only needed for estimates.
+        if !series.is_empty() {
+            #[cfg(feature = "home-account")]
+            if let Some(mut p) =
+                app_lib::library::character_triage::placements(&tx, &root, series, Some(id))
+                    .map_err(|_| CATALOG_ERROR)?
+                    .pop()
+            {
+                if filter != "confirmed" {
+                    p.focus_estimate(filter.strip_prefix("target:"));
+                }
+                result.class_state = p.state;
+                result.class_name = if p.count > 1 {
+                    format!("{} 외 {}명", p.name, p.count - 1)
+                } else {
+                    p.name
+                };
+                result.class_target = p.target;
+                result.class_hash = p.hash;
+                result.class_asset = p.asset;
+                result.can_clear = p.can_clear;
             }
-            result.class_state = p.state;
-            result.class_name = if p.count > 1 {
-                format!("{} 외 {}명", p.name, p.count - 1)
-            } else {
-                p.name
-            };
-            result.class_target = p.target;
-            result.class_hash = p.hash;
-            result.class_asset = p.asset;
-            result.can_clear = p.can_clear;
         }
         result.characters = tx
             .prepare(
@@ -203,9 +207,12 @@ pub fn facts(
                 UNION ALL SELECT target_id,1 FROM character_references WHERE asset_id=?1
                 UNION ALL SELECT target_id,1 FROM character_learned_references WHERE asset_id=?1
              )
-             SELECT t.id,t.display_name,t.role='extras',MAX(l.reference)
+             SELECT t.id,CASE WHEN t.role='extras' THEN COALESCE(g.name,s.name,'기타')
+                    ELSE t.display_name END,t.role='extras',MAX(l.reference)
              FROM links l JOIN character_targets t ON t.id=l.id
-             WHERE t.series_classification_id=?2 GROUP BY t.id
+             LEFT JOIN character_groups g ON g.id=t.extras_group_id
+             LEFT JOIN classification_entries s ON s.id=t.series_classification_id
+             WHERE (?2='' OR t.series_classification_id=?2) GROUP BY t.id
              ORDER BY t.role='extras',t.display_name,t.id",
             )
             .and_then(|mut q| {
