@@ -17,11 +17,13 @@ WITH RECURSIVE scope(id,nested) AS (
 ), confirmed AS (
   SELECT asset_id,min(target_id) AS target,count(DISTINCT target_id) AS n,max(protected) AS protected
   FROM linked GROUP BY asset_id
-), evidence(asset_id,target_id,hash) AS (
-  SELECT value->>0,value->>1,value->>2 FROM json_each(?2)
-  UNION ALL SELECT asset_id,target_id,asset_hash FROM character_tagger_pending
+), evidence(asset_id,target_id,hash,source) AS (
+  SELECT value->>0,value->>1,value->>2,CASE WHEN value->>3 THEN 'weak' ELSE 'shadow' END FROM json_each(?2)
+  UNION ALL SELECT asset_id,target_id,asset_hash,'tag' FROM character_tagger_pending
     WHERE series_id=?1 AND reason='recommendation'
-  UNION ALL SELECT l.id,p.target_id,j.content_hash FROM local l
+  UNION ALL SELECT l.id,p.target_id,j.content_hash,
+    CASE WHEN j.review_state='unresolved' AND json_array_length(p.result_json,'$.evidence.queryBoxes')=1
+         THEN 'single' ELSE 'native' END FROM local l
     CROSS JOIN character_autotag_jobs j ON j.asset_id=l.id AND j.state='completed'
     CROSS JOIN character_autotag_evidence e ON e.asset_id=j.asset_id AND e.generation=j.generation
       AND e.source_generation=j.source_generation AND e.content_hash=j.content_hash
@@ -30,11 +32,21 @@ WITH RECURSIVE scope(id,nested) AS (
       AND instr(p.result_json,'"recommended"')>0 AND json_extract(p.result_json,'$.state')='recommended'
       AND json_extract(p.result_json,'$.evidence.passed')=1
       AND json_extract(p.result_json,'$.evidence.wholeFallback')=0
-  UNION ALL SELECT asset_id,target_id,asset_hash FROM character_member_pending WHERE series_id=?1
-  UNION ALL SELECT asset_id,target_id,asset_hash FROM (/* crossover */) WHERE series_id=?1
-), eligible AS MATERIALIZED (
-  SELECT e.asset_id,min(e.target_id) AS target
-  FROM evidence e JOIN named n ON n.id=e.target_id AND n.enabled AND NOT n.manual_only
+  UNION ALL SELECT asset_id,target_id,asset_hash,'member' FROM character_member_pending WHERE series_id=?1
+  UNION ALL SELECT asset_id,target_id,asset_hash,'crossover' FROM (/* crossover */) WHERE series_id=?1
+), suggestions(asset_id,target_id,hash,source) AS (
+  SELECT e.* FROM evidence e JOIN named n ON n.id=e.target_id AND n.enabled AND NOT n.manual_only
+  UNION ALL SELECT p.value->>0,n.id,p.value->>2,
+    CASE WHEN p.value->>3 THEN 'corroborated' ELSE 'provisional' END FROM json_each(?4) p
+    JOIN named n ON n.id=(p.value->>1) AND n.enabled AND n.manual_only
+    WHERE NOT EXISTS(SELECT 1 FROM asset_tagger_character_scores s
+      WHERE s.asset_id=(p.value->>0) AND s.source='pixai' AND s.score>=0.85
+        AND NOT EXISTS(SELECT 1 FROM character_target_tagger_tags m WHERE m.target_id=n.id AND m.tag=s.tag))
+      AND NOT EXISTS(SELECT 1 FROM asset_auto_tags a WHERE a.asset_id=(p.value->>0) AND a.score>=0.8
+        AND a.tag IN ('multiple_girls','multiple_boys','2girls','2boys','no_humans','text_focus'))
+), valid AS (
+  SELECT e.*,e.source IN ('corroborated','provisional') AS tentative
+  FROM suggestions e
   JOIN assets a ON a.id=e.asset_id AND a.content_hash=e.hash AND a.status='normal' AND a.media_kind='image'
   WHERE (?3 IS NULL OR e.asset_id=?3)
     AND NOT EXISTS(SELECT 1 FROM character_tagger_candidates v
@@ -45,7 +57,17 @@ WITH RECURSIVE scope(id,nested) AS (
       AND CASE WHEN json_valid(d.reference_snapshot) THEN json_extract(d.reference_snapshot,'$.reason') IS NOT 'triage_undo' ELSE 1 END)
     AND NOT EXISTS(SELECT 1 FROM character_review_completions c JOIN character_autotag_jobs j ON c.asset_id=j.asset_id
       AND c.generation=j.generation AND c.source_generation=j.source_generation WHERE c.asset_id=e.asset_id)
-  GROUP BY e.asset_id HAVING count(DISTINCT e.target_id)=1
+), eligible AS MATERIALIZED (
+  -- Keep an existing unique estimate. A provisional tie-breaker is only
+  -- allowed among unresolved recommendations for a single detected person.
+  SELECT asset_id,CASE
+    WHEN count(DISTINCT target_id)=1 THEN min(target_id)
+    WHEN count(DISTINCT target_id) FILTER (WHERE NOT tentative)=1 THEN min(target_id) FILTER (WHERE NOT tentative)
+    WHEN min(source IN ('single','weak','corroborated'))
+      AND count(DISTINCT target_id) FILTER (WHERE source='single')>=2
+      AND count(DISTINCT target_id) FILTER (WHERE source='single')=count(DISTINCT target_id) FILTER (WHERE NOT tentative)
+      THEN min(target_id) FILTER (WHERE source='corroborated')
+  END AS target FROM valid GROUP BY asset_id
 ), classified AS (
   SELECT a.id, a.content_hash, c.n, c.protected,coalesce(c.target,e.target) AS target,
   CASE WHEN b.asset_id IS NOT NULL THEN 'extras'

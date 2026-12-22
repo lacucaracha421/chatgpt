@@ -43,7 +43,7 @@ pub enum Error {
     InboundProtectedReference,
 }
 
-const REFERENCE_COUNT: usize = 5;
+pub(super) const REFERENCE_COUNT: usize = 5;
 pub(super) const MAX_REFERENCES: usize = 25;
 /// 기타 is never a recognition target: its name, folder link, references and settings are fixed.
 pub(super) const EXTRAS_FIXED: &str =

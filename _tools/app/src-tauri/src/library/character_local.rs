@@ -22,6 +22,14 @@ pub(super) struct Visual {
 }
 
 impl Visual {
+    pub(super) fn weak_body_match(self) -> bool {
+        self.contested
+            && self.head_distance.is_none()
+            && self.whole_distance.is_none()
+            && self.haruka_score.unwrap_or_default() < 0.35
+            && self.person_score.unwrap_or_default() < 0.85
+    }
+
     pub(super) fn head_review(bounds: [u32; 4], distance: f64) -> Self {
         Self {
             distance,

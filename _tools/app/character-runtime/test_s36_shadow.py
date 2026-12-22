@@ -29,6 +29,45 @@ def dataset():
 
 
 class ShadowTests(unittest.TestCase):
+    def test_manual_examples_only_suggest_distinct_unambiguous_single_people(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            cache = S36FeatureCache(root, cleanup=False)
+            a, b, c, q, group = (ch * 64 for ch in "abcde")
+            for item in [feature(a, 0), feature(b, 1), feature(c, 1),
+                         feature(q, 1), feature(group, 1, 2)]:
+                cache.write(item)
+            model = SimpleNamespace(cache_root=root)
+            data = dataset()
+            snapshot = root / "snapshot.json"
+            request = dict(featureId=feature_id(), targets=["t"], hash=q, assetId="new",
+                           cachedOnly=True, mediaKind="image", snapshotPath=str(snapshot),
+                           scoredAt="2026-02-01T00:00:00Z")
+            snapshot.write_text(json.dumps(data))
+            original = handle(model, request)
+            data["provisional"] = {"manual": [b]}
+            snapshot.write_text(json.dumps(data))
+            result = handle(model, request)
+            self.assertEqual(original["scores"], result["scores"])
+            self.assertEqual(result["provisional"], {"target": "manual", "hashes": [b]})
+            batch = handle(model, dict(request, queries=[dict(hash=q, assetId="new"),
+                                                        dict(hash=group, assetId="multi")]))
+            self.assertEqual(batch["results"][0]["provisional"], result["provisional"])
+            self.assertIsNone(batch["results"][1]["provisional"])
+            self.assertIsNone(handle(model, dict(request, hash=b))["provisional"])
+            data["provisional"]["rival"] = [c]
+            snapshot.write_text(json.dumps(data))
+            self.assertIsNone(handle(model, request)["provisional"])
+            cache.write(feature("f" * 64, 1))
+            data["provisional"] = {"manual": [b, c, "f" * 64]}
+            snapshot.write_text(json.dumps(data))
+            self.assertTrue(handle(model, request)["provisional"]["corroborated"])
+            data.update(targets=[], references=[], provisional={"manual": [b]})
+            snapshot.write_text(json.dumps(data))
+            only = handle(model, dict(request, targets=[]))
+            self.assertEqual(only["scores"], {})
+            self.assertEqual(only["provisional"], result["provisional"])
+
     def test_import_checks_same_count_heads_but_skips_the_small_background_person(self):
         from PIL import Image
         with tempfile.TemporaryDirectory() as folder:

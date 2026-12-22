@@ -9,7 +9,7 @@ use super::{
     },
     character_reference_regions::{RegionBinding, RegionBindings},
     character_sources::Source,
-    characters::{Error, Result, Target, MAX_REFERENCES},
+    characters::{Error, Result, Target, MAX_REFERENCES, REFERENCE_COUNT},
     Library,
 };
 
@@ -51,23 +51,51 @@ struct AddedReference {
     asset_id: String,
     hash: String,
     created_at: String,
+    // Anchor slots have no creation timestamp. A later edit retires the whole
+    // initialization receipt so undo cannot delete user-selected anchors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    initialized_revision: Option<i64>,
 }
 
-fn automatic(target: &Target) -> bool {
+fn eligible_target(target: &Target) -> bool {
     target.enabled
-        && !target.manual_only
         && !target.is_extras()
-        && target.references.len() >= 5
+        && if target.manual_only {
+            target.references.len() < REFERENCE_COUNT && target.learned_references.is_empty()
+        } else {
+            target.references.len() >= REFERENCE_COUNT
+        }
         && target.references.iter().all(|r| r.status == "ready")
 }
 
 impl Library {
+    // A previous build may have drained these requests before it could
+    // initialize anchors. Revisit underfilled characters once per owner, not
+    // every idle poll. Do not replay ingestion or rewrite any decisions.
+    pub(super) fn queue_reference_initializations(&self) -> Result<()> {
+        self.connection()?.execute(
+            "INSERT OR IGNORE INTO character_reference_reinforcement_queue(target_id)
+             SELECT t.id FROM character_targets t
+             JOIN character_series s ON s.classification_id=t.series_classification_id
+             WHERE t.manual_only=1 AND t.role='character' AND t.enabled=1 AND s.auto_classify=1
+               AND (SELECT count(*) FROM character_references WHERE target_id=t.id) < ?1
+               AND (SELECT count(*) FROM (
+                   SELECT asset_id FROM character_references WHERE target_id=t.id
+                   UNION SELECT r.asset_id FROM character_relations r
+                   JOIN character_decisions d ON d.sequence=r.sequence AND d.origin='manual'
+                   WHERE r.target_id=t.id
+               )) >= ?1",
+            [REFERENCE_COUNT as i64],
+        )?;
+        Ok(())
+    }
+
     fn reinforcement_candidates_in(
         &self,
         c: &Connection,
         target: &Target,
     ) -> Result<Vec<ReinforcementCandidate>> {
-        if !automatic(target) {
+        if !eligible_target(target) {
             return Ok(Vec::new());
         }
         let series = target
@@ -77,6 +105,18 @@ impl Library {
         let enabled: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM character_series WHERE classification_id=?1 AND auto_classify=1)",[series],|r|r.get(0))?;
         if !enabled {
             return Ok(Vec::new());
+        }
+        if target.manual_only {
+            let sql = format!(
+                "WITH targets(id) AS (VALUES (?1)) SELECT EXISTS({})",
+                include_str!("character_manual_conflicts.sql").replace(
+                    "/* disabled */",
+                    &super::characters::learning_disabled_sql("d")
+                )
+            );
+            if c.query_row(&sql, [&target.id], |r| r.get::<_, bool>(0))? {
+                return Ok(Vec::new());
+            }
         }
         let mut seen = Vec::new();
         let mut seen_hashes = std::collections::BTreeSet::new();
@@ -138,7 +178,17 @@ impl Library {
                 _ => None,
             };
             let fp = reference_image_hash(c, &candidate.asset_id)?;
+            // A detector can merge two people into a single box. Keep such
+            // images out of the first anchors even if the box looks valid.
+            let multiple = target.manual_only && c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM asset_auto_tags WHERE asset_id=?1 AND score>=0.8
+                 AND tag IN ('multiple_girls','multiple_boys','2girls','2boys','no_humans','text_focus'))
+                 OR EXISTS(SELECT 1 FROM character_references WHERE asset_id=?1 AND target_id<>?2)
+                 OR EXISTS(SELECT 1 FROM character_learned_references WHERE asset_id=?1 AND target_id<>?2)",
+                params![candidate.asset_id, target.id], |r| r.get::<_, bool>(0),
+            )?;
             let safe = complete
+                && !multiple
                 && !seen_hashes.contains(&candidate.content_hash)
                 && region.is_some()
                 && fp.is_some_and(|fp| {
@@ -208,14 +258,22 @@ impl Library {
                 return Ok(false);
             };
             let target = self.read_character_target(&c, &id)?;
-            let capacity = MAX_REFERENCES
-                .saturating_sub(target.references.len() + target.learned_references.len());
-            let selected = self
+            let limit = if target.manual_only {
+                REFERENCE_COUNT
+            } else {
+                MAX_REFERENCES
+            };
+            let capacity =
+                limit.saturating_sub(target.references.len() + target.learned_references.len());
+            let mut selected = self
                 .reinforcement_candidates_in(&c, &target)?
                 .into_iter()
                 .filter(|r| r.safe)
                 .take(capacity)
                 .collect::<Vec<_>>();
+            if target.manual_only && selected.len() < capacity {
+                selected.clear();
+            }
             let mut inputs = Vec::new();
             if !selected.is_empty() {
                 let series = target
@@ -318,24 +376,42 @@ impl Library {
                     .into_iter()
                     .map(|r| (r.asset_id, r.region.unwrap()))
                     .collect();
-                self.confirm_reference_batch_in(
+                let confirmed = self.confirm_reference_batch_in(
                     &tx,
                     ConfirmReferenceBatch {
                         target_id: id.clone(),
                         expected_revision: target.revision,
                         expected_reference_set_hash: reference_set_hash(&target)?,
-                        confirmation_mode: ReferenceConfirmationMode::AddLearned,
+                        confirmation_mode: if target.manual_only {
+                            ReferenceConfirmationMode::Initialize
+                        } else {
+                            ReferenceConfirmationMode::AddLearned
+                        },
                         asset_ids: ids.clone(),
                     },
                     regions,
                 )?;
                 let mut refs = Vec::new();
                 for asset_id in ids {
+                    if target.manual_only {
+                        let hash = tx.query_row(
+                            "SELECT asset_hash FROM character_references WHERE target_id=?1 AND asset_id=?2",
+                            params![id, asset_id], |r| r.get(0),
+                        )?;
+                        refs.push(AddedReference {
+                            asset_id,
+                            hash,
+                            created_at: String::new(),
+                            initialized_revision: Some(confirmed.revision),
+                        });
+                        continue;
+                    }
                     let (hash,created_at) = tx.query_row("SELECT asset_hash,created_at FROM character_learned_references WHERE target_id=?1 AND asset_id=?2",params![id,asset_id],|r|Ok((r.get(0)?,r.get(1)?)))?;
                     refs.push(AddedReference {
                         asset_id,
                         hash,
                         created_at,
+                        initialized_revision: None,
                     });
                 }
                 tx.execute("INSERT INTO character_reference_reinforcement_runs(run_id,target_id,references_json,created_at,state) VALUES(?1,?2,?3,?4,'pending')",
@@ -347,7 +423,9 @@ impl Library {
         })();
         if matches!(result, Ok(false)) {
             activity.defer(crate::workload::is_restricted().then(|| "절약 모드".into()));
-        } else { activity.complete(&result); }
+        } else {
+            activity.complete(&result);
+        }
         result
     }
 
@@ -374,10 +452,32 @@ impl Library {
         let (refs, state) = self.reinforcement_run_in(&tx, target_id, run_id)?;
         let mut target = self.read_character_target(&tx, target_id)?;
         if state != "undone" {
+            let initialized = refs.first().and_then(|row| row.initialized_revision);
+            if let Some(revision) = initialized {
+                if target.revision != revision
+                    || target.manual_only
+                    || !target.learned_references.is_empty()
+                    || !refs.iter().all(|row| {
+                        target.references.iter().any(|r| {
+                            r.asset_id.as_ref() == Some(&row.asset_id) && r.asset_hash == row.hash
+                        })
+                    })
+                {
+                    return Err(Error::Stale);
+                }
+                tx.execute(
+                    "UPDATE character_targets SET manual_only=1 WHERE id=?1",
+                    [target_id],
+                )?;
+                tx.execute(
+                    "INSERT INTO character_manual_targets(target_id,created_at) VALUES(?1,?2)",
+                    params![target_id, chrono::Utc::now().to_rfc3339()],
+                )?;
+            }
             for row in refs {
                 // An individually removed and later manually re-added reference is no
                 // longer owned by this run. Never undo that later user action.
-                let still_owned: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM character_learned_references WHERE target_id=?1 AND asset_id=?2 AND asset_hash=?3 AND created_at=?4)",params![target_id,row.asset_id,row.hash,row.created_at],|r|r.get(0))?;
+                let still_owned: bool = initialized.is_some() || tx.query_row("SELECT EXISTS(SELECT 1 FROM character_learned_references WHERE target_id=?1 AND asset_id=?2 AND asset_hash=?3 AND created_at=?4)",params![target_id,row.asset_id,row.hash,row.created_at],|r|r.get(0))?;
                 if still_owned {
                     target = self.exclude_character_reference_in(
                         &tx,
@@ -386,6 +486,9 @@ impl Library {
                         &row.asset_id,
                     )?;
                 }
+            }
+            if initialized.is_some() {
+                super::character_reference_regions::prune_regions(&tx, target_id)?;
             }
             tx.execute("UPDATE character_reference_reinforcement_runs SET state='undone' WHERE target_id=?1 AND run_id=?2",params![target_id,run_id])?;
         }

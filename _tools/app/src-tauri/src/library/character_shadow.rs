@@ -1,6 +1,8 @@
 //! S36 scoring and placement. Independent head matches have a separate import gate.
 #[path = "character_head.rs"]
 pub(super) mod head;
+#[path = "character_provisional.rs"]
+pub(super) mod provisional;
 use super::{
     character_autotag::{Job, Prediction},
     characters::{Error, Result},
@@ -267,7 +269,7 @@ pub(super) fn snapshot(c: &Connection, pending: &Pending) -> Result<(Value, u64)
         |r| r.get::<_, i64>(0),
     )? as u64;
     Ok((
-        json!({"localQuery":local_query,"targets":targets,"references":references,"regions":regions,"decisions":decisions,"images":images,"policy":super::character_augmentation::policy()}),
+        json!({"provisional":provisional::for_asset(c, &pending.asset_id)?,"localQuery":local_query,"targets":targets,"references":references,"regions":regions,"decisions":decisions,"images":images,"policy":super::character_augmentation::policy()}),
         rejections,
     ))
 }
@@ -378,6 +380,13 @@ impl Cache {
              content_hash TEXT NOT NULL, scored_at TEXT NOT NULL, evidence TEXT NOT NULL,
              PRIMARY KEY(asset_id,target_id,policy_version))",
         )?;
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS provisional_v1 (
+             asset_id TEXT PRIMARY KEY, content_hash TEXT NOT NULL, target_id TEXT,
+             evidence TEXT NOT NULL, scored_at TEXT NOT NULL);
+             CREATE INDEX IF NOT EXISTS provisional_matches ON provisional_v1(target_id)
+             WHERE target_id IS NOT NULL",
+        )?;
         // Finds the newest policy without reading every score (see `character_shadow_review`).
         tx.execute_batch(
             "CREATE INDEX IF NOT EXISTS scores_by_time ON scores(scored_at, policy_version)",
@@ -433,6 +442,7 @@ impl Cache {
             parsed.insert(target.clone(), score);
         }
         let tx = self.0.transaction()?;
+        provisional::record(&tx, pending, &response["provisional"], at, origin)?;
         for (target, &score) in &parsed {
             let peers = peer_scores_for(target, &parsed, None);
             let verdict = policy.verdict_with_peers(score, &peers, rejections);
@@ -518,6 +528,10 @@ impl Library {
             return Ok(());
         }
         Cache::open(&self.root)?.record(pending, &policy, &response, rejections, &at)?;
+        if pending.outcomes.is_empty() {
+            tx.commit()?;
+            return Ok(());
+        }
         let ids = pending.outcomes.keys().cloned().collect::<Vec<_>>();
         let learning = self.learning_targets(&tx, &ids);
         let mut published =
@@ -1046,6 +1060,71 @@ mod tests {
         json!({"type":"s36_shadow_result","assetId":pending.asset_id,"contentHash":pending.content_hash,
                "featureId":"a".repeat(64),"queryAvailable":true,"scores":{target: score}})
     }
+    #[test]
+    fn manual_examples_can_only_suggest_and_a_correction_retires_the_guess() {
+        use crate::library::{
+            character_triage, character_workflow::ManualCharacterRequest, home_editor::MemoEditor,
+        };
+        let (f, automatic, policy, pending) = s36_fixture();
+        f.library
+            .connection()
+            .unwrap()
+            .execute(
+                "UPDATE asset_classifications SET classification_id=?1 WHERE asset_id='asset-6'",
+                [&f.series],
+            )
+            .unwrap();
+        let manual = f
+            .library
+            .create_manual_character(ManualCharacterRequest {
+                display_name: "One example".into(),
+                series_id: f.series.clone(),
+                asset_ids: vec!["asset-6".into()],
+            })
+            .unwrap();
+        let db = f.library.connection().unwrap();
+        let (data, _) = snapshot(&db, &pending).unwrap();
+        assert_eq!(data["targets"].as_array().unwrap().len(), 1);
+        let examples = &data["provisional"][&manual.id];
+        assert_eq!(examples.as_array().unwrap().len(), 1);
+        let mut result = response(&pending, &automatic.id, 0.4);
+        result["provisional"] = json!({"target":manual.id, "hashes":examples});
+        let mut cache = Cache::open(f.library.root()).unwrap();
+        cache
+            .record(&pending, &policy, &result, 100, &pending.native_at)
+            .unwrap();
+        let read = |db: &Connection| {
+            character_triage::placements(db, f.library.root(), &f.series, Some("asset-5"))
+                .unwrap()
+                .pop()
+                .unwrap()
+        };
+        let guess = read(&db);
+        assert_eq!(guess.state, "estimated");
+        assert_eq!(guess.target, manual.id);
+        assert_eq!(guess.count, 0);
+        db.execute("INSERT INTO character_reference_exclusions(target_id,asset_id,created_at) VALUES(?1,'asset-6','now')", [&manual.id]).unwrap();
+        assert_eq!(read(&db).state, "unclassified");
+        db.execute(
+            "DELETE FROM character_reference_exclusions WHERE target_id=?1",
+            [&manual.id],
+        )
+        .unwrap();
+        drop(db);
+        let editor = MemoEditor(f.library.clone());
+        editor
+            .classify_photo(
+                &f.series,
+                "asset-5",
+                "estimated",
+                &manual.id,
+                &guess.hash,
+                "reject",
+            )
+            .unwrap();
+        assert_eq!(read(&f.library.connection().unwrap()).state, "unclassified");
+    }
+
     #[test]
     fn head_import_rechecks_late_pixai_once_and_never_promotes_rescans() {
         use super::super::character_shadow_queue as queue;

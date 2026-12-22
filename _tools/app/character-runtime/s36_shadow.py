@@ -95,6 +95,57 @@ def cached_feature(cache, h, *, allow_fallback=False):
     return None if feature.fallback and not allow_fallback else feature
 
 
+def provisional_gallery(model, cache, data, cancelled):
+    """Read single-person examples separately so they cannot change automatic scores."""
+    from holdout_rules import is_hash
+    gallery = {}
+    if not data.get("provisional"):
+        return gallery
+    resident = getattr(model, "shadow_features", None)
+    if not isinstance(resident, GalleryFeatures) or resident.root != cache.root:
+        resident = model.shadow_features = GalleryFeatures(cache)
+    for target, hashes in data["provisional"].items():
+        examples = {}
+        for h in hashes:
+            check_cancel(cancelled)
+            feature = resident.read(cache, h) if is_hash(h) else None
+            if feature is not None and len(feature.vectors) == 1:
+                examples[h] = feature.vectors[0]
+        if examples:
+            gallery[target] = (hashes, examples)
+    return gallery
+
+
+def provisional_match(gallery, groups, h, query, scores):
+    if not gallery or query is None or query.fallback or len(query.vectors) != 1:
+        return None
+    ranked = []
+    for target, (hashes, examples) in gallery.items():
+        unique = {groups.get(key, key): vector for key, vector in examples.items()}
+        unique.pop(groups.get(h, h), None)
+        if unique:
+            distance = float(knn(query.vectors, np.stack(list(unique.values())))[0])
+            ranked.append((distance, target, hashes, len(unique)))
+    if not ranked:
+        return None
+    ranked.sort()
+    best, target, hashes, count = ranked[0]
+    # A lone example has no independent corroboration. Require a closer match
+    # and keep a margin over both published and provisional competitors.
+    rivals = [d for d in scores.values() if d is not None]
+    if len(ranked) > 1:
+        rivals.append(ranked[1][0])
+    margin = min(rivals, default=1.) - best
+    if best <= (0.10 if count == 1 else 0.12) and margin >= 0.02:
+        match = {"target": target, "hashes": hashes}
+        # Only a full three-neighbour comparison can break an unresolved
+        # tie between weak recommendations for the same single person.
+        if count >= 3 and best <= 0.10 and margin >= 0.04:
+            match["corroborated"] = True
+        return match
+    return None
+
+
 def handle(model, request, cancelled=lambda: False):
     if "queries" in request:
         return handle_batch(model, request, cancelled)
@@ -108,7 +159,7 @@ def handle(model, request, cancelled=lambda: False):
         raise ValueError("Shadow metadata exceeds budget")
     data = json.loads(snapshot.read_text(encoding="utf-8"))
     ids = [row["id"] for row in data["targets"]]
-    if ids != request["targets"] or len(set(ids)) != len(ids) or not ids:
+    if ids != request["targets"] or len(set(ids)) != len(ids) or not (ids or data.get("provisional")):
         raise ValueError("Shadow target roster mismatch")
     from holdout_rules import is_hash
     if not is_hash(request["hash"]):
@@ -150,6 +201,12 @@ def handle(model, request, cancelled=lambda: False):
         model.shadow_groups = (group_key, groups)
     else:
         groups = saved[1]
+    gallery = provisional_gallery(model, cache, data, cancelled)
+    if not ids:
+        return {"type": "s36_shadow_result", "assetId": request["assetId"],
+                "queryAvailable": query is not None, "contentHash": request["hash"],
+                "featureId": identity, "scores": {}, "crops": {}, "localVisual": {},
+                "provisional": provisional_match(gallery, groups, request["hash"], query, {})}
     crops, local = {}, {}
     context = {} if request.get("initialImport") or data.get("localQuery", {}).get("names") else None
     heads = additional_vectors(model, request, fallback if fallback is not None else query, cancelled, context)
@@ -175,7 +232,8 @@ def handle(model, request, cancelled=lambda: False):
     return {"type": "s36_shadow_result", "assetId": request["assetId"],
             "queryAvailable": query is not None and not query.fallback,
             "contentHash": request["hash"], "featureId": identity,
-            "scores": scores, "crops": crops, "localVisual": local}
+            "scores": scores, "crops": crops, "localVisual": local,
+            "provisional": provisional_match(gallery, groups, request["hash"], query, scores)}
 
 
 MAX_BATCH_QUERIES = 32
@@ -331,8 +389,10 @@ def handle_batch(model, request, cancelled=lambda: False):
     scores = score_batch(data, features, [q["hash"] for q in queries],
                          time_ns(request["scoredAt"]), cancelled, groups, local, heads)
     check_cancel(cancelled)
+    gallery = provisional_gallery(model, cache, data, cancelled)
     return {"type": "s36_shadow_batch_result", "results": [
         {"type": "s36_shadow_result", "assetId": q["assetId"], "contentHash": q["hash"],
          "featureId": identity, "queryAvailable": q["hash"] in features, "scores": value,
-         "localVisual": evidence}
+         "localVisual": evidence,
+         "provisional": provisional_match(gallery, groups, q["hash"], features.get(q["hash"]), value)}
         for q, value, evidence in zip(queries, scores, local)]}

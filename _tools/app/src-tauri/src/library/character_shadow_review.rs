@@ -254,7 +254,7 @@ fn shadow_read_phase() {
 
 /// The S36 shadow cache opened read-only, or `None` when it does not exist or has no
 /// `scores` table yet.
-fn open_shadow_cache(root: &Path) -> Result<Option<Connection>> {
+pub(super) fn open_shadow_cache(root: &Path) -> Result<Option<Connection>> {
     shadow_read_phase();
     let mut path = root.to_path_buf();
     for part in [".cache", "characters", "s36_shadow.sqlite"] {
@@ -360,7 +360,14 @@ pub(super) fn series_predictions(root: &Path, db: &Connection, series: &str) -> 
     Ok(serde_json::to_string(
         &rows
             .iter()
-            .map(|r| (&r.asset_id, &r.target_id, &r.content_hash))
+            .map(|r| {
+                // A contested body-only recommendation may repeat a weak
+                // native candidate. Keep every other source authoritative.
+                let weak = r.verdict == "recommended"
+                    && r.knn3.is_some_and(|d| d >= 0.14)
+                    && r.visual.is_some_and(local::Visual::weak_body_match);
+                (&r.asset_id, &r.target_id, &r.content_hash, weak)
+            })
             .collect::<Vec<_>>(),
     )?)
 }

@@ -1,4 +1,5 @@
 -- Test fixtures only. Remove later schema objects before replaying migrations.
+DROP TABLE IF EXISTS character_background;
 DROP TABLE IF EXISTS character_broad_folder_fallbacks;
 DROP TABLE IF EXISTS asset_routing_state;
 DROP TRIGGER IF EXISTS character_shadow_invalidate;

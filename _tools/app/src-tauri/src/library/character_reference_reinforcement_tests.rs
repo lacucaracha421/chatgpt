@@ -91,6 +91,88 @@ fn view(f: &Fixture, t: &Target) -> ReferenceReinforcement {
 }
 
 #[test]
+fn manual_gallery_initializes_only_with_five_safe_images_and_undo_preserves_membership() {
+    let (f, detector) = prepared();
+    let ids = ["asset-7", "asset-8", "asset-9", "asset-10", "asset-11"];
+    let t = f
+        .library
+        .create_manual_character(crate::library::character_workflow::ManualCharacterRequest {
+            series_id: f.series.clone(),
+            display_name: "New character".into(),
+            asset_ids: ids.iter().map(|id| id.to_string()).collect(),
+        })
+        .unwrap();
+    for id in &ids[..4] {
+        single(&f, &detector, id);
+    }
+    detection(
+        &f,
+        &detector,
+        ids[4],
+        json!([[5, 5, 30, 90], [40, 5, 95, 90]]),
+    );
+    assert!(f
+        .library
+        .advance_character_reference_reinforcement()
+        .unwrap());
+    assert!(view(&f, &t).pending_run.is_none());
+    assert!(f.library.get_character_target(&t.id).unwrap().manual_only);
+
+    single(&f, &detector, "asset-12");
+    accept(&f, &t, &["asset-12"], DecisionKind::Accepted);
+    // A group filed under one name must not become one recognition target.
+    let db = f.library.connection().unwrap();
+    db.execute_batch(
+        "INSERT INTO tagger_character_vocabulary VALUES ('pixai','a'),('pixai','b');
+         INSERT INTO asset_tagger_coverage VALUES ('asset-7','pixai'),('asset-8','pixai');
+         INSERT INTO asset_tagger_character_scores VALUES
+             ('asset-7','pixai','a',0.98),('asset-8','pixai','b',0.95);",
+    )
+    .unwrap();
+    drop(db);
+    assert!(view(&f, &t).ghosts.is_empty());
+    f.library
+        .connection()
+        .unwrap()
+        .execute("DELETE FROM asset_tagger_coverage WHERE source='pixai'", [])
+        .unwrap();
+    // Simulate a request drained by an older build.
+    f.library
+        .connection()
+        .unwrap()
+        .execute(
+            "DELETE FROM character_reference_reinforcement_queue WHERE target_id=?1",
+            [&t.id],
+        )
+        .unwrap();
+    f.library.queue_reference_initializations().unwrap();
+    assert!(f
+        .library
+        .advance_character_reference_reinforcement()
+        .unwrap());
+    let current = f.library.get_character_target(&t.id).unwrap();
+    assert!(!current.manual_only && current.ready);
+    assert_eq!(current.references.len(), 5);
+    assert!(current.references.iter().all(|r| r.region.is_some()));
+    let run = view(&f, &t).pending_run.unwrap();
+    assert!(!run.asset_ids.contains(&ids[4].to_owned()));
+    let undone = f
+        .library
+        .undo_reference_reinforcement(&t.id, &run.run_id)
+        .unwrap();
+    assert!(undone.manual_only && undone.references.is_empty());
+    assert_eq!(
+        f.library.character_relations_for_asset("asset-12").unwrap(),
+        vec![t.id.clone()]
+    );
+    f.library.queue_reference_initializations().unwrap();
+    f.library
+        .advance_character_reference_reinforcement()
+        .unwrap();
+    assert!(view(&f, &t).pending_run.is_none());
+}
+
+#[test]
 fn reinforcement_safe_gates_cached_detection_and_diversity() {
     for gate in [
         "safe",

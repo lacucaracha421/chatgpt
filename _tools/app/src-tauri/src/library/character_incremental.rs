@@ -579,6 +579,7 @@ impl Library {
         OWNER_THREAD.with(|owner| owner.set(true));
         let mut sweep = super::character_unassigned::Sweep::default();
         let mut discovery = BTreeSet::<String>::new();
+        let mut check_initializations = true;
         let wake = self.character_wake.clone();
         let interrupted = |restricted: bool| {
             let stop = stop.clone();
@@ -628,6 +629,10 @@ impl Library {
                     return Ok(false);
                 }
                 if !manual && !crate::workload::is_restricted() {
+                    if check_initializations {
+                        self.queue_reference_initializations()?;
+                        check_initializations = false;
+                    }
                     match self.advance_character_reference_reinforcement() {
                         Ok(true) => return Ok(true),
                         Ok(false) => {}
@@ -889,6 +894,12 @@ impl Library {
                 ReviewState::AwaitingCandidates,
                 &json!([]),
             )?;
+            if queue_scoring
+                && !super::character_shadow::provisional::for_asset(&tx, &job.asset_id)?.is_empty()
+            {
+                let pending = super::character_shadow::observe(&tx, job, &[])?;
+                shadow_queue::enqueue(&tx, &pending, Some(job.generation))?;
+            }
             self.apply_active_import(&tx, &job.asset_id)?;
             self.complete_reference_refresh_item(&tx, job, &BTreeSet::new(), false, true)?;
             tx.commit()?;
@@ -1125,6 +1136,15 @@ impl Library {
         if stop.load(Ordering::Acquire) {
             return Err(Error::Stale);
         }
+        // Detection can finish after a manual assignment was processed.
+        tx.execute(
+            "INSERT INTO character_reference_reinforcement_queue(target_id)
+             SELECT t.id FROM character_relations r JOIN character_targets t ON t.id=r.target_id
+             JOIN character_decisions d ON d.sequence=r.sequence AND d.origin='manual'
+             WHERE r.asset_id=?1 AND t.role='character' AND t.manual_only=1 AND t.enabled=1
+             ON CONFLICT(target_id) DO UPDATE SET requested=requested+1,retry_at=0",
+            [&job.asset_id],
+        )?;
         if queue_scoring {
             let pending = super::character_shadow::observe(&tx, job, &predictions)?;
             shadow_queue::enqueue(&tx, &pending, Some(job.generation))?;
@@ -1319,7 +1339,13 @@ impl Library {
             shadow_queue::enqueue(&*self.connection()?, &pending, None)?;
             return Ok(true);
         };
-        if work.pending.outcomes.is_empty() {
+        if work.pending.outcomes.is_empty()
+            && super::character_shadow::provisional::for_asset(
+                &*self.connection()?,
+                &work.pending.asset_id,
+            )?
+            .is_empty()
+        {
             work.finish(&*self.connection()?)?;
             return Ok(true);
         }

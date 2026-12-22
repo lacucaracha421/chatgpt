@@ -39,8 +39,10 @@ pub fn placements(
     }
     let guesses = super::character_shadow_review::series_predictions(root, db, series)
         .unwrap_or_else(|_| "[]".into());
+    let provisional = super::character_shadow::provisional::predictions(root, db, series, asset)
+        .unwrap_or_else(|_| "[]".into());
     let mut stmt = db.prepare(&sql)?;
-    let rows = stmt.query_map(params![series, guesses, asset], |r| {
+    let rows = stmt.query_map(params![series, guesses, asset, provisional], |r| {
         Ok(Placement {
             asset: r.get(0)?,
             hash: r.get(1)?,
