@@ -68,6 +68,12 @@ This is the shared entry point for Codex, Gemini and other hosts. Read the neare
 - Prefer Antigravity CLI (`agy`) with Orchestrator selected when available. Use a supported workspace editing session with the assigned scope and existing quota safeguards. A Gemini lead session handles UI/UX directly. Do not recursively launch agents. The `gemini-collaboration` consultation helper accepts synthetic briefs only and cannot implement repository changes.
 - If Gemini cannot edit, continue independent work and report the blocker. Leave UI/UX changes pending for Gemini unless the user authorizes a substitute. Distinguish consultation, implementation and verification in the handoff.
 
+### Integrating UI mockups
+
+- The coordinating agent owns the fit with Lakomics, including work produced by another designer or agent. Before implementation, identify what the user wants to keep, what defines the approved design and which controls belong to the whole app. Resolve routine differences using the working product and the user's stated priorities.
+- Apply the [mockup integration guide](docs/agents/graphite-workspace.md#integrating-a-mockup). Preserve shared navigation and existing capabilities unless the user explicitly changes them. Reproduce the approved screen's visual hierarchy, proportions and interactions. A request for closer visual fidelity leaves prior exceptions in force.
+- Compare the running result with both the mockup and adjacent Lakomics screens. Correct visible drift and missing workflows before handoff. Explain intentional differences and any gaps in verification.
+
 ## Verification
 
 Start with the smallest relevant check and reuse valid results while inputs and conditions match.

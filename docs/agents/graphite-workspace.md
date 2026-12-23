@@ -45,6 +45,20 @@ Choose the role first. Use the [owning client's tokens](#client-references) in s
 - Use `--radius-control` for new rows, including selected rows. Existing `--radius-selection` (6 px) and `--radius-md` (8 px) are retained for specific components. Avoid choosing either as a local adjustment to a 7 px control.
 - When updating a mismatched control, correct the shared component or remove its local override. Screen CSS handles placement. Check both clients and portaled menus, which can inherit a different token scope. Keep unrelated screens outside the change.
 
+## Integrating a mockup
+
+Use the approved mockup for the design of the requested screen. Use the running app for shared controls and supported workflows. Give explicit user decisions priority in both areas.
+
+| Area | Implementation and review |
+| --- | --- |
+| Shared workspace | Reuse the existing [PC sidebar](../../desktop/src/sidebar.slint) and window controls. Keep the Lakomics logo, global search, tab order, selection treatment, saved width and collapse behavior consistent with Home and Assets. A standalone mockup may show only the tabs in its brief. |
+| Screen content | Match the arrangement, relative sizes, spacing, image proportions and interaction of the main elements. Carry these through to the local sidebar, detail views and related windows. Adopting a few controls alone leaves the layout unfinished. |
+| Existing workflows | Trace how users reach each action before and after the change. Consolidate duplicate entry points only when their behavior and scope match. Keep distinct actions, shortcuts, editing, links and return paths accessible even when the mockup omits them. |
+
+For Collections, retain the existing book spines and case interaction while matching the approved shelf and detail layout. For Archive, keep folder search scoped to the tree and global search in the shared workspace.
+
+During [review](#review), compare captures at the same window size, scale and equivalent content state. Switch between the affected tabs and Home or Assets to catch shifting controls. Check the changed paths with representative data and verify that opening a detail and returning preserves the user's place. Distinguish a difference caused by test data from a layout mismatch.
+
 ## Start with the content
 
 Use the Assets workspace as the reference for density and alignment. Review the dark appearance first. Keep the neutral surfaces and semantic colors from the [client references](#client-references). Covers, photos and reading surfaces carry the visual emphasis. Use spacing to group information before adding a divider or a background. Give selected controls one clear highlight. Keep keyboard focus visible.
