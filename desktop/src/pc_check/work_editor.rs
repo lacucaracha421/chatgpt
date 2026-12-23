@@ -267,7 +267,12 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
         !app.get_works_loading()
     })
     .await;
-    crate::desktop_check::click(app, 84., app.get_schedule_offset() + 288., Left);
+    crate::desktop_check::click(
+        app,
+        84.,
+        app.get_sidebar_content_top() + app.get_schedule_offset() + 80.,
+        Left,
+    );
     wait_for(app, "Kakao review list", || {
         ui.get_opened() && !ui.get_busy()
     })

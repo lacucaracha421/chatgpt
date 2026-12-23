@@ -132,10 +132,16 @@ export component ArchiveIndex inherits Rectangle {
     changed filter-text => { if nav-search.text != filter-text { nav-search.text = filter-text; } }
     clip:true;
     TouchArea { scroll-event(e) => { root.offset = clamp(root.offset - e.delta-y, 0px, root.limit); return accept; } }
-    Copy { x:15px; y:40px - min(root.offset, root.limit); height:30px; width:parent.width - 92px; text:"연결 폴더"; color:Graphite.muted; font-size:Graphite.meta; font-weight:600; }
-    Action { x:parent.width - 75px; y:40px - min(root.offset, root.limit); width:30px; height:30px; label:"모두 접기"; icon-only:true; icon:"M3 4H13M5 9L8 6L11 9M5 13L8 10L11 13";
+    // Keep all four actions reachable even at the shared sidebar's minimum width.
+    private property <length> tool-step: self.width < 224px ? 28px : 32px;
+    private property <length> tools-left: self.width - 10px - tool-step * 4;
+    Copy {
+        x: 16px; y: 40px - min(root.offset, root.limit); height: 30px; width: root.tools-left - 16px;
+        text: self.width < 54px ? "폴더" : "연결 폴더"; color: Graphite.muted; font-size: Graphite.caption; font-weight: 600;
+    }
+    Action { x:root.tools-left + 2 * root.tool-step; y:40px - min(root.offset, root.limit); width:root.tool-step; height:30px; label:"모두 접기"; icon-only:true; icon:"M3 4H13M5 9L8 6L11 9M5 13L8 10L11 13";
         busy:Archive.busy; trigger=>{ Archive.request("collapse-all", -1, ""); root.focus-page(); } }
-    Action { x:parent.width - 43px; y:40px - min(root.offset, root.limit); width:32px; height:30px; label:"폴더 연결"; icon-only:true; icon:"M8 2V14M2 8H14";
+    Action { x:root.tools-left + 3 * root.tool-step; y:40px - min(root.offset, root.limit); width:root.tool-step; height:30px; label:"폴더 연결"; icon-only:true; icon:"M8 2V14M2 8H14";
         busy:Archive.busy; trigger=>{ Archive.request("connect", -1, ""); root.focus-page(); } }
     Rectangle {
         x:8px; y:0px - min(root.offset, root.limit); width:parent.width - 16px; height:36px;
@@ -172,12 +178,12 @@ export component ArchiveIndex inherits Rectangle {
         private property <bool> is-tag-row: Archive.has-tags && Archive.tag-start >= 0 && idx >= Archive.tag-start;
         private property <bool> shortcut: Archive.nav-filter == "" && idx < 2;
         private property <length> header-shift: root.start-gap + (is-tag-row ? 34px : 0px);
-        x:shortcut ? root.width - 139px + idx * 32px : 8px;
+        x:shortcut ? root.tools-left + idx * root.tool-step : 8px;
         y:(shortcut ? 39px : idx * 34px + header-shift) - min(root.offset, root.limit);
-        height:32px; width:shortcut ? 30px : parent.width - 16px; border-radius:Graphite.control-radius;
+        height:32px; width:shortcut ? root.tool-step : parent.width - 16px; border-radius:Graphite.control-radius;
         background:entry.active ? Graphite.selected : hit.has-hover ? Graphite.hover : transparent;
         icon := Path {
-            x:(parent.entry.kind == "folder" ? 27px : 8px) + min(5, parent.entry.depth) * 11px;
+            x:parent.shortcut ? (parent.width - self.width) / 2 : (parent.entry.kind == "folder" ? 27px : 8px) + min(5, parent.entry.depth) * 11px;
             width:15px; height:15px; viewbox-width:16; viewbox-height:16;
             stroke:parent.entry.offline ? Graphite.ochre : Graphite.secondary; stroke-width:1.25px; fill:transparent;
             commands:parent.entry.kind == "favorites" ? "M8 14L2 8C-2 2 5 0 8 4C11 0 18 2 14 8Z"
