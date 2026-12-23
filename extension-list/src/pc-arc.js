@@ -44,7 +44,7 @@
 .w text.long{font-size:14px}
 .w.on text,.w.path text,.w.pull text{font-weight:600}
 .w:focus-visible .s{stroke:var(--accent);stroke-width:10px}
-.pin,.v,.more{pointer-events:none;fill:none;stroke:var(--hint);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.v,.more{pointer-events:none;fill:none;stroke:var(--hint);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .more{stroke:var(--secondary);stroke-width:2.2}
 .w.pull .v{opacity:0}
 .rim{fill:none;pointer-events:none;stroke:var(--accent);stroke-width:2.7;stroke-linecap:round;
@@ -179,11 +179,11 @@
     }
 
     function wedge(id, step, r0, r1) {
-      const item = tree.byId.get(id), branch = items(id).length > 0, pin = pinned.has(id);
+      const item = tree.byId.get(id), branch = items(id).length > 0;
       const a = 0, h = step / 2 - .1;
       const [x, y] = xy((r0 + r1) / 2 - (branch ? 5 : 0), a);
       const mx = left ? 680 - x : x;
-      const title = safe(label(id)), desc = (pin ? ', 고정' : '') + (branch ? ', 하위 폴더 있음' : '');
+      const title = safe(label(id)), desc = (pinned.has(id) ? ', 고정' : '') + (branch ? ', 하위 폴더 있음' : '');
       const chars = Array.from(item.name);
       const tail = chars.slice(4).join('').trimStart();
       const lines = chars.length <= 5 ? [item.name] : [
@@ -192,7 +192,7 @@
       ];
       const caption = lines.map((line, i) => {
         const width = line.length >= 5 ? 'textLength="60" lengthAdjust="spacingAndGlyphs"' : '';
-        return `<tspan x="${mx}" y="${y + (pin ? 10 : 0) + (i - (lines.length - 1) / 2) * 16}" ${width}>${safe(line)}</tspan>`;
+        return `<tspan x="${mx}" y="${y + (i - (lines.length - 1) / 2) * 16}" ${width}>${safe(line)}</tspan>`;
       }).join('');
       return `<g class="w" data-k="${safe(id)}" data-a="${a}" data-h="${h}" data-i="${r0}" data-r="${r1}" role="button" aria-label="${title}${desc}" tabindex="0">
   <g ${flip()}>
@@ -202,9 +202,7 @@
    ${branch ? chev(r1 - 15, a) : ''}
    ${branch ? `<path class="rim" pathLength="100" d="${arc(r1 - 4, a, h - 3)}"/>` : ''}
   </g>
-  ${pin ? `<path class="pin" transform="translate(${mx} ${y - (lines.length === 1 ? 11 : 17)}) rotate(32) scale(.85)" d="M-5 -7H5L3 -5V0L6 3H-6L-3 0V-5ZM0 3V8"/>` : ''}
-
- <text class="${chars.length >= 4 ? 'long' : ''}" x="${mx}" y="${y + (pin ? 10 : 0)}">${caption}</text>
+  <g class="caption"><text class="${chars.length >= 4 ? 'long' : ''}" x="${mx}" y="${y}">${caption}</text></g>
  </g>`;
     }
 
@@ -241,11 +239,8 @@
         '<g clip-path="url(#' + id + ')">' + ids.map(id => wedge(id, step, r0, r1)).join('') + '</g>';
       dial.plate = host.querySelector('.plate');
       dial.nodes = Array.from(host.querySelectorAll('.w'), g => {
-        const face = g.firstElementChild, text = g.querySelector('text'), pin = g.querySelector('.pin');
-        const x = Number(text.getAttribute('x')), y = Number(text.getAttribute('y')) - (pin ? 10 : 0);
-        const group = document.createElementNS(svg.namespaceURI, 'g'); group.setAttribute('class', 'caption');
-        if (pin) group.append(pin);
-        group.append(text); g.append(group);
+        const face = g.firstElementChild, group = g.querySelector('.caption'), text = group.firstElementChild;
+        const x = Number(text.getAttribute('x')), y = Number(text.getAttribute('y'));
         const dots = document.createElementNS(svg.namespaceURI, 'path');
         dots.setAttribute('class', 'more'); dots.setAttribute('d', 'M-5 0h.5 M0 0h.5 M5 0h.5'); g.append(dots);
         return { g, face, group, dots, x, y, r: Math.abs(x - CX), v: face.querySelector('.v') };
@@ -491,7 +486,9 @@
  <g id="actions"></g><g id="reveal" aria-hidden="true"><path id="wash"/><g id="signal"></g></g>`;
     }
     function iconAndText(kind, x, y) {
-      return `<g class="symbol" transform="translate(${x} ${y})"><path transform="translate(-12 -20)" d="${glyph[kind]}"/><text y="20">${names[kind]}</text></g>`;
+      const iconOnly = kind === 'translate' || kind === 'back';
+      const caption = iconOnly ? '' : `<text y="20">${names[kind]}</text>`;
+      return `<g class="symbol" transform="translate(${x} ${y})"><path transform="translate(-12 ${iconOnly ? -12 : -20})" d="${glyph[kind]}"/>${caption}</g>`;
     }
     function centerButton(kind, shape, y) {
       if ((kind === 'translate' && !onTranslate) || (kind === 'download' && !onTemporary)) {
