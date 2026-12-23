@@ -610,6 +610,10 @@ click the cover or press Enter to open the work. Click empty space or press
 Escape to put it back. Each type remembers its own spine size for the
 session. In 보기, adjust the row size from 5 to 12, group
 games by device or year, films by decade or director, and AV by performer.
+When several groups are visible, select a group above the shelf to jump to
+its first work. Wide windows also expose search and sort controls in the
+toolbar. In the viewer, use the face buttons below a rotatable cover to
+see the front, spine or back, or drag the cover to turn it freely.
 When several performers share a work, it appears under each name but counts
 once in the total. Sort by edit time, release date, date added or title.
 Choose either direction. Missing release dates sort last. Drag 내 별점 to

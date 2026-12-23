@@ -121,7 +121,7 @@ component Cards inherits Rectangle {
     in property <int> density: 7;
     private property <int> cols: max(2,min(floor((self.width - 32px)/128px),round((self.width - 32px)/1110px * density)));
     private property <length> step: (self.width - 32px) / cols;
-    private property <length> line: (films ? min(270px,step * 1.38) : min(148px,step - 26px)) + 86px;
+    private property <length> line: (films ? min(270px,step * 1.38) : min(270px,(step - 14px) * 1.3)) + 86px;
     private property <length> limit: max(0px,ceil(items.length/cols)*line + 18px - self.height);
     private property <length> scroll;
     private property <length> offset: clamp(scroll,0px,limit);
@@ -139,7 +139,9 @@ component Cards inherits Rectangle {
             label: item.title; icon-only: true;
             trigger => { if root.films {Av.film(self.item.id);} else {Av.pick(self.item.id);} }
             if !root.films: Portrait {
-                y: 8px; width: root.line - 86px; height: self.width; photo: parent.item.art;
+                x: 7px; y: 8px; width: parent.width - 14px; height: root.line - 86px;
+                border-radius: Graphite.frame-radius;
+                photo: parent.item.art;
             }
             if root.films: Rectangle {
                 property <image> cover:parent.item.art;
@@ -148,11 +150,11 @@ component Cards inherits Rectangle {
                 if parent.item.art.width == 0: Caption {text:"표지 없음";horizontal-alignment:center;}
             }
             Name { x:6px; y:root.line - 73px; height:23px; width:parent.width - 12px;
-                text: (!root.films && parent.item.marked ? "★ " : "") + parent.item.title; horizontal-alignment:center; }
+                text: (!root.films && parent.item.marked ? "★ " : "") + parent.item.title; horizontal-alignment:left; }
             Caption { x:6px; y:root.line - 50px; height:20px; width:parent.width - 12px;
-                text: parent.item.sub; horizontal-alignment:center; }
+                text: parent.item.sub; horizontal-alignment:left; }
             Caption { x:6px; y:root.line - 30px; height:19px; width:parent.width - 12px;
-                text: parent.item.info; horizontal-alignment:center; font-size:Graphite.meta; }
+                text: parent.item.info; horizontal-alignment:left; font-size:Graphite.meta; }
         }
     }
     if root.limit > 0px: ScrollRail {
@@ -227,31 +229,9 @@ component SidePanel inherits Rectangle {
             x:18px; y:16px - root.offset; width:parent.width - 36px; height:self.preferred-height; spacing:4px;
             ProfilePhoto {
                 photo:Av.profile.art; writable:root.writable;
-                available:root.width - 36px; max-size:min(root.height * 0.51,(root.width - 36px)*1.55);
+                available:root.width - 36px; max-size:min(root.height * 0.67,(root.width - 36px)*1.55);
             }
             if Av.portrait-source!="": PortraitCredit {}
-            Rectangle {
-                height:Av.profile.sub=="" ? 48px : 66px;
-                Name {
-                    x:0px; y:8px; width:parent.width - 44px; height:30px;
-                    font-size:21px; font-weight:700; text:Av.profile.title;
-                }
-                if Av.profile.sub!="": Caption {
-                    x:0px; y:38px; width:parent.width - 44px; height:20px; text:Av.profile.sub;
-                }
-                if root.writable || Av.profile.marked: Action {
-                    x:parent.width - self.width; width:36px; height:36px;
-                    label:Av.profile.marked ? "즐겨찾기 해제" : "즐겨찾기 추가"; icon-only:true;
-                    enabled:root.writable; busy:Av.busy;
-                    trigger=>{Av.act("favorite",Av.profile.marked ? "0" : "1");}
-                    Path {
-                        width:21px; height:21px; viewbox-width:24; viewbox-height:24;
-                        stroke:Av.profile.marked ? Graphite.ochre : Graphite.secondary; stroke-width:1.7px;
-                        fill:Av.profile.marked ? Graphite.ochre : transparent;
-                        commands:"M12 2L15 8.6L22 9.5L16.9 14.4L18.1 21.5L12 18.1L5.9 21.5L7.1 14.4L2 9.5L9 8.6Z";
-                    }
-                }
-            }
             if Av.facts.length>0: ProfileRule {}
             for fact in Av.facts: Rectangle {
                 height:max(24px,value.preferred-height + 6px);
@@ -454,7 +434,7 @@ export component PerformerView inherits FocusScope {
         y:0px; height:Graphite.title-height;
         WindowMoveArea {}
         Action {x:12px; width:36px; height:32px; icon-only:true; label:"뒤로"; icon:"M10 3L5 8L10 13";trigger=>{root.dismiss();}}
-        Name {x:56px;width:parent.width - 252px;font-size:Graphite.heading; text:root.page ? Av.profile.title : "배우  " + Av.people.length;}
+        Name {x:56px;width:parent.width - 252px;font-size:Graphite.heading; text:root.page ? "배우" : "배우  " + Av.people.length;}
         Rectangle {y:parent.height - 1px; height:1px; background:Graphite.border;}
     }
     if Av.grid: Rectangle {
@@ -476,36 +456,65 @@ export component PerformerView inherits FocusScope {
     }
     if root.page && Av.profile.id==Av.person: Rectangle {
         y:Graphite.title-height; height:parent.height - self.y;
-        side := SidePanel { x:0px; width:clamp(parent.width * 0.29,282px,346px); writable:root.writable; }
+        side := SidePanel { x:0px; width:clamp(parent.width * 0.35,270px,510px); writable:root.writable; }
         Rectangle {
             x:side.width; width:parent.width - self.x;
-            private property <bool> narrow:self.width<644px;
-            private property <length> button-y:narrow ? 58px : 14px;
-            Name {
-                x:22px; y:Av.stats=="" || Av.cast-filter!=0 ? 14px : 8px;
-                height:Av.stats=="" || Av.cast-filter!=0 ? 34px : 24px;
-                width:parent.width - (parent.narrow ? 44px : 420px);
-                text:Av.cast-filter==0 ? "보유 작품  " + Av.total + "편"
-                    : (Av.cast-filter==1 ? "단독 출연 " : "공동 출연 ") + Av.films.length + "편  /  전체 " + Av.total + "편";
-            }
-            if Av.stats!="" && Av.cast-filter==0: Caption {
-                x:22px; y:33px; height:21px; width:parent.width - (parent.narrow ? 44px : 420px);
-                text:Av.stats; font-size:Graphite.meta;
-            }
-            HorizontalLayout {
-                x:parent.width - 394px;y:parent.button-y;width:294px;height:34px;spacing:3px;
-                for name[i] in ["전체","단독","공동 출연"]: Action {
-                    label:name;active:Av.cast-filter==i;checkable:true;width:i==2 ? 82px : 54px;
-                    trigger=>{Av.cast-filter=i;Av.filter();films.reset();}
+            private property <length> intro: Av.profile.sub == "" ? 76px : 98px;
+            Rectangle {
+                y:0px; height:parent.intro;
+                background:@linear-gradient(180deg, Graphite.surface 0%, Graphite.bg 100%);
+                Name {
+                    x:22px; y:16px; width:parent.width - 95px; height:48px;
+                    font-size:parent.width > 640px ? 36px : 28px; font-weight:700;
+                    text:Av.profile.title;
                 }
-                Action {label:Av.oldest ? "오래된순" : "최신순";
-                    icon:Av.oldest ? "M8 14V2 M3 7L8 2L13 7" : "M8 2V14 M3 9L8 14L13 9";
-                    trigger=>{Av.oldest=!Av.oldest;Av.filter();films.reset();}}
+                if Av.profile.sub!="": Caption {
+                    x:23px; y:66px; width:parent.width - 52px; height:22px; text:Av.profile.sub;
+                }
+                if root.writable || Av.profile.marked: Action {
+                    x:parent.width - 58px; y:22px; width:36px; height:36px;
+                    label:Av.profile.marked ? "즐겨찾기 해제" : "즐겨찾기 추가"; icon-only:true;
+                    enabled:root.writable; busy:Av.busy;
+                    trigger=>{Av.act("favorite",Av.profile.marked ? "0" : "1");}
+                    Path {
+                        width:21px; height:21px; viewbox-width:24; viewbox-height:24;
+                        stroke:Av.profile.marked ? Graphite.ochre : Graphite.secondary; stroke-width:1.7px;
+                        fill:Av.profile.marked ? Graphite.ochre : transparent;
+                        commands:"M12 2L15 8.6L22 9.5L16.9 14.4L18.1 21.5L12 18.1L5.9 21.5L7.1 14.4L2 9.5L9 8.6Z";
+                    }
+                }
             }
-            for name[i] in ["−","+"]: Action {x:parent.width - 92px + i*36px;y:parent.button-y;height:34px;width:34px;label:name;
-                trigger=>{root.density=clamp(root.density + (i==0 ? 1 : -1),5,12);}}
-            films := Cards {y:parent.button-y + 50px;height:parent.height - self.y;items:Av.films;films:true;density:root.density;}
-            if Av.films.length==0 && !Av.busy: Caption {x:22px;y:films.y + 22px;height:30px;text:"조건에 맞는 작품 없음";}
+            Rectangle {
+                y:parent.intro; height:parent.height - self.y;
+                private property <bool> narrow:self.width < 644px;
+                private property <length> button-y:narrow ? 58px : 14px;
+                Rectangle { y:0px; height:1px; background:Graphite.border; }
+                Name {
+                    x:22px; y:Av.stats=="" || Av.cast-filter!=0 ? 14px : 8px;
+                    height:Av.stats=="" || Av.cast-filter!=0 ? 34px : 24px;
+                    width:parent.width - (parent.narrow ? 44px : 420px);
+                    text:Av.cast-filter==0 ? "보유 작품  " + Av.total + "편"
+                        : (Av.cast-filter==1 ? "단독 출연 " : "공동 출연 ") + Av.films.length + "편  /  전체 " + Av.total + "편";
+                }
+                if Av.stats!="" && Av.cast-filter==0: Caption {
+                    x:22px; y:33px; height:21px; width:parent.width - (parent.narrow ? 44px : 420px);
+                    text:Av.stats; font-size:Graphite.meta;
+                }
+                HorizontalLayout {
+                    x:parent.width - 394px;y:parent.button-y;width:294px;height:34px;spacing:3px;
+                    for name[i] in ["전체","단독","공동 출연"]: Action {
+                        label:name;active:Av.cast-filter==i;checkable:true;width:i==2 ? 82px : 54px;
+                        trigger=>{Av.cast-filter=i;Av.filter();films.reset();}
+                    }
+                    Action {label:Av.oldest ? "오래된순" : "최신순";
+                        icon:Av.oldest ? "M8 14V2 M3 7L8 2L13 7" : "M8 2V14 M3 9L8 14L13 9";
+                        trigger=>{Av.oldest=!Av.oldest;Av.filter();films.reset();}}
+                }
+                for name[i] in ["−","+"]: Action {x:parent.width - 92px + i*36px;y:parent.button-y;height:34px;width:34px;label:name;
+                    trigger=>{root.density=clamp(root.density + (i==0 ? 1 : -1),5,12);}}
+                films := Cards {y:parent.button-y + 50px;height:parent.height - self.y;items:Av.films;films:true;density:root.density;}
+                if Av.films.length==0 && !Av.busy: Caption {x:22px;y:films.y + 22px;height:30px;text:"조건에 맞는 작품 없음";}
+            }
         }
     }
     if Av.modal=="" && (progress.shown || Av.error!=""): Rectangle {

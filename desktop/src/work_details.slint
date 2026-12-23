@@ -381,11 +381,11 @@ export component WorkDetails inherits Rectangle {
             if root.has-art: Image {
                 width: parent.width; height: parent.height; image-fit: cover;
                 source: root.has-hero ? root.info.hero : root.info.backdrop;
-                opacity: root.artwork ? root.info.kind == "만화" ? 0.24 : 0.72 : 0;
+                opacity: root.artwork ? root.info.kind == "만화" ? 0.28 : 0.58 : 0;
                 animate opacity { duration: root.reduced-motion ? 0ms : 140ms; easing: ease-out; }
             }
             if root.artwork: Rectangle {
-                background: @linear-gradient(0deg, #000000ab 0%, #00000033 35%, #00000033 100%);
+                background: @linear-gradient(0deg, #101014cb 0%, #10101438 48%, #10101455 100%);
             }
             // Fit once to the front. The physical height remains stable throughout a turn.
             private property <float> front-ratio: root.info.cover.width / max(1,root.info.cover.height);
@@ -487,6 +487,36 @@ export component WorkDetails inherits Rectangle {
                     return accept;
                 }
             }
+        // One renderer for direct manipulation, shortcuts and the face selector.
+        if root.can-turn && root.has-cover && !root.focused && !root.edit-dock
+            && stage.width >= 300px && stage.height >= 290px: Rectangle {
+            y: parent.height - 48px; height: 36px; width: 250px;
+            background: Graphite.panel; border-radius: Graphite.control-radius;
+            for name[i] in ["앞",root.book ? "책등" : "옆","뒤",root.opened ? "덮기" : "펼치기"]: Action {
+                x: 4px + i * 58px; width: i == 3 ? 68px : 58px; height: 28px;
+                label: name; checkable: true;
+                active: root.opened ? i == 3 : i == 0 ? abs(root.angle) < 55
+                    : i == 1 ? abs(root.angle) >= 55 && abs(root.angle) < 125
+                    : i == 2 && abs(root.angle) >= 125;
+                enabled: !root.loading && !fold.running;
+                trigger => {
+                    if i == 3 { root.toggle-case(); }
+                    else {
+                        let target = i == 0 ? 0 : i == 1 ? (root.book ? -90 : 90) : 180;
+                        if root.opened {
+                            root.saved-angle = target;
+                            root.toggle-case();
+                        } else {
+                            root.initial = false;
+                            root.rotation = target;
+                            root.level = true;
+                            root.turn(root.angle, root.opening, root.level);
+                        }
+                    }
+                }
+                shortcut(e) => { root.key(e.text) }
+            }
+        }
             for name[i] in ["이전 작품", "다음 작품"]: Action {
                 visible: !root.focused && (i == 0 ? root.previous : root.next);
                 x: i == 0 ? 12px : parent.width - 44px; width: 32px; height: 32px;
@@ -565,7 +595,7 @@ export component WorkDetails inherits Rectangle {
             TouchArea {
                 scroll-event(e) => {root.scroll = clamp(root.offset - e.delta-y, 0px, root.limit); return accept;}
                 content := VerticalLayout {
-                    x: 16px; y: 16px - root.offset; width: parent.width - 32px; height: self.preferred-height; spacing: 14px;
+                    x: 21px; y: 20px - root.offset; width: parent.width - 42px; height: self.preferred-height; spacing: 18px;
 
                     // 1. Identity block
                     VerticalLayout {
@@ -614,7 +644,7 @@ export component WorkDetails inherits Rectangle {
                         }
                         Text {
                             text: root.info.title; wrap: char-wrap;
-                            font-size: 20px; font-weight: 700; color: Graphite.ink;
+                            font-size: root.dock >= 380px ? 27px : 22px; font-weight: 700; color: Graphite.ink;
                         }
                         if root.original-title: Text {
                             text: root.info.facts[0].value; wrap: char-wrap;
@@ -640,13 +670,26 @@ export component WorkDetails inherits Rectangle {
                         }
                     }
 
-                    // 2. Inline personal record card
-                    if root.editable && root.info.id != "": Rectangle {
-                        border-radius: Graphite.control-radius;
-                        background: Graphite.surface; border-width: 1px; border-color: Graphite.border;
-                        height: rec-body.preferred-height + 24px;
-                        rec-body := VerticalLayout {
-                            x: 13px; y: 12px; width: parent.width - 26px; spacing: 10px;
+                        if root.editable && root.info.id != "" && (root.links-enabled || root.info.kind != "AV"): HorizontalLayout {
+                            height: 34px; spacing: 4px;
+                            if root.links-enabled: Action {
+                                label: "연결 에셋"; icon: "M7 5L9 3Q13 0 15 5L11 10 M9 11L7 13Q3 16 1 11L5 6 M5 11L11 5";
+                                trigger => { root.edit("assets"); }
+                            }
+                            if root.links-enabled && root.info.kind != "AV": Action {
+                                label: "캐릭터"; trigger => { root.edit("favorites"); }
+                            }
+                            if root.info.kind != "AV": Action {
+                                label: "외부 연동"; trigger => { root.edit("provider"); }
+                            }
+                        }
+
+                        // Keep personal state inline and aligned with the title and facts.
+                        if root.editable && root.info.id != "": Rectangle {
+                            Rectangle { y: 0px; height: 1px; background: Graphite.border; }
+                            height: rec-body.preferred-height + 20px;
+                            rec-body := VerticalLayout {
+                                x: 0px; y: 15px; width: parent.width; spacing: 11px;
                             HorizontalLayout {
                                 height: 18px;
                                 Text { text: "내 기록"; font-size: Graphite.meta; font-weight: 600; color: Graphite.muted; vertical-alignment: center; horizontal-stretch: 1; }

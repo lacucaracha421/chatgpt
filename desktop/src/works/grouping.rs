@@ -105,8 +105,10 @@ pub(super) fn collect(
         .filter(|(_, ids)| !ids.is_empty())
         .map(|(label, ids)| {
             let count = ids.len() as i32;
+            let start = visible.len() as i32;
             visible.extend(ids);
             WorkSection {
+                start,
                 label: label.into(),
                 count,
             }
@@ -121,7 +123,7 @@ pub(super) fn attach(app: &Trial) {
         let mut slots = Vec::new();
         let columns = columns.max(1);
         let mut top = 16.;
-        for group in sections.iter() {
+        for (section, group) in sections.iter().enumerate() {
             if !group.label.is_empty() {
                 top += 52.;
             }
@@ -131,6 +133,7 @@ pub(super) fn attach(app: &Trial) {
                     top += stride;
                 }
                 slots.push(WorkPosition {
+                    section: section as i32,
                     top,
                     column: col,
                     first: slots.len() as i32 - col,

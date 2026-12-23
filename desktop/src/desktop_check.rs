@@ -726,7 +726,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             })
             .await;
             capture(app, &folder.join("av-groups.jpg"));
-            click(app, 300., 455., Left);
+            click(app, 300., 540., Left);
             wait("film from second performer shelf", || {
                 app.get_work_dialog() && app.get_work_info().id == "sample-film-2"
             }).await;
@@ -769,7 +769,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             av.set_cast_filter(1);
             av.invoke_filter();
             assert_eq!(av.get_films().row_count(), 1);
-            click(app, 600., 210., Left);
+            click(app, 670., 285., Left);
             wait("AV package", || {
                 !app.get_work_cover_loading() && av.get_cast().row_count() == 1
             })

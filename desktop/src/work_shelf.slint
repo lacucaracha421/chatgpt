@@ -5,8 +5,8 @@ import { Graphite, SegmentTrack } from "graphite.slint";
 import { ContextPanel, ContextCommand, Action, ScrollRail } from "controls.slint";
 
 export struct WorkTile { id:string, title: string, kind: string, subtitle: string, cover: image, spine: image, projected: image, straight: image }
-export struct WorkSection { label:string, count:int }
-export struct WorkPosition { top:length, column:int, first:int, width:int, label:string, count:int }
+export struct WorkSection { label:string, count:int, start:int }
+export struct WorkPosition { section:int, top:length, column:int, first:int, width:int, label:string, count:int }
 enum ShelfMode { flat, model, books, spines }
 struct ShelfOrder { sort:int, reversed:bool, rating:int }
 struct ShelfView { mode: ShelfMode, density: int }
@@ -233,6 +233,10 @@ export component WorkShelf inherits Rectangle {
     private property <[string]> names: ["","만화","게임","영화","AV"];
     private property <[int]> categories: [2,1,3,4];
     private property <length> modes-width: category == 3 ? 64px : 94px;
+    private property <length> tools-start: self.width - modes-width - 249px
+        - (editable ? 80px : 0px) - (category == 4 && Av.available ? 80px : 0px);
+    private property <bool> wide-search: !compact && !showcase && tools-start > 352px;
+    private property <bool> quick-sort: wide-search && tools-start > 670px;
     in property <[WorkTile]> rows;
     in property <bool> loading;
     in property <bool> failed;
@@ -425,7 +429,7 @@ export component WorkShelf inherits Rectangle {
             x: 20px; width: 150px;
             heading := Text {
                 x: 0px; width: self.preferred-width; text: root.names[root.category] + (root.showcase ? " 쇼케이스" : "");
-                vertical-alignment: center; color: Graphite.ink; font-size: Graphite.heading; font-weight: 650;
+                vertical-alignment: center; color: Graphite.ink; font-size: 20px; font-weight: 650;
             }
             if root.ready: Text {
                 x: heading.width + 8px; text: root.total + (root.showcase || root.order.rating==0 ? "" : " · " + root.rating-label); vertical-alignment: center;
@@ -440,6 +444,30 @@ export component WorkShelf inherits Rectangle {
                 x: 3px + i * parent.step; width: parent.step - 4px; height: Graphite.tool-height;
                 checkable: true; active: root.category == kind; enabled: !root.failed; busy: root.loading; label: root.names[kind];
                 trigger => { if root.category != kind { root.filter(kind); } }
+                shortcut(e) => { root.shortcut(e) }
+            }
+        }
+        if root.wide-search: Action {
+            x: 172px; width: min(440px, root.tools-start - self.x - (root.quick-sort ? 224px : 18px));
+            height: 33px; label: "작품 검색"; icon-only: true;
+            background: self.highlighted ? Graphite.hover : Graphite.surface;
+            Path {
+                x: 12px; width: 15px; height: 15px; viewbox-width: 16; viewbox-height: 16;
+                commands: "M11 11L15 15M12 7A5 5 0 1 1 2 7A5 5 0 1 1 12 7";
+                stroke: Graphite.muted; stroke-width: 1.5px; fill: transparent;
+            }
+            Text { x: 36px; text: "작품 검색"; font-size: Graphite.label; color: Graphite.muted; vertical-alignment: center; }
+            Text { x: parent.width - 53px; text: "Ctrl F"; font-size: Graphite.meta; color: Graphite.faint; vertical-alignment: center; }
+            trigger => { root.search(); } shortcut(e) => { root.shortcut(e) }
+        }
+        if root.quick-sort: HorizontalLayout {
+            x: root.tools-start - 210px; width: 198px; height: 30px; spacing: 4px;
+            for name[i] in ["수정일",root.category == 3 ? "개봉일" : "발매일","추가일","제목"]: Action {
+                label: name; active: root.order.sort == i; checkable: true;
+                enabled: !root.loading && !root.failed;
+                trigger => {
+                    root.arrange(i, self.active ? !root.order.reversed : false, root.order.rating);
+                }
                 shortcut(e) => { root.shortcut(e) }
             }
         }
@@ -482,7 +510,7 @@ export component WorkShelf inherits Rectangle {
             trigger => { root.menu-open = !root.menu-open; }
             shortcut(e) => { root.shortcut(e) }
         }
-        Action {
+        if !root.wide-search: Action {
             x: root.width - 144px; width: 28px; height: Graphite.tool-height;
             label: "검색"; icon-only: true; icon: "M11 11L15 15M12 7A5 5 0 1 1 2 7A5 5 0 1 1 12 7";
             trigger => { root.search(); } shortcut(e) => { root.shortcut(e) }
@@ -498,8 +526,48 @@ export component WorkShelf inherits Rectangle {
         }
     }
 
+    // Only build the visible row of section shortcuts, even for a large cast.
+    private property <bool> navigator: ready && !showcase && !bookcase && grouped && sections.length > 1;
+    private property <int> section-index: cursor >= first && cursor < last && cursor < slots.length
+        ? slots[cursor].section : first < slots.length ? slots[first].section : 0;
+    private property <int> chip-count: max(1, floor((self.width - 106px) / 137px));
+    private property <int> chip-start: clamp(section-index - 1, 0, max(0, sections.length - chip-count));
+    function jump-section(index: int) {
+        if !navigator || index < 0 || index >= sections.length { return; }
+        let target = sections[index].start;
+        if target < 0 || target >= rows.length { return; }
+        stow();
+        cursor = target;
+        scroll-to(top-of(target) - 52px);
+        request();
+    }
+    if root.navigator: Rectangle {
+        y: Graphite.title-height; height: 44px;
+        private property <bool> pages: root.sections.length > root.chip-count;
+        private property <length> inset: pages ? 52px : 20px;
+        private property <length> step: min(172px, (self.width - 2 * inset) / min(root.chip-count, root.sections.length));
+        for i in min(root.chip-count, root.sections.length): Action {
+            private property <int> index: root.chip-start + i;
+            private property <WorkSection> section: root.sections[index];
+            x: parent.inset + i * parent.step; width: parent.step - 5px; height: 30px;
+            label: section.label + "  " + section.count; active: index == root.section-index;
+            checkable: true;
+            trigger => { root.jump-section(self.index); }
+            shortcut(e) => { root.shortcut(e) }
+        }
+        if self.pages: Action {
+            x: 14px; width: 30px; height: 30px; icon-only: true; label: "이전 묶음";
+            enabled: root.chip-start > 0; icon: "M10 3L5 8L10 13";
+            trigger => { root.jump-section(max(0, root.chip-start - root.chip-count + 1)); }
+        }
+        if self.pages: Action {
+            x: parent.width - 44px; width: 30px; height: 30px; icon-only: true; label: "다음 묶음";
+            enabled: root.chip-start + root.chip-count < root.sections.length; icon: "M6 3L11 8L6 13";
+            trigger => { root.jump-section(root.chip-start + root.chip-count); }
+        }
+    }
     viewport := Rectangle {
-        x: 0px; y: Graphite.title-height; width: parent.width; height: parent.height - self.y; clip: true; background: Graphite.bg;
+        x: 0px; y: Graphite.title-height + (root.navigator ? 44px : 0px); width: parent.width; height: parent.height - self.y; clip: true; background: Graphite.bg;
         if !root.ready && (!root.loading || progress.shown): Text {
             text: root.loading ? "컬렉션 불러오는 중" : root.failed ? "컬렉션 불러오기 실패" : root.showcase ? "쇼케이스에 추가한 작품 없음" : "표시할 작품 없음";
             horizontal-alignment: center; vertical-alignment: center; color: Graphite.muted; font-size: Graphite.body;
@@ -510,12 +578,17 @@ export component WorkShelf inherits Rectangle {
         }
         if root.ready && root.showcase: Rectangle {
             private property <length> row-h:(self.height - (root.wall-pages>1 ? 60px : 18px))/root.wall-side;
-            private property <length> step:min((self.width - 24px)/root.wall-side, max(92px,row-h*0.75));
+            private property <length> step:min((self.width - 24px)/root.wall-side, max(104px,row-h*0.92));
             private property <length> origin:(self.width - min(root.wall-side,root.wall-last - root.wall-first)*step)/2;
             for n in max(0,root.wall-last - root.wall-first):Rectangle {
                 private property <int> index:root.wall-first+n;
                 x:parent.origin+mod(n,root.wall-side)*parent.step;
                 y:8px+floor(n/root.wall-side)*parent.row-h;width:parent.step;height:parent.row-h;
+                Rectangle {
+                    x: 3px; y: 0px; width: parent.width - 6px; height: parent.height - 4px;
+                    background: touch.has-hover ? Graphite.hover : Graphite.panel;
+                    border-radius: Graphite.control-radius;
+                }
                 ShelfCover {
                     x:9px;y:3px;width:parent.width - 18px;height:parent.height - 42px;
                     item:root.rows[parent.index];selected:parent.index==root.cursor;
