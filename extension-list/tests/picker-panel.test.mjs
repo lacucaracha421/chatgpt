@@ -115,6 +115,25 @@ test('selection numbers follow click order, renumber on removal and survive "다
   f.panel.destroy(); f.w.close();
 });
 
+test('quick insert sends only the tapped image, keeping a pending selection and the tablet sheet', async () => {
+  const f = setup({ width: 674, height: 937, stored: { [VIEW]: { folderId: 'f2' } } });
+  await f.panel.open();
+  const [one, two] = f.qa('.tile');
+  one.click();
+  two.querySelector('.quick').click(); await settle();
+  assert.deepEqual(f.inserted, ['lakomics-a2.png']);
+  assert.deepEqual(plain(f.panel.selection.ids()), ['a1']);
+  assert.equal(f.panel.state.sheetLevel, 'half');
+  assert.ok(two.querySelector('.done'));
+  f.results.push({ ok: false, reason: 'ignored' });
+  two.querySelector('.quick').click(); await settle();
+  assert.deepEqual(plain(f.panel.selection.ids()), ['a1', 'a2']);
+  f.q('.jr.bad .cbtn').click(); await settle();
+  assert.deepEqual(plain(f.panel.selection.ids()), ['a1']);
+  assert.equal(f.q('.tray').hidden, false);
+  f.panel.destroy(); f.w.close();
+});
+
 test('inserting keeps going after a failure; the failure stays selected in red and retries alone', async () => {
   const f = setup({ stored: { 'lakomics:picker:view:v1': { folderId: 'f2', includeDescendants: true } }, batches: [[1, 2, 3, 4, 5, 6, 7, 8, 9]] });
   await f.panel.open(); await settle();
@@ -131,14 +150,14 @@ test('inserting keeps going after a failure; the failure stays selected in red a
   assert.equal(f.q('.slab .c').textContent, '본문에 넣기 3/3');
   assert.deepEqual(plain(f.panel.selection.ids()), ['a1'], 'only the failed picture stays selected');
   assert.equal(f.q('.tile[data-id="a1"] .num').className, 'num bad');
-  assert.ok(f.q('.tile[data-id="a3"] .done')); assert.match(f.q('.tile[data-id="a3"] .done').textContent, /넣음/);
+  assert.ok(f.q('.tile[data-id="a3"] .done')); assert.equal(f.q('.tile[data-id="a3"] .done').getAttribute('aria-label'), '넣음');
   assert.equal(f.q('.btn.primary').textContent, '본문에 넣기 (1장)');
   assert.equal(f.q('.job').hidden, false, 'the job list stays');
   assert.equal(f.panel.isOpen, true, 'the panel stays open after inserting');
   f.qa('.jr .cbtn')[0].click(); await wait(450); await settle();
   assert.deepEqual(f.inserted.slice(3), ['lakomics-a1.png']);
   assert.deepEqual(plain(f.panel.selection.ids()), []);
-  assert.equal(f.qa('.jr').map(r => r.className).join('|'), 'jr ok|jr ok|jr ok');
+  assert.equal(f.q('.job').hidden, true);
   // selecting something new swaps the list for the tray
   f.q('.tile[data-id="a7"]').click();
   assert.equal(f.q('.job').hidden, true); assert.equal(f.q('.tray').hidden, false);
@@ -171,7 +190,7 @@ test('a failed refresh keeps the old grid and offers 다시 시도', async () =>
   f.panel.destroy(); f.w.close();
 });
 
-test('keyboard: roving tile focus, space selects, enter inserts, P previews, Esc closes innermost first', async () => {
+test('keyboard: roving tile focus, space selects, reorder the tray, Esc closes innermost first', async () => {
   const f = setup({ stored: { 'lakomics:picker:view:v1': { folderId: 'f2', includeDescendants: true } } });
   await f.panel.open(); await settle();
   const tiles = f.qa('.tile');
@@ -183,11 +202,10 @@ test('keyboard: roving tile focus, space selects, enter inserts, P previews, Esc
   f.key(tiles[0], ' '); assert.equal(f.panel.selection.ids().length, 1);
   assert.equal(f.q('.tile .num').textContent, '1');
   f.key(f.q('.tray .t'), 'Delete'); assert.equal(f.panel.selection.size, 0);
-  // preview
-  f.key(tiles[2], 'p'); assert.ok(f.q('.prev')); assert.equal(f.q('.prev .pos').textContent, '3 / 18'); assert.equal(f.q('.prev .pf').textContent, '1,536×2,048 · 1.4MB');
-  f.key(f.q('.prev .selbtn'), 'ArrowRight'); assert.equal(f.q('.prev .pos').textContent, '4 / 18');
-  assert.equal(f.panel.isOpen, true);
-  f.key(f.q('.prev .selbtn'), 'Escape'); assert.equal(f.q('.prev'), null); assert.equal(f.panel.isOpen, true, 'Esc closes only the preview');
+  tiles[1].click(); tiles[2].click();
+  f.key(f.q('.tray .t'), 'ArrowRight', { altKey: true });
+  assert.deepEqual(plain(f.panel.selection.ids()), ['a3', 'a2']);
+  assert.equal(tiles[2].querySelector('.num').textContent, '1');
   // popover
   f.q('.folder').click(); assert.ok(f.q('.pop'));
   f.key(f.q('.pop input'), 'Escape'); assert.equal(f.q('.pop'), null); assert.equal(f.panel.isOpen, true);
@@ -236,7 +254,7 @@ test('a remembered folder that disappeared on the PC sends the user back to the 
   const f = setup({ stored: { 'lakomics:picker:view:v1': { folderId: 'f2', includeDescendants: true } } });
   f.behaviour.batch = async () => ({ ok: false, kind: 'folderGone' });
   await f.panel.open(); await settle();
-  assert.equal(f.q('.empty b').textContent, '폴더를 골라 주세요'); assert.ok(f.q('.pop'));
+  assert.equal(f.q('.empty b').textContent, '폴더·캐릭터 선택'); assert.ok(f.q('.pop'));
   assert.equal(f.panel.state.folderId, null);
   f.panel.destroy(); f.w.close();
 });
@@ -274,6 +292,7 @@ for (const width of [1440, 800]) test(`search keyboard selection and reset at wi
   try {
     await f.panel.open(); await settle();
     const input = f.q('.pop input'), revealed = [];
+    input.focus();
     f.w.HTMLElement.prototype.scrollIntoView = function () { revealed.push(this.dataset.id); };
     const search = value => { input.value = value; input.dispatchEvent(new f.w.Event('input')); };
     const cursor = () => f.q('.trow.kf')?.dataset.id;
@@ -305,7 +324,7 @@ for (const width of [1440, 800]) test(`search keyboard selection and reset at wi
     assert.equal(f.q('.pop'), null); assert.equal(f.panel.isOpen, true);
     f.q('.folder').click();
     const nextInput = f.q('.pop input');
-    nextInput.value = '라플라스'; nextInput.dispatchEvent(new f.w.Event('input'));
+    nextInput.focus(); nextInput.value = '라플라스'; nextInput.dispatchEvent(new f.w.Event('input'));
     f.key(nextInput, 'Enter');
     assert.equal(f.panel.root.activeElement, f.q('.folder'), 'Enter returns focus before the batch resolves');
     await settle();
@@ -314,7 +333,7 @@ for (const width of [1440, 800]) test(`search keyboard selection and reset at wi
     assert.deepEqual(batchesOf(f)[0].scope, { kind: 'group', id: 'g1' }, 'Enter chooses the first match');
     f.q('.folder').click();
     const lastInput = f.q('.pop input');
-    lastInput.value = '라플라스'; lastInput.dispatchEvent(new f.w.Event('input'));
+    lastInput.focus(); lastInput.value = '라플라스'; lastInput.dispatchEvent(new f.w.Event('input'));
     f.key(lastInput, 'Process', { code: 'ArrowDown', keyCode: 229, isComposing: true });
     assert.ok(f.q('.trow.kf[data-id="c1"]'), 'an arrow pressed while Korean input is composing still moves the cursor');
     f.key(lastInput, 'ArrowUp'); f.key(lastInput, 'ArrowDown'); f.key(lastInput, 'Enter'); await settle();
@@ -344,11 +363,10 @@ test('choosing a character loads its pictures by scope, names it in the header a
   assert.equal('folderId' in request || 'includeDescendants' in request, false);
   assert.equal(f.qa('.tile').length, 18);
   assert.equal(f.q('.folder .par').textContent, '캐릭터 › 아로나 › '); assert.equal(f.q('.folder .leaf').textContent, '호시노');
-  assert.equal(f.q('.lk-sub .cnt').textContent, '8장', 'the character count, not a folder count');
+  assert.equal(f.q('.folder .cnt').textContent, '8장', 'the character count, not a folder count');
   assert.equal(f.q('.lk-sub .scope').hidden, true, 'the sub-folder switch is hidden, not shown disabled');
-  assert.equal(f.q('.lk-sub .cnt').parentElement, f.q('.lk-sub'), 'the count keeps its place in the row');
   assert.equal(f.q('.folder .ic').firstElementChild.getAttribute('d'), f.w.LakomicsPickerPanel.icon(f.doc, 'character').firstElementChild.getAttribute('d'), 'the header icon is the character icon');
-  assert.deepEqual(plain(f.store[VIEW]), { folderId: null, includeDescendants: true, order: 'random', panelWidth: 300, folded: false, scope: { kind: 'character', id: 'c2' } });
+  assert.deepEqual(plain(f.store[VIEW]), { folderId: null, includeDescendants: true, order: 'random', panelWidth: 400, folded: false, scope: { kind: 'character', id: 'c2' } });
   assert.equal(f.panel.state.folderId, null);
   // the next "다른 그림" keeps asking for the same scope
   f.q('.foot .cbtn').click(); await settle();
@@ -359,14 +377,14 @@ test('choosing a character loads its pictures by scope, names it in the header a
   f.q('.pop input').value = '라플라스'; f.q('.pop input').dispatchEvent(new f.w.Event('input'));
   f.q('.trow[data-id="g1"]').click(); await settle();
   assert.deepEqual(batchesOf(f).find(m => m.scope?.kind === 'group').scope, { kind: 'group', id: 'g1' });
-  assert.equal(f.q('.folder .leaf').textContent, '라플라스'); assert.equal(f.q('.lk-sub .cnt').textContent, '30장'); assert.equal(f.q('.lk-sub .scope').hidden, true);
+  assert.equal(f.q('.folder .leaf').textContent, '라플라스'); assert.equal(f.q('.folder .cnt').textContent, '30장'); assert.equal(f.q('.lk-sub .scope').hidden, true);
   f.q('.folder').click();
   f.q('.pop input').value = '아로나'; f.q('.pop input').dispatchEvent(new f.w.Event('input'));
   f.q('.trow[data-id="f2"]').click(); await settle();
   const folderRequest = batchesOf(f).find(m => m.folderId === "f2");
   assert.equal(folderRequest.folderId, 'f2'); assert.equal(folderRequest.includeDescendants, true); assert.equal('scope' in folderRequest, false);
-  assert.equal(f.q('.lk-sub .scope').hidden, false); assert.equal(f.q('.lk-sub .cnt').textContent, '40장');
-  assert.deepEqual(plain(f.store[VIEW]), { folderId: 'f2', includeDescendants: true, order: 'random', panelWidth: 300, folded: false });
+  assert.equal(f.q('.lk-sub .scope').hidden, false); assert.equal(f.q('.folder .cnt').textContent, '40장');
+  assert.deepEqual(plain(f.store[VIEW]), { folderId: 'f2', includeDescendants: true, order: 'random', panelWidth: 400, folded: false });
   f.panel.destroy(); f.w.close();
 });
 
@@ -374,12 +392,12 @@ test('a remembered character that is gone on the PC sends the user back to the p
   const missing = setup({ characters: PEOPLE, stored: { [VIEW]: { scope: { kind: 'character', id: 'zz' }, includeDescendants: true } } });
   await missing.panel.open(); await settle();
   assert.equal(batchesOf(missing).length, 1, 'remembered scope starts in parallel; its result is discarded when absent from folders');
-  assert.equal(missing.q('.empty b').textContent, '폴더를 골라 주세요'); assert.ok(missing.q('.pop'));
+  assert.equal(missing.q('.empty b').textContent, '폴더·캐릭터 선택'); assert.ok(missing.q('.pop'));
   missing.panel.destroy(); missing.w.close();
   const f = setup({ characters: PEOPLE, stored: { [VIEW]: { scope: { kind: 'character', id: 'c2' }, includeDescendants: true } } });
   f.behaviour.batch = async () => ({ ok: false, kind: 'scopeGone' });
   await f.panel.open(); await settle();
-  assert.equal(f.q('.empty b').textContent, '폴더를 골라 주세요'); assert.match(f.q('.empty small').textContent, /캐릭터·그룹/);
+  assert.equal(f.q('.empty b').textContent, '폴더·캐릭터 선택'); assert.match(f.q('.empty small').textContent, /캐릭터·그룹/);
   assert.ok(f.q('.pop')); assert.equal(f.panel.state.scopeId, null); assert.equal(f.panel.state.folderId, null);
   assert.equal(f.q('.lk-sub .scope').hidden, false, 'with nothing chosen the switch is back');
   f.panel.destroy(); f.w.close();
@@ -404,7 +422,6 @@ test('newest uses inline thumbnails, reuses prefetch and appends without replaci
   assert.equal(f.panel.root.activeElement, first); assert.equal(first.getAttribute('aria-selected'), 'true');
   assert.equal(batchesOf(f).length, 2, 'prepared next page is reused');
   assert.equal(f.q('.foot .cbtn').disabled, false); assert.match(f.q('.cnt').textContent, / · 끝$/);
-  f.q('.tile:last-child .pv')?.click();
   assert.equal(f.panel.state.batch.length, 20);
   f.panel.destroy(); f.w.close();
 });
@@ -479,8 +496,8 @@ test('fold preserves picks, rail thumbs unfold and focus, and the folded state i
   const g = setup({ stored: plain(f.store) }); await g.panel.open();
   assert.equal(g.panel.state.folded, true); assert.equal(g.panel.state.panelWidth, 420);
   assert.equal(g.q('.rail .primary').disabled, true);
-  f.key(f.q('.rail-thumb'), 'p');
-  assert.equal(f.panel.state.folded, false); assert.ok(f.q('.prev'));
+  f.q('.rail-thumb').click();
+  assert.equal(f.panel.state.folded, false);
   f.panel.destroy(); g.panel.destroy(); f.w.close(); g.w.close();
 });
 
@@ -526,7 +543,7 @@ test('rail insert uses the same jobs, reports progress and unfolds on any failur
 
 test('newest automatic fill stops at the end or 240 items', async () => {
   for (const end of [20, 1000]) {
-    const f = setup({ stored: { [VIEW]: { folderId: 'f2', order: 'newest' } } }); gridGeometry(f, 10000);
+    const f = setup({ stored: { [VIEW]: { folderId: 'f2', order: 'newest', panelWidth: 300 } } }); gridGeometry(f, 10000);
     f.behaviour.batch = async request => {
       const count = Math.min(18, end - request.offset);
       return { ok: true, nextOffset: request.offset + count < end ? request.offset + count : null,
@@ -601,6 +618,8 @@ for (const shrinkWindow of [false, true]) for (const level of ['half', 'full']) 
     const normalHeight = f.panel.state.sheetHeight;
     f.q('.folder').click();
     const popover = f.q('.pop'), input = f.q('.pop input');
+    assert.notEqual(f.panel.root.activeElement, input, 'browsing folders does not summon the keyboard');
+    input.focus();
     for (let cycle = 0; cycle < 2; cycle++) {
       await resize(500);
       assert.equal(f.panel.state.keyboard, true);
@@ -627,7 +646,7 @@ for (const shrinkWindow of [false, true]) for (const level of ['half', 'full']) 
     await resize(1078);
     assert.equal(f.panel.state.sheetLevel, level);
     assert.equal(f.panel.state.sheetHeight, normalHeight);
-    f.q('.folder').click();
+    f.q('.folder').click(); f.q('.pop input').focus();
     await resize(500);
     f.q('.sheet-handle').click();
     assert.equal(f.q('.pop'), null, 'explicit sheet changes still close search');

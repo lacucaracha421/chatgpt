@@ -7,14 +7,16 @@
   const SVG = "http://www.w3.org/2000/svg";
   const ICONS = {
     folder: "M3 6h6l2 2h10v11H3z", chevron: "M6 9l6 6 6-6", close: "M6 6l12 12M18 6L6 18", refresh: "M20 11a8 8 0 1 0-2 7M20 3v8h-8",
-    expand: "M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7", check: "M5 12l4 4L19 6", alert: "M12 8v5M12 17h.01M3 20L12 4l9 16z",
+    enter: "M21 5v10H4m6-6-6 6 6 6", pin: "M8 3h8v7l3 5H5l3-5zM12 15v6", time: "M3 10a9 9 0 1 1 2 8M3 4v6h6M12 7v6l4 2",
+    keys: "M2 5h20v14H2zM6 9h.3M10 9h.3M14 9h.3M18 9h.3M8 15h8", sort: "M4 6h12M4 11h8M4 16h4M18 10v10m-4-4 4 4 4-4",
+    shuffle: "M3 6h2c6 0 8 12 14 12h2m-4-4 4 4-4 4M3 18h2c6 0 8-12 14-12h2m-4-4 4 4-4 4", check: "M5 12l4 4L19 6", alert: "M12 8v5M12 17h.01M3 20L12 4l9 16z",
     search: "M10.5 17a6.5 6.5 0 1 1 0-13 6.5 6.5 0 0 1 0 13zM15.5 15.5L21 21", right: "M9 6l6 6-6 6", left: "M15 6l-6 6 6 6",
     image: "M3 3h18v18H3zM3 17l6-6 4 4 3-3 5 5M16 7h.01", plug: "M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5",
     character: "M8.5 7.5a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0zM5 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1z",
     group: "M10 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM2 20v-.5A4.5 4.5 0 0 1 6.5 15h1a4.5 4.5 0 0 1 4.5 4.5V20zM15 5.2a3 3 0 0 1 0 5.6M16.5 15a4.5 4.5 0 0 1 4.5 4.5V20h-5",
   };
   const MARK = "M2 2h8v2H4v16h14v-6h2v8H2zM8 8h12v4H8z";
-  const PANEL_WIDTH = 300, MIN_WIDTH = 264, MAX_WIDTH = 480, RAIL_WIDTH = 56, RETRY_MS = 5000, DECODE_CAP_MS = 1500, SKELETON_MS = 300;
+  const PANEL_WIDTH = 400, MIN_WIDTH = 264, MAX_WIDTH = 480, RAIL_WIDTH = 56, RETRY_MS = 5000, DECODE_CAP_MS = 1500, SKELETON_MS = 300;
   const portrait = win => win.innerWidth < 900 && win.innerHeight > win.innerWidth;
   const sheetHeights = height => [0, 72, Math.round(height * .55), height - 36];
   function snapSheet(height, velocity, viewportHeight) {
@@ -51,10 +53,14 @@
     const setTimer = timers.set || ((fn, ms) => win.setTimeout(fn, ms)), clearTimer = timers.clear || (id => win.clearTimeout(id));
     const selection = Model.createSelection(), seen = Model.createSeen(), jobs = Model.createJobs();
     const thumbs = new Map();
-    const s = { panelWidth: PANEL_WIDTH, width: PANEL_WIDTH, columns: 3, folded: false, overlay: false, dragging: false, folders: [], characters: [], folderId: null, scopeKind: null, scopeId: null, include: true, order: "random", nextOffset: null, gridKey: null, batchLoading: false, body: "loading", error: null, batch: [], allSeen: false, popover: false, preview: null, notice: null, inserted: new Set(), focus: 0, jobVisible: false, running: false, hasGrid: false, expanded: new Set(), query: "", cursor: 0, settled: false };
+    const touch = Boolean(win.navigator.maxTouchPoints || win.matchMedia?.("(pointer: coarse)").matches);
+    const recent = [];
+    let previewTimer = null, cancelReorder = null;
+    const touchLayout = () => touch || s.sheet;
+    const s = { panelWidth: PANEL_WIDTH, width: PANEL_WIDTH, columns: 3, folded: false, overlay: false, dragging: false, folders: [], characters: [], folderId: null, scopeKind: null, scopeId: null, include: true, order: "random", nextOffset: null, gridKey: null, batchLoading: false, body: "loading", error: null, batch: [], allSeen: false, popover: false, notice: null, inserted: new Set(), focus: 0, jobVisible: false, running: false, hasGrid: false, expanded: new Set(), query: "", cursor: 0, settled: false };
     Object.assign(s, { sheet: false, sheetLevel: "half", sheetHeight: 0, keyboard: false });
     let keyboardRestore = null, keyboardInPanel = false, viewportBaseline = win.innerHeight, viewportWidth = win.innerWidth, sheetDrag = null, suppressClick = false, scrollFrame = null;
-    let host = null, root = null, ui = {}, isOpen = false, opening = false, loadToken = 0, retryTimer = null, themeObserver = null, pushed = false, leaveTimer = null, resizeFrame = null, fillFrame = null, filling = false, trayHovered = false, trayTimer = null;
+    let host = null, root = null, ui = {}, isOpen = false, opening = false, loadToken = 0, retryTimer = null, themeObserver = null, pushed = false, leaveTimer = null, resizeFrame = null, fillFrame = null, filling = false;
     const reduced = () => Boolean(win.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
     const message = async payload => { try { return await send(payload); } catch { return { ok: false, kind: "offline" }; } };
     const announce = text => { if (ui.live) ui.live.textContent = text; };
@@ -115,12 +121,14 @@
       host = h(doc, "div", { id: "lakomics-arca-picker" });
       host.style.cssText = `position:fixed;top:0;right:0;bottom:0;width:${s.panelWidth}px;z-index:2147483646;contain:layout style;`;
       host.dataset.theme = detectTheme(doc);
+      host.dataset.touch = String(touch);
       root = host.attachShadow({ mode: "closed" });
       if (win.CSSStyleSheet?.prototype.replaceSync) { const sheet = new win.CSSStyleSheet(); sheet.replaceSync(css); root.adoptedStyleSheets = [sheet]; }
       else root.append(h(doc, "style", {}, css));
       ui.path = h(doc, "span", { class: "path" });
       ui.kindIcon = icon(doc, "folder"); shownKind = "folder";
-      ui.folderBtn = h(doc, "button", { type: "button", class: "folder", "aria-haspopup": "tree", "aria-expanded": "false", onclick: () => (s.popover ? closePopover() : openPopover()) }, ui.kindIcon, ui.path, icon(doc, "chevron"));
+      ui.count = h(doc, "span", { class: "cnt" });
+      ui.folderBtn = h(doc, "button", { type: "button", class: "folder", "aria-haspopup": "tree", "aria-expanded": "false", onclick: () => (s.popover ? closePopover() : openPopover()) }, ui.kindIcon, ui.path, ui.count, icon(doc, "chevron"));
       ui.fold = h(doc, "button", { type: "button", class: "cbtn sq", "aria-label": "접기", onclick: () => setFolded(true) }, icon(doc, "right"));
       ui.close = h(doc, "button", { type: "button", class: "cbtn sq", "aria-label": "닫기", onclick: () => close() }, icon(doc, "close"));
       ui.scope = h(doc, "button", { type: "button", class: "scope", role: "switch", "aria-checked": "true", onclick: () => setInclude(!s.include) }, h(doc, "span", { class: "sw" }), h(doc, "span", {}, "하위 폴더 포함"));
@@ -131,21 +139,22 @@
             event.preventDefault(); event.stopPropagation();
             const next = s.order === "random" ? "newest" : "random";
             void setOrder(next); ui.order.querySelector(`[data-order="${next}"]`).focus();
-          } }, order === "random" ? "랜덤" : "최신순")));
-      ui.count = h(doc, "span", { class: "cnt" });
+          } }, icon(doc, order === "random" ? "shuffle" : "sort"), order === "random" ? "랜덤" : "최신순")));
+      ui.shortcuts = h(doc, "div", { class: "shortcuts" });
+      ui.history = h(doc, "button", { type: "button", class: "cbtn history", "aria-expanded": "false", onclick: () => openPopover(true) }, icon(doc, "time"), "최근");
       ui.body = h(doc, "div", { class: "body" });
       ui.job = h(doc, "div", { class: "job", hidden: true, "aria-label": "넣기 진행" });
-      ui.tray = h(doc, "div", { class: "tray", hidden: true,
-        onpointerenter: () => { trayHovered = true; }, onpointerleave: () => { trayHovered = false; renderTray(); } });
+      ui.tray = h(doc, "div", { class: "tray", hidden: true });
       ui.note = h(doc, "div", { class: "note", role: "status", hidden: true });
       ui.other = h(doc, "button", { type: "button", class: "cbtn", "aria-keyshortcuts": "R", onclick: () => refresh() }, icon(doc, "refresh"), "다른 그림", h(doc, "span", { class: "kb", "aria-hidden": "true" }, "R"));
       ui.busy = h(doc, "span", { class: "busy", hidden: true }, "불러오는 중");
       ui.insert = h(doc, "button", { type: "button", class: "btn primary", onclick: () => void insertSelected() }, "본문에 넣기");
       ui.live = h(doc, "div", { class: "sr", "aria-live": "polite", role: "status" });
-      ui.footPicks = h(doc, "div", { class: "foot-picks", "aria-label": "선택한 그림" });
-      const foot = h(doc, "div", { class: "foot" }, ui.other, ui.busy, ui.footPicks, h(doc, "span", { class: "sp" }), ui.insert);
+      const foot = h(doc, "div", { class: "foot" }, ui.other, ui.busy, h(doc, "span", { class: "sp" }), ui.insert);
       ui.lk = h(doc, "div", { class: "lk", role: "complementary", "aria-label": "Lakomics 그림 넣기" },
-        h(doc, "div", { class: "lk-head" }, markIcon(doc), ui.folderBtn, ui.fold, ui.close), h(doc, "div", { class: "lk-sub" }, ui.scope, ui.order, ui.count), ui.body, ui.job, ui.tray, ui.note, foot, ui.live);
+        h(doc, "div", { class: "lk-head" }, markIcon(doc), h(doc, "strong", {}, "Lakomics"), h(doc, "span", { class: "caption" }, "그림 넣기"), ui.fold, ui.close),
+        ui.folderBtn, h(doc, "div", { class: "fast" }, ui.shortcuts, ui.history),
+        h(doc, "div", { class: "lk-sub" }, ui.scope, ui.order), ui.body, ui.job, ui.note, h(doc, "div", { class: "actions" }, ui.tray, foot), ui.live);
       ui.railItems = h(doc, "div", { class: "rail-items", "aria-label": "선택한 그림" });
       ui.railCount = h(doc, "span", { class: "rail-count", "aria-live": "polite" });
       ui.railInsert = h(doc, "button", { type: "button", class: "btn primary", onclick: () => void insertSelected() }, "넣기");
@@ -185,6 +194,11 @@
       const kind = s.scopeKind === "character" || s.scopeKind === "group" ? s.scopeKind : "folder";
       if (kind !== shownKind) { const next = icon(doc, kind); ui.kindIcon.replaceWith(next); ui.kindIcon = next; shownKind = kind; }
       ui.path.replaceChildren();
+      const pins = s.folders.filter(f => f.pinned).sort((a, b) => (a.pinOrder ?? Infinity) - (b.pinOrder ?? Infinity));
+      const shortcuts = (pins.length ? pins : s.folders.filter(f => !f.parentId)).slice(0, 3);
+      ui.shortcuts.replaceChildren(pins.length ? icon(doc, "pin") : icon(doc, "folder"),
+        ...shortcuts.map(f => h(doc, "button", { type: "button", class: "cbtn", title: f.name, "aria-pressed": String(f.id === s.folderId), onclick: () => chooseScope("folder", f.id) }, f.name)));
+      ui.history.disabled = !recent.length;
       if (!parts.length) { ui.path.append(h(doc, "span", { class: "none" }, "폴더·캐릭터 선택")); return; }
       if (parts.length > 1) ui.path.append(h(doc, "span", { class: "par" }, parts.slice(0, -1).join(" › ") + " › "));
       ui.path.append(h(doc, "span", { class: "leaf" }, parts[parts.length - 1]));
@@ -203,11 +217,10 @@
     function renderFooter() {
       const count = selection.size;
       ui.insert.textContent = count ? `본문에 넣기 (${count}장)` : "본문에 넣기";
-      ui.insert.disabled = !count || s.running || !s.hasGrid;
+      ui.insert.disabled = !count || s.running;
       const otherLabel = s.order === "newest" ? "새로고침" : "다른 그림";
       ui.other.setAttribute("aria-label", otherLabel);
-      ui.other.replaceChildren(icon(doc, "refresh"), ...(s.sheet && count ? [] : [otherLabel, h(doc, "span", { class: "kb", "aria-hidden": "true" }, "R")]));
-      ui.other.classList.toggle("picks-present", s.sheet && count > 0);
+      ui.other.replaceChildren(icon(doc, "refresh"), otherLabel, h(doc, "span", { class: "kb", "aria-hidden": "true" }, "R"));
       ui.other.disabled = !s.scopeId || s.running;
       renderRail();
     }
@@ -218,35 +231,110 @@
       if (s.notice.retry) ui.note.append(h(doc, "button", { type: "button", class: "cbtn", onclick: () => { const retry = s.notice.retry; s.notice = null; renderNotice(); retry(); } }, "다시 시도"));
     }
     function setNotice(text, retry = null) { s.notice = text ? { text, retry } : null; renderNotice(); }
-    function renderTray() {
-      const showTray = !s.jobVisible && selection.size > 0;
-      renderRail();
-      ui.job.hidden = !s.jobVisible || !jobs.rows().length;
+    function renderTray(reveal) {
+      cancelReorder?.();
+      closePreview();
       renderJobs();
-      if (!showTray && !s.jobVisible && trayHovered) return;
-      clearTimer(trayTimer);
-      if (showTray) {
-        if (ui.tray.hidden) { ui.tray.hidden = false; void ui.tray.offsetHeight; }
-        ui.tray.classList.add("visible");
-      } else {
-        ui.tray.classList.remove("visible");
-        if (reduced()) ui.tray.hidden = true;
-        else trayTimer = setTimer(() => { ui.tray.hidden = true; }, 140);
-        return;
-      }
-      ui.tray.replaceChildren();
-      if (showTray) {
-        const strip = h(doc, "div", { class: "strip", role: "list", "aria-label": "선택한 그림" });
-        selection.ids().forEach((id, index) => {
-          const thumb = thumbs.get(id);
-          const cell = h(doc, "div", { class: "t", role: "listitem", tabindex: index === 0 ? "0" : "-1", "data-id": id, "aria-label": `${index + 1}번째 그림`, onclick: event => { if (event.target.closest(".x")) removeFromSelection(id); } },
-            thumb ? h(doc, "img", { src: thumb, alt: "" }) : null, h(doc, "span", { class: "num" }, String(index + 1)),
-            h(doc, "button", { type: "button", class: "x", "aria-label": "선택 해제", tabindex: "-1" }, icon(doc, "close")));
-          strip.append(cell);
-        });
-        ui.tray.append(strip, h(doc, "button", { type: "button", class: "cbtn", onclick: () => { selection.clear(); afterSelection(); } }, "선택 해제"));
-      }
+      ui.tray.hidden = s.jobVisible || !selection.size;
+      if (ui.tray.hidden) { ui.tray.replaceChildren(); return; }
+      const previous = ui.tray.querySelector(".strip")?.scrollLeft || 0;
+      const strip = h(doc, "div", { class: "strip", role: "list", "aria-label": "선택한 그림" });
+      selection.ids().forEach((id, index) => {
+        const cell = h(doc, "div", { class: "t", role: "listitem", tabindex: index === 0 ? "0" : "-1", "data-id": id, "aria-label": `${index + 1}번째 그림`,
+          onclick: event => {
+            const x = event.target.closest(".x");
+            if (x && directHit(event, x)) removeFromSelection(id);
+            else {
+              const at = s.batch.findIndex(item => item.assetId === id);
+              if (at >= 0) focusTile(at);
+            }
+          } },
+          thumbs.has(id) ? h(doc, "img", { src: thumbs.get(id), alt: "", draggable: "false" }) : null,
+          h(doc, "span", { class: "num" }, String(index + 1)),
+          h(doc, "button", { type: "button", class: "x", "aria-label": "선택 해제", tabindex: "-1" }, icon(doc, "close")));
+        bindPreview(cell, id);
+        strip.append(cell);
+      });
+      const arrow = (step, label) => h(doc, "button", { type: "button", class: "cbtn sq", "aria-label": label,
+        onclick: () => { strip.scrollLeft += step * strip.clientWidth; } }, icon(doc, step < 0 ? "left" : "right"));
+      const prev = arrow(-1, "선택 목록 이전"), next = arrow(1, "선택 목록 다음");
+      const sync = () => {
+        prev.disabled = strip.scrollLeft <= 1;
+        next.disabled = strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 1;
+      };
+      strip.onscroll = () => { closePreview(); sync(); };
+      const clear = h(doc, "button", { type: "button", class: "cbtn", onclick: () => { selection.clear(); afterSelection(); } }, "전체 해제");
+      ui.tray.replaceChildren(
+        h(doc, "div", { class: "tray-title" }, h(doc, "strong", {}, `선택 ${selection.size}장`),
+          h(doc, "small", {}, touchLayout() ? "길게 눌러 순서 변경" : "드래그로 순서 변경"), clear),
+        h(doc, "div", { class: "tray-row" }, prev, strip, next));
+      strip.scrollLeft = previous;
+      const at = selection.numberOf(reveal);
+      if (at) strip.children[at - 1]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      sync();
+      installReorder(strip);
     }
+
+    function movePick(id, to) {
+      if (!selection.move(id, to)) return;
+      afterSelection(id);
+      const cells = ui.tray.querySelectorAll(".t");
+      cells.forEach((node, i) => { node.tabIndex = i === to ? 0 : -1; });
+      cells[to]?.focus({ preventScroll: true });
+      announce(`${to + 1}번째로 이동`);
+    }
+
+    function installReorder(strip) {
+      let drag, blockClick = false;
+      function lift() {
+        if (!drag || drag.scroll) return;
+        closePreview();
+        drag.cell.classList.add("dragging");
+        blockClick = true;
+      }
+      strip.onpointerdown = event => {
+        blockClick = false;
+        const cell = event.target.closest(".t"), x = event.target.closest(".x");
+        if (!cell || event.button || !event.isPrimary || (x && directHit(event, x))) return;
+        cell.setPointerCapture(event.pointerId);
+        drag = { cell, pointer: event.pointerId, x: event.clientX, y: event.clientY, left: strip.scrollLeft, timer: setTimer(lift, 320) };
+      };
+      strip.onpointermove = event => {
+        if (!drag || drag.pointer !== event.pointerId) return;
+        const dx = event.clientX - drag.x;
+        if (!blockClick && Math.hypot(dx, event.clientY - drag.y) > 7) {
+          clearTimer(drag.timer);
+          if (event.pointerType === "mouse") lift();
+          else { drag.scroll = true; blockClick = true; }
+        }
+        if (!blockClick) return;
+        if (drag.scroll) { strip.scrollLeft = drag.left - dx; return; }
+        const bounds = strip.getBoundingClientRect();
+        if (event.clientX < bounds.left + 18) strip.scrollLeft -= 10;
+        if (event.clientX > bounds.right - 18) strip.scrollLeft += 10;
+        const cells = Array.from(strip.children);
+        const at = cells.findIndex(c => event.clientX < c.getBoundingClientRect().right);
+        drag.to = at < 0 ? cells.length - 1 : at;
+        cells.forEach((c, i) => c.classList.toggle("target", i === drag.to));
+      };
+      cancelReorder = () => {
+        if (!drag) return;
+        clearTimer(drag.timer); drag = null;
+        for (const cell of strip.children) cell.classList.remove("dragging", "target");
+      };
+      strip.onpointercancel = strip.onlostpointercapture = cancelReorder;
+      strip.onpointerup = () => {
+        if (!drag) return;
+        const { cell, to } = drag;
+        cancelReorder();
+        if (to != null) movePick(cell.dataset.id, to);
+      };
+      strip.addEventListener("click", event => {
+        if (blockClick && event.detail) { event.stopPropagation(); event.preventDefault(); }
+      }, true);
+    }
+
+
     function renderJobs() {
       const rows = jobs.rows();
       ui.job.hidden = !s.jobVisible || !rows.length; ui.job.replaceChildren();
@@ -257,7 +345,7 @@
       ui.job.append(head);
       rows.forEach((row, index) => {
         const thumb = thumbs.get(row.id);
-        const label = row.state === "ok" ? [icon(doc, "check"), "넣음"] : row.state === "bad" ? ["실패", h(doc, "small", {}, Model.jobReason(row.reason))] : row.state === "up" ? [upShown.has(row.id) ? "올리는 중" : null] : ["대기"];
+        const label = row.state === "ok" ? [icon(doc, "check"), h(doc, "span", { class: "sr" }, "넣음")] : row.state === "bad" ? ["실패", h(doc, "small", {}, Model.jobReason(row.reason))] : row.state === "up" ? [upShown.has(row.id) ? "올리는 중" : null] : ["대기"];
         const line = h(doc, "div", { class: "jr " + row.state, "data-id": row.id },
           h(doc, "span", { class: "num" + (row.state === "bad" ? " bad" : "") }, String(index + 1)),
           h(doc, "span", { class: "th" }, thumb ? h(doc, "img", { src: thumb, alt: "" }) : null),
@@ -285,7 +373,7 @@
       const wait = shownAt ? Math.max(0, 300 - (Date.now() - shownAt)) : 0;
       if (wait) setTimer(apply, wait); else apply();
     }
-    function afterSelection() { s.jobVisible = false; renderTray(); renderFooter(); decorateTiles(); }
+    function afterSelection(reveal) { s.jobVisible = false; renderTray(reveal); renderFooter(); decorateTiles(); }
 
     // ---- body: skeleton, grid, empty -----------------------------------------------------
     function showSkeleton() { ui.body.replaceChildren(h(doc, "div", { class: "skel", "aria-hidden": "true" }, ...Array.from({ length: 9 }, () => h(doc, "i")))); }
@@ -302,28 +390,26 @@
       if (number) tile.setAttribute("aria-description", `${number}번째`); else tile.removeAttribute("aria-description");
       tile.querySelector(".num")?.remove(); tile.querySelector(".done")?.remove();
       if (number) tile.prepend(h(doc, "span", { class: "num" + (state === "bad" ? " bad" : "") }, String(number)));
-      if (s.inserted.has(id)) tile.append(h(doc, "span", { class: "done" }, icon(doc, "check"), "넣음"));
+      tile.querySelector(".quick").disabled = s.running;
+      if (s.inserted.has(id)) tile.append(h(doc, "span", { class: "done", role: "img", "aria-label": "넣음", title: "넣음" }, icon(doc, "check")));
     }
     function buildTile(item, index) {
       const id = item.assetId, url = thumbs.get(id);
       const tile = h(doc, "div", { class: "tile", role: "gridcell", tabindex: index === s.focus ? "0" : "-1", "aria-label": `그림 ${index + 1}`, "data-id": id,
-        onclick: event => { if (suppressClick || event.target.closest(".pv")) return; toggle(id); }, onfocus: () => { s.focus = index; } },
-        url ? h(doc, "img", { src: url, alt: "", draggable: "false" }) : null, h(doc, "span", { class: "chk", "aria-hidden": "true" }),
-        h(doc, "button", { type: "button", class: "pv", "aria-label": "크게 보기", tabindex: "-1", onclick: () => openPreview(index) }, icon(doc, "expand")));
-      let press = null, px = 0, py = 0;
-      const cancel = () => { clearTimer(press); press = null; };
-      tile.addEventListener("pointerdown", event => {
-        if (!win.matchMedia?.("(pointer: coarse)").matches || event.target.closest(".pv")) return;
-        px = event.clientX; py = event.clientY;
-        press = setTimer(() => { suppressClick = true; openPreview(s.batch.findIndex(entry => entry.assetId === id)); }, 400);
-      });
-      tile.addEventListener("pointermove", event => { if (Math.hypot(event.clientX - px, event.clientY - py) > 8) cancel(); });
-      for (const name of ["pointerup", "pointercancel"]) tile.addEventListener(name, () => { cancel(); setTimer(() => { suppressClick = false; }, 0); });
+        onclick: event => { if (!s.running && !suppressClick && !event.target.closest(".quick")) toggle(id); }, onfocus: () => { s.focus = index; } },
+        url ? h(doc, "img", { src: url, alt: "", draggable: "false" }) : null,
+        h(doc, "button", { type: "button", class: "quick", title: "바로 넣기", "aria-label": "바로 넣기", tabindex: "-1", onclick: event => {
+          if (suppressClick) return;
+          if (!directHit(event, event.currentTarget)) { toggle(id); return; }
+          void insertSelected([id]);
+        } }, icon(doc, "enter")));
+      bindPreview(tile, id, true);
       decorate(tile, item, index); return tile;
     }
     function buildGrid(batch, baseIndex = 0) {
       // The grid is the scroller; in 최신순 nearing its bottom loads the next page.
       const grid = h(doc, "div", { class: "grid", role: "grid", "aria-multiselectable": "true", "aria-label": "그림 목록", onscroll: () => {
+        closePreview();
         if (s.order !== "newest" || ui.grid !== grid || !grid.clientHeight) return;
         const tile = grid.querySelector(".tile");
         if (grid.scrollHeight - grid.scrollTop - grid.clientHeight <= (tile?.getBoundingClientRect().height || 120)) void loadMore();
@@ -347,31 +433,55 @@
       if (!reply?.ok) return reply || { ok: false, kind: "offline" };
       s.folders = reply.entries; s.characters = reply.characters || [];
       if (s.scopeId && !current()) return { ok: false, kind: s.scopeKind === "folder" ? "folderGone" : "scopeGone" };
+      if (s.scopeId && !recent.length) recent.push(scope());
+      renderPath();
       s.expanded = new Set(scopeAncestors());
       return reply;
     }
-    function openPopover() {
-      if (s.popover) return; s.popover = true; s.query = ""; s.cursor = 0;
+    function openPopover(history = false) {
+      if (s.popover) {
+        const same = s.history === history;
+        closePopover({ refocus: false });
+        if (same) return;
+      }
+      closePreview();
+      s.history = history; s.popover = true; s.query = ""; s.cursor = 0;
       s.expanded = new Set([...s.expanded, ...scopeAncestors()]);
-      ui.folderBtn.setAttribute("aria-expanded", "true");
+      (history ? ui.history : ui.folderBtn).setAttribute("aria-expanded", "true");
       ui.tree = h(doc, "div", { id: "picker-scopes", class: "tree", role: "tree", "aria-label": "폴더와 캐릭터" });
       ui.searchInput = h(doc, "input", {
-        type: "text", placeholder: "폴더·캐릭터 찾기", "aria-label": "폴더·캐릭터 찾기", autocomplete: "off", spellcheck: "false",
+        type: "search", enterkeyhint: "search", placeholder: history ? "최근 방문에서 찾기" : "폴더·캐릭터 찾기", "aria-label": "폴더·캐릭터 찾기", autocomplete: "off", spellcheck: "false",
         role: "combobox", "aria-expanded": "true", "aria-haspopup": "tree", "aria-controls": ui.tree.id, "aria-autocomplete": "list",
         oninput: () => { s.query = ui.searchInput.value; s.cursor = 0; renderTree({ reveal: true }); },
       });
-      ui.pop = h(doc, "div", { class: "pop", role: "dialog", "aria-label": "폴더·캐릭터 고르기" }, h(doc, "label", { class: "search" }, icon(doc, "search"), ui.searchInput), ui.tree);
+      const hide = h(doc, "button", { type: "button", class: "cbtn sq hide-keys", "aria-label": "키보드 내리기", onclick: () => ui.searchInput.blur() }, icon(doc, "keys"), icon(doc, "chevron"));
+      const dismiss = h(doc, "button", { type: "button", class: "cbtn sq", "aria-label": "검색 닫기", onclick: () => closePopover() }, icon(doc, "close"));
+      ui.pop = h(doc, "div", { class: "pop", role: "dialog", "aria-label": "폴더·캐릭터 고르기" },
+        h(doc, "div", { class: "find-row" }, h(doc, "label", { class: "search" }, icon(doc, "search"), ui.searchInput), hide, dismiss), ui.tree);
+      ui.pop.addEventListener("mousedown", event => {
+        if (event.target.closest(".trow,button")) event.preventDefault();
+      });
       win.addEventListener("keydown", popoverKey, true);
-      ui.lk.append(ui.pop); renderTree({ reveal: true }); ui.searchInput.focus();
+      ui.lk.append(ui.pop); onViewport(); renderTree({ reveal: true });
+      if (!touchLayout()) ui.searchInput.focus({ preventScroll: true });
     }
     function closePopover({ refocus = true } = {}) {
-      if (!s.popover) return; s.popover = false; win.removeEventListener("keydown", popoverKey, true); ui.pop?.remove(); ui.pop = null;
-      ui.folderBtn.setAttribute("aria-expanded", "false"); if (refocus) ui.folderBtn.focus();
+      if (!s.popover) return;
+      s.popover = false; win.removeEventListener("keydown", popoverKey, true);
+      ui.searchInput.blur(); ui.pop.remove(); ui.pop = null;
+      if (!s.sheet) onViewport();
+      const trigger = s.history ? ui.history : ui.folderBtn;
+      trigger.setAttribute("aria-expanded", "false");
+      if (refocus) trigger.focus({ preventScroll: true });
     }
     // `reveal`: keyboard moves bring the cursor row into view; a mouse expand/collapse keeps the
     // list where it was (rebuilding the rows would otherwise jump it to the top).
     function renderTree({ reveal = false } = {}) {
-      const rows = Model.treeRows(s.folders, s.characters, { expanded: s.expanded, query: s.query });
+      const rows = s.history ? recent.flatMap(target => {
+        const entry = Model.findScope(s.folders, s.characters, target);
+        if (!entry || !entry.name.normalize().toLowerCase().includes(s.query.trim().normalize().toLowerCase())) return [];
+        return [{ entry, kind: target.kind, depth: 0, secondary: Model.scopeParts(s.folders, s.characters, target).slice(0, -1).join(" › ") }];
+      }) : Model.treeRows(s.folders, s.characters, { expanded: s.expanded, query: s.query });
       s.cursor = Math.max(0, Math.min(rows.length - 1, s.cursor)); s.rows = rows;
       const top = ui.tree.scrollTop;
       ui.tree.replaceChildren();
@@ -380,6 +490,7 @@
         ui.tree.append(h(doc, "div", { class: "none", role: "status" }, s.folders.length ? "찾는 폴더·캐릭터가 없음" : "폴더 없음"));
         return;
       }
+      if (s.history || s.query.trim()) ui.tree.append(h(doc, "div", { class: "tree-section" }, s.query.trim() ? "검색 결과" : "최근 방문"));
       let active;
       rows.forEach((row, index) => {
         if (row.section === "pinned" && (index === 0 || rows[index - 1].section !== "pinned"))
@@ -433,6 +544,10 @@
       else if (key !== "Escape") event.stopPropagation();
     }
     async function chooseScope(kind, id, { refocus = false } = {}) {
+      const old = recent.findIndex(target => target.id === id && target.kind === kind);
+      if (old >= 0) recent.splice(old, 1);
+      recent.unshift({ kind, id });
+      if (recent.length > 10) recent.pop();
       setScope(kind, id); s.allSeen = false; saveView(); renderPath(); renderScope();
       closePopover({ refocus });
       await loadBatch({ initial: !s.hasGrid });
@@ -462,7 +577,7 @@
         // The remembered folder, character or group no longer exists on the PC: choose again.
         const folder = s.scopeKind === "folder";
         setScope(null, null); s.hasGrid = false; ui.grid = null; saveView(); renderPath(); renderScope();
-        showEmpty({ title: "폴더를 골라 주세요", hint: folder ? "이 폴더는 PC에서 없어졌습니다" : "이 캐릭터·그룹은 PC에서 없어졌거나 꺼져 있습니다" }); openPopover(); return;
+        showEmpty({ title: "폴더·캐릭터 선택", hint: folder ? "PC에서 삭제된 폴더" : "삭제되거나 비활성화된 캐릭터·그룹" }); openPopover(); return;
       }
       if (s.hasGrid) { setNotice("그림을 불러오지 못함", () => void refresh()); return; }
       s.body = "error";
@@ -518,7 +633,7 @@
         return reply;
       })().catch(() => null);
     }
-    async function loadBatch({ initial = false, append = false, replyPromise = null, topUp = false } = {}) {
+    async function loadBatch({ initial = false, append = false, replyPromise = null, topUp = false, more = false } = {}) {
       if (!s.scopeId) return;
       const token = ++loadToken, key = batchKey();
       s.batchLoading = true;
@@ -528,7 +643,8 @@
       try {
         let reply = held?.key === key && held.offset === s.nextOffset ? await held.promise : null;
         if (token !== loadToken || key !== batchKey()) return;
-        if (!reply) reply = await (replyPromise || requestBatch(append ? s.nextOffset : 0, topUp ? randomCount() - s.batch.length : randomCount(), topUp ? s.batch.map(item => item.assetId) : []));
+        const count = more ? Math.min(Model.BATCH, 240 - s.batch.length) : topUp ? randomCount() - s.batch.length : randomCount();
+        if (!reply) reply = await (replyPromise || requestBatch(append ? s.nextOffset : 0, count, topUp ? s.batch.map(item => item.assetId) : []));
         if (token !== loadToken || key !== batchKey()) return;
         if (!reply.ok) { failure(reply.kind); return; }
         let list = reply.items;
@@ -552,12 +668,20 @@
           });
           s.batch = s.batch.concat(list);
         } else {
-          s.batch = list; s.focus = 0;
+          closePreview(); s.batch = list; s.focus = 0;
           if (list.length || (s.order === "newest" && Number.isSafeInteger(reply.nextOffset))) {
             s.hasGrid = true; ui.grid = grid; ui.body.replaceChildren(grid);
             if (Number(grid.getAttribute("aria-colcount")) !== s.columns) regroup();
           }
           else emptyFolder();
+        }
+        ui.grid?.querySelector(".more")?.remove();
+        const entry = current();
+        if (s.hasGrid && entry && s.order === "random" && list.length &&
+            s.batch.length < Math.min(240, Model.scopeCount(entry, s.scopeKind, s.include))) {
+          ui.grid.append(h(doc, "button", { type: "button", class: "more", onclick: () => {
+            if (!s.running && !s.batchLoading) void loadBatch({ append: true, topUp: true, more: true });
+          } }, "더 보기", icon(doc, "chevron")));
         }
         seen.add(list.map(item => item.assetId));
         s.gridKey = key; s.error = null; s.allSeen = reply.filled; s.nextOffset = reply.nextOffset ?? null; s.body = s.batch.length ? "ready" : "empty";
@@ -616,13 +740,13 @@
       if (!folders.ok) { failure(folders.kind); return; }
       if (!isOpen) return;
       renderPath(); renderScope();
-      if (!s.scopeId) { s.body = "empty"; showEmpty({ title: "폴더를 골라 주세요", hint: "위의 폴더 버튼에서 그림을 가져올 폴더나 캐릭터를 고르세요" }); openPopover(); return; }
+      if (!s.scopeId) { s.body = "empty"; showEmpty({ title: "폴더·캐릭터 선택", action: { label: "목록 열기", run: () => openPopover() } }); openPopover(); return; }
       await loadBatch({ initial: !s.hasGrid, replyPromise: earlyKey === batchKey() ? early : null });
       if (!silent && isOpen && s.hasGrid && !s.popover && !s.folded) focusTile(0, false);
     }
 
     // ---- selection -----------------------------------------------------------------------
-    function toggle(id) { selection.toggle(id); afterSelection(); announce(selection.has(id) ? `${selection.numberOf(id)}번 선택` : "선택 해제"); }
+    function toggle(id) { if (s.running) return; selection.toggle(id); afterSelection(id); announce(selection.has(id) ? `${selection.numberOf(id)}번 선택` : "선택 해제"); }
     function removeFromSelection(id) { selection.remove(id); afterSelection(); }
 
     // ---- insertion -----------------------------------------------------------------------
@@ -631,7 +755,7 @@
       if (!editor.available()) { if (s.folded) setFolded(false, { focus: false }); setNotice("본문 편집기를 찾지 못함", () => void insertSelected(ids, reset)); return; }
       setNotice("");
       if (reset) jobs.start(ids); else for (const id of ids) jobs.set(id, "wait");
-      s.running = true; s.jobVisible = true; renderTray(); renderFooter();
+      closePreview(); s.running = true; s.jobVisible = true; renderTray(); renderFooter(); decorateTiles();
       const runner = globalThis.LakomicsPickerInsert.createJobRunner({
         inserter, shouldStop: () => jobs.stopped, ...(timers.pause ? { pause: timers.pause } : {}),
         fetchOriginal: async id => { const reply = await message({ type: "picker:original", assetId: id }); return reply.ok ? { ok: true, mime: reply.mime, bytes: Model.fromBase64(reply.base64) } : { ok: false, kind: reply.kind || "offline" }; },
@@ -640,9 +764,11 @@
       let outcome = [];
       try { outcome = await runner.run(ids); } finally { s.running = false; }
       for (const result of outcome) if (result.ok) { selection.remove(result.id); s.inserted.add(result.id); }
+      for (const result of outcome) if (!result.ok) selection.add(result.id);
+      s.jobVisible = jobs.failed().length > 0 || outcome.some(result => !result.ok);
       if (isOpen && s.sheet) {
         const complete = outcome.length === ids.length && outcome.every(result => result.ok);
-        setSheetLevel(complete ? "bar" : "half");
+        setSheetLevel(complete && !selection.size ? "bar" : "half");
         if (complete) revealCaret();
       }
       if (outcome.length && outcome.every(result => result.ok) && outcome.length === ids.length) announce("모두 넣음");
@@ -653,60 +779,80 @@
       }
     }
 
-    // ---- preview -------------------------------------------------------------------------
-    function openPreview(index) {
-      const item = s.batch[index]; if (!item) return;
-      if (s.folded) setFolded(false, { focus: false });
-      if (s.sheet && s.sheetLevel === "full") setSheetLevel("half");
-      // Moving to another picture keeps the same surface (no re-entry animation, no flash).
-      const reuse = ui.prev && s.preview != null;
-      if (!reuse) closePreview({ refocus: false });
-      s.preview = index;
-      const id = item.assetId, number = selection.numberOf(id);
-      const selBtn = h(doc, "button", { type: "button", class: "selbtn", onclick: () => { toggle(id); openPreview(s.preview); } }, number ? h(doc, "span", { class: "num" }, String(number)) : h(doc, "span", { class: "box" }), h(doc, "span", { class: "lbl" }, number ? "선택됨" : "선택"));
-      const parts = [
-        h(doc, "div", { class: "ph" }, h(doc, "span", { class: "pos" }, `${index + 1} / ${s.batch.length}`), h(doc, "span", { class: "sp" }), selBtn, h(doc, "button", { type: "button", class: "cbtn sq pclose", "aria-label": "크게 보기 닫기", onclick: () => closePreview() }, icon(doc, "close"))),
-        h(doc, "div", { class: "stage" }, thumbs.get(id) ? h(doc, "img", { src: thumbs.get(id), alt: "" }) : null,
-          index > 0 ? h(doc, "button", { type: "button", class: "pnav l", "aria-label": "이전", onclick: () => openPreview(index - 1) }, icon(doc, "left")) : null,
-          index < s.batch.length - 1 ? h(doc, "button", { type: "button", class: "pnav r", "aria-label": "다음", onclick: () => openPreview(index + 1) }, icon(doc, "right")) : null),
-        h(doc, "div", { class: "pf" }, `${Model.formatCount(item.width)}×${Model.formatCount(item.height)} · ${Model.formatBytes(item.byteSize)}`)];
-      if (reuse) ui.prev.replaceChildren(...parts);
-      else {
-        ui.prev = h(doc, "div", { class: "prev", role: "dialog", "aria-label": "크게 보기" }, ...parts);
-        swipeToClose(ui.prev, () => closePreview());
-        root.append(ui.prev);
-      }
-      selBtn.focus({ preventScroll: true });
+    // Some touch browsers retarget a nearby tap to the small action button.
+    function directHit(event, button) {
+      if (event.type === "click" && !event.detail) return true;
+      const box = button.getBoundingClientRect();
+      return event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
     }
-    // Touch: drag right to close (the preview, or the whole panel). The surface follows the
-    // finger; past a third of its width (or a quick flick) it slides out, otherwise it eases back.
+    function closePreview() {
+      clearTimer(previewTimer); previewTimer = null;
+      ui.peek?.remove(); ui.peek = null;
+    }
+    function showPreview(cell, id) {
+      if (!isOpen || !cell.isConnected || s.popover || !thumbs.has(id)) return;
+      const item = s.batch.find(entry => entry.assetId === id);
+      const caption = item ? `${Model.formatCount(item.width)}×${Model.formatCount(item.height)} · ${Model.formatBytes(item.byteSize)}` : `선택 ${selection.numberOf(id)}번째`;
+      ui.peek = h(doc, "div", { class: "peek", "aria-hidden": "true" },
+        h(doc, "img", { src: thumbs.get(id), alt: "" }), h(doc, "div", {}, caption));
+      root.append(ui.peek);
+      if (!s.sheet) {
+        const box = cell.getBoundingClientRect();
+        const peek = ui.peek;
+        const position = () => {
+          peek.style.top = `${Math.min(win.innerHeight - peek.offsetHeight - 12, Math.max(12, box.top + box.height / 2 - peek.offsetHeight / 2))}px`;
+        };
+        peek.querySelector("img").onload = position;
+        position();
+      }
+    }
+    function bindPreview(cell, id, hold = false) {
+      let start, held = false;
+      cell.onpointerenter = event => {
+        if (event.pointerType !== "mouse" || event.buttons || s.dragging) return;
+        closePreview();
+        previewTimer = setTimer(() => showPreview(cell, id), 240);
+      };
+      cell.onpointerleave = () => { if (!start) closePreview(); };
+      if (!hold) return;
+      cell.onpointerdown = event => {
+        held = false; closePreview();
+        if (!event.isPrimary || event.button || event.pointerType === "mouse" || event.target.closest(".quick")) return;
+        start = event;
+        previewTimer = setTimer(() => {
+          if (!start || !cell.isConnected) return;
+          held = true; showPreview(cell, id);
+        }, 330);
+      };
+      cell.onpointermove = event => {
+        if (start && !held && Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > 9) {
+          start = null; closePreview();
+        }
+      };
+      cell.onpointerup = cell.onpointercancel = cell.onlostpointercapture = () => { start = null; closePreview(); };
+      cell.oncontextmenu = event => { if (start || held) event.preventDefault(); };
+      cell.addEventListener("click", event => {
+        if (held && event.detail) { event.stopImmediatePropagation(); event.preventDefault(); held = false; }
+      }, true);
+    }
+
+
     function swipeToClose(el, onClose) {
       let x0 = 0, y0 = 0, t0 = 0, dx = 0, tracking = false, decided = false;
       el.addEventListener("touchstart", event => {
-        if (s.sheet && el === ui.lk) return;
+        if (s.sheet || event.target.closest(".tray,.pop")) return;
         if (event.touches.length !== 1) { tracking = false; return; }
-        const t = event.touches[0]; x0 = t.clientX; y0 = t.clientY; t0 = Date.now(); dx = 0; tracking = true; decided = false; el.dataset.swipeY = "0";
+        const t = event.touches[0]; x0 = t.clientX; y0 = t.clientY; t0 = Date.now(); dx = 0; tracking = true; decided = false;
       }, { passive: true });
       el.addEventListener("touchmove", event => {
         if (!tracking) return;
         const t = event.touches[0], mx = t.clientX - x0, my = t.clientY - y0;
-        if (s.sheet && el === ui.prev) {
-          dx = mx; el.style.transform = Math.abs(mx) > Math.abs(my) ? `translateX(${mx}px)` : `translateY(${Math.max(0, my)}px)`;
-          el.dataset.swipeY = String(my); if (event.cancelable) event.preventDefault(); return;
-        }
         if (!decided) { if (Math.abs(mx) < 10 && Math.abs(my) < 10) return; decided = true; if (mx <= 0 || Math.abs(my) > Math.abs(mx)) { tracking = false; return; } }
         dx = Math.max(0, mx); el.style.transition = "none"; el.style.transform = `translateX(${dx}px)`;
         if (event.cancelable) event.preventDefault();
       }, { passive: false });
       const end = () => {
         if (!tracking) return; tracking = false;
-        if (s.sheet && el === ui.prev) {
-          const dy = Number(el.dataset.swipeY) || 0;
-          el.style.transform = "";
-          if (dy > 60 && dy > Math.abs(dx)) onClose();
-          else if (Math.abs(dx) > 44) openPreview(Math.max(0, Math.min(s.batch.length - 1, s.preview + (dx < 0 ? 1 : -1))));
-          return;
-        }
         const fast = dx > 60 && Date.now() - t0 < 300, far = dx > el.getBoundingClientRect().width / 3;
         el.style.transition = reduced() ? "none" : "transform 160ms cubic-bezier(.2,0,0,1)";
         if (fast || far) {
@@ -718,31 +864,18 @@
       };
       el.addEventListener("touchend", end); el.addEventListener("touchcancel", end);
     }
-    function closePreview({ refocus = true } = {}) {
-      if (s.preview == null) return;
-      const index = s.preview; s.preview = null; ui.prev?.remove(); ui.prev = null;
-      if (refocus) focusTile(index);
-    }
-
     // ---- keyboard ------------------------------------------------------------------------
     function onKey(event) {
       const stop = () => { event.preventDefault(); event.stopPropagation(); };
-      if (event.key === "Escape") { stop(); if (s.popover) closePopover(); else if (s.preview != null) closePreview(); else close(); return; }
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key === "Escape") { stop(); if (s.popover && s.keyboard) ui.searchInput.blur(); else if (s.popover) closePopover(); else if (ui.peek) closePreview(); else close(); return; }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && !s.folded) {
+        stop(); if (!s.popover) openPopover(); ui.searchInput.focus(); return;
+      }
       if (s.popover) return;
       const target = event.composedPath?.()[0] || event.target;
-      if (s.preview == null && /^[rR]$/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey && !target.closest?.("input")) { stop(); void refresh(); return; }
-      const railThumb = target.closest?.(".rail-thumb");
-      if (railThumb && /^[pP]$/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        const index = s.batch.findIndex(item => item.assetId === railThumb.dataset.id);
-        if (index >= 0) { stop(); openPreview(index); }
-        return;
-      }
-      if (s.preview != null) {
-        if (event.key === "ArrowLeft" && s.preview > 0) { stop(); openPreview(s.preview - 1); }
-        else if (event.key === "ArrowRight" && s.preview < s.batch.length - 1) { stop(); openPreview(s.preview + 1); }
-        else if (event.key === " " && !target.closest?.("button")) { stop(); const item = s.batch[s.preview]; if (item) { toggle(item.assetId); openPreview(s.preview); } }
-        return;
-      }
+      if (/^[rR]$/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey && !target.closest?.("input")) { stop(); void refresh(); return; }
+      if (target.closest?.(".quick,.x")) return;
       const tile = target.closest?.(".tile");
       if (tile) {
         const index = tiles().indexOf(tile), action = Model.gridKey(event, { index, count: s.batch.length, columns: s.columns });
@@ -751,13 +884,15 @@
         if (action.type === "move") focusTile(action.index);
         else if (action.type === "toggle") toggle(s.batch[index].assetId);
         else if (action.type === "insert") void insertSelected();
-        else if (action.type === "preview") openPreview(index);
         else if (action.type === "refresh") void refresh();
         return;
       }
       const cell = target.closest?.(".tray .t");
       if (cell) {
         const cells = Array.from(ui.tray.querySelectorAll(".t")), index = cells.indexOf(cell), action = Model.trayKey(event, { index, count: cells.length });
+        if (event.altKey && ["ArrowLeft", "ArrowRight"].includes(event.key)) {
+          stop(); movePick(cell.dataset.id, index + (event.key === "ArrowLeft" ? -1 : 1)); return;
+        }
         if (!action) return;
         stop();
         if (action.type === "move") { cells.forEach((c, i) => c.setAttribute("tabindex", i === action.index ? "0" : "-1")); cells[action.index].focus(); }
@@ -781,12 +916,12 @@
           if (at >= 0) focusTile(at); else focusTile(s.focus);
         } }, thumbs.has(id) ? h(doc, "img", { src: thumbs.get(id), alt: "" }) : null, h(doc, "span", { class: "num" }, String(index + 1)))));
       if (ids.length > shown) ui.railItems.append(h(doc, "span", { class: "rail-more" }, `+${ids.length - shown}`));
-      ui.footPicks.replaceChildren(...ids.map((id, index) => h(doc, "button", { type: "button", class: "foot-thumb", "aria-label": `${index + 1}번째 그림 선택 해제`, onclick: () => removeFromSelection(id) },
-        thumbs.has(id) ? h(doc, "img", { src: thumbs.get(id), alt: "" }) : null, h(doc, "span", { class: "num" }, String(index + 1)))));
+      for (const cell of ui.railItems.querySelectorAll(".rail-thumb")) bindPreview(cell, cell.dataset.id);
+      ui.rail.classList.toggle("empty-rail", !ids.length && !s.running);
     }
     function setFolded(value, { focus = true } = {}) {
       if (s.sheet) { if (!value && s.keyboard) expandBar(); else setSheetLevel(value ? "bar" : "half"); return; }
-      s.folded = value; saveView(); closePopover({ refocus: false }); closePreview({ refocus: false });
+      s.folded = value; saveView(); closePopover({ refocus: false }); closePreview();
       place(); renderRail();
       if (focus) { if (value) ui.expand.focus(); else focusTile(s.focus); }
       scheduleFill();
@@ -819,9 +954,10 @@
     }
     function regroup() {
       if (!ui.grid) return;
-      const list = tiles(), active = root.activeElement, scroll = ui.grid.scrollTop;
+      const list = tiles(), active = root.activeElement, scroll = ui.grid.scrollTop, more = ui.grid.querySelector(".more");
       ui.grid.replaceChildren();
       for (let i = 0; i < list.length; i += s.columns) ui.grid.append(h(doc, "div", { class: "row", role: "row" }, ...list.slice(i, i + s.columns)));
+      if (more) ui.grid.append(more);
       ui.grid.setAttribute("aria-colcount", s.columns);
       if (list.includes(active)) active.focus({ preventScroll: true });
       ui.grid.scrollTop = scroll;
@@ -829,6 +965,7 @@
     // Portrait uses the same panel and selection, with only its placement and gestures changed.
     function setSheetLevel(level, { keyboard = false } = {}) {
       if (!isOpen) return;
+      closePreview();
       if (!keyboard) keyboardRestore = null;
       s.sheetLevel = level; s.folded = level === "bar";
       if (!keyboard) saveView();
@@ -842,11 +979,11 @@
     function placeSheet(height = null) {
       unplace({ keepSheet: true });
       const oldCols = s.columns;
-      s.width = win.innerWidth; s.columns = Math.max(4, Math.min(6, Math.floor(s.width / 128)));
+      s.width = win.innerWidth; s.columns = Math.max(3, Math.min(8, Math.floor((s.width - 12) / 116)));
       const vv = win.visualViewport, panelKeyboard = s.keyboard && keyboardInPanel;
       const viewportHeight = panelKeyboard ? viewportBaseline : win.innerHeight;
       s.sheetHeight = height ?? (s.sheetLevel === "bar" ? 72 : s.sheetLevel === "full" ? viewportHeight - 36 : Math.round(viewportHeight * .55));
-      if (panelKeyboard && vv) s.sheetHeight = Math.min(s.sheetHeight, vv.height);
+      if (panelKeyboard && vv) s.sheetHeight = Math.min(640, vv.height);
       host.dataset.panelKeyboard = String(panelKeyboard);
       host.style.top = "auto"; host.style.width = "100%"; host.style.height = `${s.sheetHeight}px`;
       host.style.bottom = `${s.keyboard && vv ? Math.max(0, win.innerHeight - (vv.offsetTop + vv.height)) : 0}px`;
@@ -864,13 +1001,21 @@
       drawCaret();
     }
     function onViewport() {
-      if (!isOpen || !s.sheet) return;
+      if (!isOpen) return;
       const vv = win.visualViewport; if (!vv) return;
       if (viewportWidth !== win.innerWidth) {
         viewportWidth = win.innerWidth; viewportBaseline = win.innerHeight; keyboardRestore = null;
       }
       if (!s.keyboard) viewportBaseline = Math.max(viewportBaseline, win.innerHeight, vv.height);
-      const keyboard = viewportBaseline - vv.height > 150;
+      const keyboard = viewportBaseline - vv.height > 150 && (!vv.scale || vv.scale === 1);
+      if (!s.sheet) {
+        s.keyboard = keyboard;
+        const searching = keyboard && s.popover;
+        host.dataset.panelKeyboard = String(searching);
+        host.style.top = searching ? `${vv.offsetTop}px` : "0";
+        host.style.height = searching ? `${vv.height}px` : "";
+        return;
+      }
       if (keyboard && !s.keyboard) {
         s.keyboard = true;
         // Shadow-root focus identifies our search; keep its input mounted throughout the keyboard session.
@@ -922,7 +1067,7 @@
     function installSheetDrag() {
       // Touch events let a scrollable grid keep native scrolling until it reaches its top.
       ui.dock.addEventListener("touchstart", event => {
-        if (!s.sheet || event.touches.length !== 1 || s.preview != null) return;
+        if (!s.sheet || event.touches.length !== 1 || ui.peek) return;
         const target = event.target, grid = target.closest(".grid");
         const handle = target.closest(".sheet-handle"), bar = target.closest(".rail"), header = target.closest(".lk-head");
         if (target.closest("button") && !handle && !bar) return;
@@ -959,9 +1104,11 @@
       // A keyboard can shrink innerHeight past the portrait breakpoint without a rotation.
       const keyboardResize = wasSheet && viewportWidth === win.innerWidth && win.visualViewport && viewportBaseline - win.visualViewport.height > 150;
       const viewportHeight = keyboardResize ? Math.max(win.innerHeight, viewportBaseline) : win.innerHeight;
-      s.sheet = portrait({ innerWidth: win.innerWidth, innerHeight: viewportHeight }); host.dataset.sheet = String(s.sheet);
-      host.style.contain = s.sheet ? "style" : "layout style";
+      s.sheet = portrait({ innerWidth: win.innerWidth, innerHeight: viewportHeight }) || (touch && viewportHeight > win.innerWidth); host.dataset.sheet = String(s.sheet);
+      host.style.contain = "style";
       if (wasSheet !== s.sheet) {
+        closePreview();
+        if (!s.jobVisible && selection.size) renderTray();
         keyboardRestore = null; keyboardInPanel = false; s.keyboard = false;
         s.sheetLevel = s.folded ? "bar" : "half";
         if (!s.sheet) { ui.spacer.hidden = true; host.style.top = "0"; host.style.bottom = "0"; host.style.height = ""; ui.caret.hidden = true; }
@@ -986,7 +1133,7 @@
         if (form.getBoundingClientRect().right > win.innerWidth - width + 1) { width = MIN_WIDTH; s.overlay = true; pushed = false; apply(width); }
       }
       const oldCols = s.columns;
-      s.width = width; s.columns = width < 288 ? 2 : width < 420 ? 3 : 4;
+      s.width = width; s.columns = width < 300 ? 2 : width < 454 ? 3 : 4;
       host.style.setProperty("--panel-width", `${width}px`); host.style.setProperty("--columns", s.columns);
       host.dataset.folded = String(s.folded); host.dataset.overlay = String(s.overlay);
       ui.lk.inert = s.folded; ui.lk.setAttribute("aria-hidden", String(s.folded));
@@ -1000,6 +1147,7 @@
       if (oldCols !== s.columns) regroup();
     }
     function onResize() {
+      closePreview();
       if (resizeFrame != null) return;
       resizeFrame = win.requestAnimationFrame(() => {
         resizeFrame = null;
@@ -1039,7 +1187,7 @@
     }
     function close({ animate = true } = {}) {
       if (!isOpen) return;
-      isOpen = false; win.removeEventListener("resize", onResize); closePopover({ refocus: false }); closePreview({ refocus: false });
+      cancelReorder?.(); isOpen = false; win.removeEventListener("resize", onResize); closePopover({ refocus: false }); closePreview();
       detachSheet();
       s.dragging = false; host.removeAttribute("data-dragging");
       clearTimer(retryTimer); retryTimer = null;
@@ -1053,7 +1201,7 @@
     }
     function toggleOpen() { return isOpen ? setFolded(!s.folded, { focus: Boolean(root.activeElement) }) : open({ focus: false }); }
     function destroy() {
-      isOpen = false; win.removeEventListener("resize", onResize); win.removeEventListener("keydown", popoverKey, true); win.cancelAnimationFrame(resizeFrame); win.cancelAnimationFrame(fillFrame); clearTimer(trayTimer); discardPrefetch(); clearTimer(retryTimer); clearTimer(leaveTimer); themeObserver?.disconnect();
+      isOpen = false; win.removeEventListener("resize", onResize); win.removeEventListener("keydown", popoverKey, true); win.cancelAnimationFrame(resizeFrame); win.cancelAnimationFrame(fillFrame); closePreview(); cancelReorder?.(); discardPrefetch(); clearTimer(retryTimer); clearTimer(leaveTimer); themeObserver?.disconnect();
       detachSheet(); ui.spacer?.remove();
       doc.removeEventListener("selectionchange", onSelectionChange); unplace(); host?.remove(); host = null;
       for (const url of thumbs.values()) { try { win.URL.revokeObjectURL(url); } catch {} }

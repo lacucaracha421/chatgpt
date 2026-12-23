@@ -75,6 +75,11 @@
       numberOf: id => order.indexOf(id) + 1,
       add(id) { if (!order.includes(id)) order.push(id); return true; },
       remove(id) { const at = order.indexOf(id); if (at >= 0) order.splice(at, 1); return at >= 0; },
+      move(id, to) {
+        const from = order.indexOf(id);
+        if (from < 0 || !Number.isInteger(to) || to < 0 || to >= order.length || from === to) return false;
+        order.splice(from, 1); order.splice(to, 0, id); return true;
+      },
       toggle(id) { const at = order.indexOf(id); if (at >= 0) { order.splice(at, 1); return false; } order.push(id); return true; },
       clear() { order.length = 0; },
     };
@@ -133,7 +138,6 @@
       case "End": return { type: "move", index: count - 1 };
       case " ": case "Spacebar": return { type: "toggle" };
       case "Enter": return { type: "insert" };
-      case "p": case "P": return { type: "preview" };
       case "r": case "R": return { type: "refresh" };
       default: return null;
     }

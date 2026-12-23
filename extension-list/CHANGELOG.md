@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.0.1
+
+- Updated Arca's image picker with desktop hover and touch hold previews, quick insertion, an ordered selection strip, recent locations and keyboard-aware tablet search.
+- Kept the post editor focused when tapping sticker pack tabs on touch devices so the keyboard does not collapse and dismiss the popup.
+- Reused successful drop insertion on editors that ignore paste and overlapped original retrieval with the existing upload cooldown.
+
 ## 4.0.0 — 2026-12-21
 
 - **Image translation**: Reordered `box` ahead of text fields in structured schemas, upgraded prompts for full multi-column vertical Japanese bubbles, gikun/ateji ruby meaning and bounds, and small short bubbles. Added pixel-based `refineBoxes` (enclosed speech-bubble flood-fill, edge ink-bleed snap, and overlapping duplicate-fragment suppression), long unspaced scream wrapping with a 42 px shout cap and tighter vertical bubble widths, softer paper-cover corners, `thinkingLevel: "medium"` for Gemini image requests, a text-only residual CJK cleanup pass, persistent IndexedDB LRU caching (200 images), `name=large` X media upgrades, 400 KB PNG pass-through cap, `max_tokens: 8192`, and throttled 4×4 occluder checks.

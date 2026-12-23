@@ -84,9 +84,15 @@ extension ID and separate local settings.
 
 Arca Live picker (`arca.live/b/*/write*` only): the toolbar button beside
 "이미지 업로드" or Alt+Shift+L opens a docked desktop panel or portrait tablet
-sheet. Choose a folder, character or group, switch random/newest order, and load
-more newest results. Folder/character search is a flat list with Up/Down/Enter
-selection. Insert selected images through Arca's paste/upload handling; the picker
+sheet. Browse pinned folders and recent locations, search folders, characters
+and groups, and switch between random and newest order. Tap the search field to
+open the tablet keyboard. Use Up/Down/Enter to choose a result.
+Hover on desktop or hold a tile on touch to preview. Select tiles in order,
+drag the selection strip thumbnails to reorder (hold first on touch), or use
+Alt+Left/Right on a focused thumbnail. The arrow on a tile sends just that image
+and keeps the other selections. A check marks a successful insert in this session.
+The picker uses Arca's upload handling, reusing a working drop if the editor
+ignores paste. It fetches the next original during the upload cooldown and
 never submits a post. Desktop tries the configured PC picker connection first,
 then the paired server; tablet uses the server relay. PC-only changes must be
 published before server browsing can show them. Pairing/connection setup is in options.
