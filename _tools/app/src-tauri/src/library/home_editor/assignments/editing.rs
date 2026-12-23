@@ -11,7 +11,7 @@ use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
-fn snapshot(db: &Connection, t: &Target, series: &str) -> Result<Value> {
+pub(super) fn snapshot(db: &Connection, t: &Target, series: &str) -> Result<Value> {
     if t.is_extras() || t.series_classification_id.as_deref() != Some(series) {
         return Err(Error::Stale);
     }
@@ -58,7 +58,13 @@ pub(super) fn open(lib: &Library, data: &Value) -> Result<Value> {
     Ok(options)
 }
 
-fn regroup(db: &Connection, series: &str, id: &str, old: Option<&str>, data: &Value) -> Result<()> {
+pub(super) fn regroup(
+    db: &Connection,
+    series: &str,
+    id: &str,
+    old: Option<&str>,
+    data: &Value,
+) -> Result<()> {
     let created = optional(data, "newGroup")
         .map(|name| character_extras::create_extras_group_in(db, series, name))
         .transpose()?;

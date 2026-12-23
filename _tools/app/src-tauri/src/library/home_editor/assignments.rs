@@ -13,6 +13,7 @@ use std::collections::{HashMap, HashSet};
 
 mod creation;
 mod editing;
+mod merging;
 
 fn optional<'a>(data: &'a Value, key: &str) -> Option<&'a str> {
     data[key].as_str().filter(|s| !s.is_empty())
@@ -262,6 +263,8 @@ fn action(lib: &Library, op: &str, data: &Value) -> Result<Value> {
         "creation" => creation::options(lib, data),
         "edit-draft" => editing::open(lib, data),
         "edit-character" => editing::save(lib, data),
+        "merge-preview" => merging::run(lib, data, false),
+        "merge-characters" => merging::run(lib, data, true),
         "images" => creation::images(lib, data),
         "inspect" => creation::inspect(lib, data),
         "compose" => creation::save(lib, data),
