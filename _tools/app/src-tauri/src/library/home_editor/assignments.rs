@@ -57,6 +57,7 @@ fn choices(lib: &Library, data: &Value) -> Result<Value> {
         }
     }
     let mut blocked = false;
+    let mut correction = Value::Null;
     let mut rows = Vec::new();
     let mut extras = HashSet::new();
     for t in lib.list_character_targets()? {
@@ -71,6 +72,15 @@ fn choices(lib: &Library, data: &Value) -> Result<Value> {
         let protected = has_reference(&t, &ids);
         if optional(data, "targetId") == Some(t.id.as_str()) {
             blocked = protected;
+            if protected {
+                let selected: Vec<_> = t
+                    .usable_references()
+                    .filter_map(|r| r.asset_id.as_ref())
+                    .filter(|id| ids.contains(id))
+                    .collect();
+                correction = json!({"revision":t.revision,"assetIds":selected,
+                    "count":t.usable_references().count(),"ready":t.ready});
+            }
         }
         rows.push(json!({"id":t.id,"name":if t.is_extras(){"미등록"}else{t.display_name.as_str()},
             "seriesId":s,"seriesName":title,"groupId":group.map(|g|&g.id),"groupName":group.map(|g|&g.name),
@@ -89,7 +99,10 @@ fn choices(lib: &Library, data: &Value) -> Result<Value> {
             }
         }
     }
-    Ok(json!({"targets":rows,"groups":groups,"series":series,"folders":folders,"blocked":blocked}))
+    Ok(
+        json!({"targets":rows,"groups":groups,"series":series,"folders":folders,
+        "blocked":blocked,"referenceCorrection":correction}),
+    )
 }
 
 fn decision(
@@ -114,12 +127,18 @@ fn assign(lib: &Library, data: &Value) -> Result<u64> {
         if targets.len() != 1 {
             return Err(Error::Invalid("이동할 위치는 한 곳만 선택할 수 있습니다."));
         }
-        return lib.correct_character_placement(
+        let mut db = lib.connection()?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let count = lib.correct_character_placement_in(
+            &tx,
             serde_json::from_value(data["source"].clone())?,
             targets.remove(0),
             ids,
             data["includeEstimates"] == true,
-        );
+            data["source"]["referenceRevision"].as_i64(),
+        )?;
+        tx.commit()?;
+        return Ok(count);
     }
     let Some(series) = optional(data, "seriesId") else {
         return lib.move_assets_to_characters(targets, ids);

@@ -14,6 +14,8 @@ pub(super) fn options(lib: &Library, data: &Value) -> Result<Value> {
     let series = required(data, "seriesId")?;
     let source = optional(data, "targetId");
     let editing = optional(data, "editId");
+    let replacing = optional(&data["replaceFrom"]["source"], "targetId");
+    let original = data["replaceFrom"]["assetIds"].as_array();
     let ids: Vec<String> = serde_json::from_value(data["assetIds"].clone())?;
     let folders = lib.list_classifications()?;
     let registered = lib.character_series()?;
@@ -56,8 +58,13 @@ pub(super) fn options(lib: &Library, data: &Value) -> Result<Value> {
         WHERE a.id=?1 AND a.status='normal'",
     )?;
     for id in ids {
+        // The original character will no longer share these images after a move.
+        // Additional images picked in the form keep all their existing owners.
+        let ignored = editing.or_else(|| {
+            replacing.filter(|_| original.is_some_and(|ids| ids.iter().any(|v| v == &id)))
+        });
         let (kind, hash, folder, shared): (String, String, Option<String>, bool) = query
-            .query_row(rusqlite::params![&id, editing], |r| {
+            .query_row(rusqlite::params![&id, ignored], |r| {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
             })
             .optional()?
@@ -238,6 +245,7 @@ pub(super) fn save(lib: &Library, data: &Value) -> Result<Value> {
                 },
                 retained,
                 true,
+                data["replaceFrom"]["source"]["referenceRevision"].as_i64(),
             )?;
             inside.retain(|id| !original.contains(id));
             outside.retain(|id| !original.contains(id));
@@ -302,6 +310,66 @@ pub(super) fn save(lib: &Library, data: &Value) -> Result<Value> {
 mod tests {
     use super::*;
     use crate::library::characters::tests::Fixture;
+
+    #[test]
+    fn moving_references_to_new_character_is_atomic_and_keeps_other_assignments() {
+        let f = Fixture::new();
+        let editor = MemoEditor(f.library.clone());
+        let ids = json!(["asset-0", "asset-1", "asset-2", "asset-3", "asset-4", "asset-5"]);
+        let mut request = json!({"seriesId":f.series,"register":true,"displayName":"Source",
+            "assetIds":ids,"referenceAssetIds":ids});
+        for item in editor.character_action("creation", &request).unwrap()["media"]
+            .as_array()
+            .unwrap()
+        {
+            request["expected"][item["id"].as_str().unwrap()] =
+                json!([item["hash"], item["folder"]]);
+        }
+        let original = editor.character_action("compose", &request).unwrap();
+        let id = original["target"]["id"].as_str().unwrap();
+        let selected = json!(["asset-0", "asset-5"]);
+        let choices = editor
+            .character_action("choices", &json!({"assetIds":selected,"targetId":id}))
+            .unwrap();
+        let preview = &choices["referenceCorrection"];
+        assert_eq!(preview["count"], 6);
+        assert_eq!(preview["assetIds"], selected);
+        request["displayName"] = json!("Destination");
+        request["assetIds"] = selected.clone();
+        request["referenceAssetIds"] = selected.clone();
+        request["replaceFrom"] = json!({"source":{"targetId":id,
+            "expectedFingerprint":original["target"]["fingerprint"],
+            "referenceRevision":preview["revision"]},"assetIds":selected});
+        let draft = editor.character_action("creation", &request).unwrap();
+        assert_eq!(draft["media"][0]["shared"], false);
+        request["groupId"] = json!("removed-group");
+        assert!(editor.character_action("compose", &request).is_err());
+        assert_eq!(
+            f.library
+                .get_character_target(id)
+                .unwrap()
+                .usable_references()
+                .count(),
+            6
+        );
+        request["groupId"] = Value::Null;
+        let saved = editor.character_action("compose", &request).unwrap();
+        let source = f.library.get_character_target(id).unwrap();
+        assert_eq!(source.usable_references().count(), 4);
+        assert!(!source.ready);
+        assert_eq!(saved["referenceCount"], 2);
+        assert_eq!(saved["recognition"], false);
+        for asset in ["asset-0", "asset-5"] {
+            assert_eq!(
+                f.library.character_relations_for_asset(asset).unwrap(),
+                vec![saved["target"]["id"].as_str().unwrap()]
+            );
+        }
+        assert_eq!(
+            f.library.character_relations_for_asset("asset-1").unwrap(),
+            vec![id]
+        );
+    }
 
     #[test]
     fn composition_replaces_selected_links_atomically() {

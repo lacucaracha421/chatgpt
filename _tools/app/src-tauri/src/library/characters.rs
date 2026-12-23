@@ -1338,6 +1338,7 @@ impl Library {
             destination,
             asset_ids,
             include_estimates,
+            None,
         )?;
         tx.commit()?;
         Ok(count)
@@ -1347,10 +1348,11 @@ impl Library {
     pub(super) fn correct_character_placement_in(
         &self,
         tx: &Connection,
-        source: CharacterMoveTarget,
+        mut source: CharacterMoveTarget,
         destination: CharacterMoveTarget,
         asset_ids: Vec<String>,
         include_estimates: bool,
+        reference_revision: Option<i64>,
     ) -> Result<u64> {
         if source.target_id == destination.target_id {
             return Err(Error::Invalid("다른 캐릭터를 선택해 주세요."));
@@ -1359,6 +1361,7 @@ impl Library {
         let to = self.read_character_target(tx, &destination.target_id)?;
         if from.fingerprint != source.expected_fingerprint
             || to.fingerprint != destination.expected_fingerprint
+            || reference_revision.is_some_and(|revision| revision != from.revision)
         {
             return Err(Error::Stale);
         }
@@ -1367,6 +1370,7 @@ impl Library {
             return Err(Error::Invalid("한 번에 1~200개 자산을 선택해 주세요."));
         }
         let mut pending = Vec::new();
+        let mut references = Vec::new();
         for id in &ids {
             let (linked, protected): (bool, bool) = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM character_relations WHERE target_id=?1 AND asset_id=?2),
@@ -1375,6 +1379,16 @@ impl Library {
                 params![from.id, id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
+            if protected
+                && reference_revision == Some(from.revision)
+                && from.series_classification_id == to.series_classification_id
+                && from
+                    .usable_references()
+                    .any(|r| r.asset_id.as_ref() == Some(id))
+            {
+                references.push(id);
+                continue;
+            }
             if protected || (!linked && (!include_estimates || from.is_extras())) {
                 return Err(Error::Invalid("연결이 변경됐거나 레퍼런스가 포함되어 있습니다."));
             }
@@ -1394,6 +1408,30 @@ impl Library {
                     return Err(Error::Stale);
                 }
             }
+        }
+        if !references.is_empty() {
+            // Only detach the explicitly previewed source selection. Rebuilding
+            // the whole list would also change learned provenance and hidden slots.
+            let now = chrono::Utc::now().to_rfc3339();
+            for id in references {
+                tx.execute(
+                    "DELETE FROM character_references WHERE target_id=?1 AND asset_id=?2",
+                    params![from.id, id],
+                )?;
+                tx.execute(
+                    "DELETE FROM character_learned_references WHERE target_id=?1 AND asset_id=?2",
+                    params![from.id, id],
+                )?;
+                tx.execute("INSERT OR IGNORE INTO character_reference_exclusions(target_id,asset_id,created_at) VALUES(?1,?2,?3)", params![from.id, id, now])?;
+            }
+            super::character_reference_regions::prune_regions(tx, &from.id)?;
+            tx.execute(
+                "UPDATE character_targets SET revision=revision+1,updated_at=?2,
+                    thumbnail_asset_id=CASE WHEN thumbnail_asset_id IN (SELECT value FROM json_each(?3))
+                    THEN NULL ELSE thumbnail_asset_id END WHERE id=?1",
+                params![from.id, now, serde_json::to_string(&ids)?],
+            )?;
+            source.expected_fingerprint = self.read_character_target(tx, &from.id)?.fingerprint;
         }
         let count = ids.len() as u64;
         let request = |target: CharacterMoveTarget, decision| DecisionRequest {

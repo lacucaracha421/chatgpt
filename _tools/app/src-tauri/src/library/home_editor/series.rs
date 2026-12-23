@@ -236,6 +236,7 @@ fn apply(lib: &Library, op: &str, series: &str, id: &str, value: &str) -> Result
             }
             "그룹 저장 완료"
         }
+        "group-transfer" => return groups::transfer_batch(lib, series, value),
         "group-add" | "group-remove" | "group-undo" => {
             return groups::transfer(lib, series, op, id, value)
         }

@@ -1,8 +1,89 @@
-//! Single-character moves keep membership and shelf order in one transaction.
+//! Group edits change membership without moving assets between folders.
 use super::{Error, GroupDraft, Library, Result};
 use crate::library::character_groups::{groups_in, save_character_group_in};
 use rusqlite::{params, TransactionBehavior};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Transfer {
+    from: String,
+    to: String,
+    targets: Vec<String>,
+    #[serde(default)]
+    revisions: Vec<(String, i64)>,
+}
+
+/// A whole selection moves together. Empty group IDs denote ungrouped characters.
+/// The inverse uses post-commit revisions so undo cannot overwrite newer edits.
+pub(super) fn transfer_batch(lib: &Library, series: &str, value: &str) -> Result<String> {
+    let mut request: Transfer = serde_json::from_str(value)?;
+    let selected: HashSet<_> = request.targets.iter().collect();
+    if selected.is_empty() || selected.len() != request.targets.len() || request.from == request.to
+    {
+        return Err(Error::Stale);
+    }
+    let mut db = lib.connection()?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut groups = groups_in(&tx, Some(series))?;
+    for (id, revision) in &request.revisions {
+        if !groups
+            .iter()
+            .any(|g| g.id == *id && g.revision == *revision)
+        {
+            return Err(Error::Stale);
+        }
+    }
+    for (id, joining) in [(&request.from, false), (&request.to, true)] {
+        if id.is_empty() {
+            continue;
+        }
+        let group = groups
+            .iter_mut()
+            .find(|g| &g.id == id)
+            .ok_or(Error::Stale)?;
+        if joining {
+            // save_character_group_in validates the series, role and absence
+            // of a conflicting membership, including ungrouped sources.
+            if group
+                .target_ids
+                .iter()
+                .any(|target| selected.contains(target))
+            {
+                return Err(Error::Stale);
+            }
+            group.target_ids.extend(request.targets.iter().cloned());
+        } else {
+            let before = group.target_ids.len();
+            group.target_ids.retain(|target| !selected.contains(target));
+            if before - group.target_ids.len() != selected.len() {
+                return Err(Error::Stale);
+            }
+        }
+        save_character_group_in(
+            &tx,
+            GroupDraft {
+                id: Some(group.id.clone()),
+                series_id: series.into(),
+                expected_revision: Some(group.revision),
+                name: group.name.clone(),
+                target_ids: std::mem::take(&mut group.target_ids),
+                delete: false,
+            },
+        )?;
+    }
+    request.revisions = groups_in(&tx, Some(series))?
+        .into_iter()
+        .filter(|g| g.id == request.from || g.id == request.to)
+        .map(|g| (g.id, g.revision))
+        .collect();
+    std::mem::swap(&mut request.from, &mut request.to);
+    let inverse = serde_json::to_string(&request)?;
+    tx.commit()?;
+    lib.publication_inputs.signal(&[1]);
+    Ok(inverse)
+}
 
 #[derive(Serialize, Deserialize)]
 struct Undo {
@@ -102,4 +183,56 @@ pub(super) fn transfer(
     tx.commit()?;
     lib.publication_inputs.signal(&[1]);
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::{characters::tests::Fixture, home_editor::MemoEditor};
+
+    #[test]
+    fn batch_group_transfer_preserves_extras_and_is_reversible() {
+        let f = Fixture::new();
+        let editor = MemoEditor(f.library.clone());
+        let series = &f.series;
+        editor.edit_series("register", series, "", "").unwrap();
+        let a = f
+            .library
+            .create_character_extras_group(series, "A")
+            .unwrap();
+        let b = f
+            .library
+            .create_character_extras_group(series, "B")
+            .unwrap();
+        for name in ["First", "Second", "Third"] {
+            editor
+                .edit_series("create", series, &a.group.id, name)
+                .unwrap();
+        }
+        let groups = || f.library.character_groups(series).unwrap();
+        let members = |id: &str| {
+            groups()
+                .into_iter()
+                .find(|g| g.id == id)
+                .unwrap()
+                .target_ids
+        };
+        let original = members(&a.group.id);
+        let run = |value: &str| editor.edit_series("group-transfer", series, "", value);
+        let mut request = Transfer {
+            from: a.group.id.clone(),
+            to: b.group.id.clone(),
+            targets: original[..2].to_vec(),
+            revisions: Vec::new(),
+        };
+        let undo = run(&serde_json::to_string(&request).unwrap()).unwrap();
+        assert_eq!(members(&a.group.id), original[2..]);
+        assert_eq!(members(&b.group.id), original[..2]);
+        run(&undo).unwrap();
+        assert_eq!(members(&a.group.id), original);
+        request.to = "deleted".into();
+        assert!(run(&serde_json::to_string(&request).unwrap()).is_err());
+        assert_eq!(members(&a.group.id), original);
+        assert!(groups().iter().all(|g| g.extras_target_id.is_some()));
+    }
 }
