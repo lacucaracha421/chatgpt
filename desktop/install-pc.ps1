@@ -204,6 +204,32 @@ try {
     throw
 }
 Write-Output "Installed $installed ($expected)"
+# Explorer can cache a blank icon while the PC directory is being swapped.
+# Refresh just the executable and its existing pins after the path is stable.
+try {
+    if (!('Lakomics.ShellIcons' -as [type])) {
+        Add-Type -Namespace Lakomics -Name ShellIcons -MemberDefinition @'
+            [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, ExactSpelling = true)]
+            private static extern void SHChangeNotify(int change, uint flags, string path, System.IntPtr unused);
+            public static void Refresh(string path) {
+                const int SHCNE_UPDATEITEM = 0x2000;
+                const uint SHCNF_PATHW = 5, SHCNF_FLUSH = 0x1000;
+                SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSH, path, System.IntPtr.Zero);
+            }
+'@
+    }
+    [Lakomics.ShellIcons]::Refresh($installed)
+    $pins = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
+    foreach ($name in $links) {
+        $pin = Join-Path $pins $name
+        if ((Test-Path -LiteralPath $pin -PathType Leaf) -and $shell.CreateShortcut($pin).TargetPath -eq $installed) {
+            [Lakomics.ShellIcons]::Refresh($pin)
+            Write-Output "Requested taskbar icon refresh: $name"
+        }
+    }
+} catch {
+    Write-Warning "Installed successfully, but Explorer icon refresh failed. $_"
+}
 # Keep failed checks for diagnosis. Successful checks use disposable generated media.
 try {
     $checked = Get-Item -LiteralPath $trial
