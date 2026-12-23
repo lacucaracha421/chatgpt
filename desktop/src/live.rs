@@ -189,6 +189,8 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
     ready(app, || app.get_facts_owner() < 0).await;
     assert!(app.get_facts().source.is_empty());
     app.invoke_open_find();
+    // Local suggestions hide global counts. Compare the global tag and its page.
+    app.set_find_range(2);
     app.invoke_find(Default::default(), 6);
     ready(app, || !app.get_find_loading()).await;
     assert!(!app.get_find_failed());

@@ -529,9 +529,36 @@ fn load(
     if !safe_only {
         preview(shelf(&data, false));
     }
+    // The gallery worker computes the shared classification snapshot. Read
+    // independent visibility and review flags before waiting for its result.
+    let mut visible = Vec::new();
+    let counts = format!("{BASE}){PENDING}{FILTERS}
+        SELECT f.id,f.total,f.needs_review FROM filters f CROSS JOIN assets asset ON asset.id=f.id WHERE {eligible}");
+    let mut counts = db.prepare(&counts)?;
+    let mut rows = counts.query([id])?;
+    while let Some(row) = rows.next()? {
+        data.all += row.get::<_, i32>(1)?;
+        data.needs_review += row.get::<_, i32>(2)?;
+        visible.push(row.get::<_, String>(0)?);
+    }
+    let classes = classification.get(db, root, id)?;
+    for asset in visible {
+        if let Some(class) = classes.get(&asset) {
+            if !class.estimates.is_empty() {
+                data.estimated += 1;
+            }
+            match class.state.as_str() {
+                "confirmed" => data.confirmed += 1,
+                "unclassified" => data.unclassified += 1,
+                "extras" => data.extras += 1,
+                "excluded" => data.excluded += 1,
+                _ => {}
+            }
+        }
+    }
+
     // Count a shared image only once in a group. Keep a small fallback for
     // characters without chosen art, and four recent thumbnails for 기타.
-    let classes = classification.get(db, root, id)?;
     let guesses = projected(&classes, "target:");
     let members = with_estimates("?2");
     let stats_sql = format!("{BASE}{members}, ranked AS (
@@ -581,28 +608,8 @@ fn load(
     }
     group_covers(&mut data.entries);
     if added_art && !safe_only {
-        // Automatic covers are ready before the unrelated review counts.
+        // Publish fallback artwork before looking up portrait tags.
         preview(shelf(&data, true));
-    }
-    let counts = format!("{BASE}){PENDING}{FILTERS}
-        SELECT f.id,f.total,f.needs_review FROM filters f CROSS JOIN assets asset ON asset.id=f.id WHERE {eligible}");
-    let mut counts = db.prepare(&counts)?;
-    let mut rows = counts.query([id])?;
-    while let Some(row) = rows.next()? {
-        data.all += row.get::<_, i32>(1)?;
-        data.needs_review += row.get::<_, i32>(2)?;
-        if let Some(class) = classes.get(&row.get::<_, String>(0)?) {
-            if !class.estimates.is_empty() {
-                data.estimated += 1;
-            }
-            match class.state.as_str() {
-                "confirmed" => data.confirmed += 1,
-                "unclassified" => data.unclassified += 1,
-                "extras" => data.extras += 1,
-                "excluded" => data.excluded += 1,
-                _ => {}
-            }
-        }
     }
     if safe_only {
         data.entries.retain(|e| e.count > 0);

@@ -3,6 +3,7 @@ use super::MemoEditor;
 use crate::library::{
     character_containers::{RegistrationMode, RegistrationPreviewRequest},
     character_extras::{HomeExtrasSuggestion, LinkExtrasSuggestionRequest, PromoteExtrasRequest},
+    character_groups::{groups_in, Group},
     character_hub::Series,
     character_workflow::ManualCharacterRequest,
     characters::{CharacterMoveTarget, DecisionKind, DecisionRequest, Error, Result, Target},
@@ -51,8 +52,66 @@ fn choices(lib: &Library, data: &Value) -> Result<Value> {
         .iter()
         .filter(|f| !f.is_container && registered.contains(&f.id))
         .collect();
-    let names: HashMap<_, _> = series.iter().map(|s| (&s.id, &s.name)).collect();
-    let groups = lib.all_character_groups()?;
+    let names: Vec<_> = series.iter().map(|s| (&s.id, &s.name)).collect();
+    let mut result = choice_rows(
+        data,
+        &ids,
+        &names,
+        lib.all_character_groups()?,
+        lib.list_character_targets()?,
+        suggestions,
+    );
+    result["series"] = json!(series);
+    result["folders"] = json!(folders);
+    Ok(result)
+}
+
+// The series panel never displays other destinations, assignment hints or
+// folder totals. Still use the full reference checks and save fingerprints.
+fn series_choices(lib: &Library, data: &Value) -> Result<Value> {
+    let series = required(data, "seriesId")?.to_owned();
+    let ids: Vec<String> = serde_json::from_value(data["assetIds"].clone())?;
+    let (name, groups, rows) = {
+        let mut db = lib.connection()?;
+        let tx = db.transaction()?;
+        let name: String = tx.query_row(
+            "SELECT c.name FROM classification_entries c
+             JOIN character_series s ON s.classification_id=c.id WHERE c.id=?1
+             AND NOT EXISTS(SELECT 1 FROM classification_containers WHERE classification_id=c.id)",
+            [&series],
+            |r| r.get(0),
+        )?;
+        let targets = tx
+            .prepare(
+                "SELECT t.id FROM character_targets t JOIN character_folder_order o ON o.target_id=t.id
+                 WHERE t.series_classification_id=?1 ORDER BY o.position,t.id",
+            )?
+            .query_map([&series], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        let groups = groups_in(&tx, Some(&series))?;
+        let rows = crate::library::characters::read_character_target_rows(&tx, &targets)?;
+        tx.commit()?;
+        (name, groups, rows)
+    };
+    Ok(choice_rows(
+        data,
+        &ids,
+        &[(&series, &name)],
+        groups,
+        lib.assemble_character_targets(rows)?,
+        HashMap::new(),
+    ))
+}
+
+fn choice_rows(
+    data: &Value,
+    ids: &[String],
+    series: &[(&String, &String)],
+    groups: Vec<Group>,
+    targets: Vec<Target>,
+    suggestions: HashMap<String, u64>,
+) -> Value {
+    let names: HashMap<_, _> = series.iter().copied().collect();
     let mut membership = HashMap::new();
     for group in &groups {
         for id in group.target_ids.iter().chain(&group.extras_target_id) {
@@ -63,7 +122,7 @@ fn choices(lib: &Library, data: &Value) -> Result<Value> {
     let mut correction = Value::Null;
     let mut rows = Vec::new();
     let mut extras = HashSet::new();
-    for t in lib.list_character_targets()? {
+    for t in targets {
         let Some(s) = t.series_classification_id.as_ref() else {
             continue;
         };
@@ -72,7 +131,7 @@ fn choices(lib: &Library, data: &Value) -> Result<Value> {
         if t.is_extras() {
             extras.insert((s.clone(), t.extras_group_id.clone()));
         }
-        let protected = has_reference(&t, &ids);
+        let protected = has_reference(&t, ids);
         if optional(data, "targetId") == Some(t.id.as_str()) {
             blocked = protected;
             if protected {
@@ -92,20 +151,17 @@ fn choices(lib: &Library, data: &Value) -> Result<Value> {
             "thumbnailAssetId":t.thumbnail_asset_id}));
     }
     // Empty destinations stay virtual until the user commits an assignment.
-    for s in &series {
-        let grouped = groups.iter().filter(|g| g.series_id == s.id).map(Some);
+    for &(key, name) in series {
+        let grouped = groups.iter().filter(|g| g.series_id == *key).map(Some);
         for group in grouped.chain(std::iter::once(None)) {
             let id = group.map(|g| g.id.clone());
-            if !extras.contains(&(s.id.clone(), id.clone())) {
-                rows.push(json!({"id":"","name":"미등록","seriesId":s.id,"seriesName":s.name,"groupId":id,
+            if !extras.contains(&(key.clone(), id.clone())) {
+                rows.push(json!({"id":"","name":"미등록","seriesId":key,"seriesName":name,"groupId":id,
                     "groupName":group.map(|g|&g.name),"kind":"extras","fingerprint":"","matched":0,"blocked":false}));
             }
         }
     }
-    Ok(
-        json!({"targets":rows,"groups":groups,"series":series,"folders":folders,
-        "blocked":blocked,"referenceCorrection":correction}),
-    )
+    json!({"targets":rows,"groups":groups,"blocked":blocked,"referenceCorrection":correction})
 }
 
 fn decision(
@@ -262,6 +318,7 @@ fn promote(lib: &Library, data: &Value) -> Result<Value> {
 fn action(lib: &Library, op: &str, data: &Value) -> Result<Value> {
     match op {
         "choices" => choices(lib, data),
+        "series-choices" => series_choices(lib, data),
         "creation" => creation::options(lib, data),
         "edit-draft" => editing::open(lib, data),
         "edit-character" => editing::save(lib, data),

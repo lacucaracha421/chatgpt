@@ -310,13 +310,13 @@ impl Controller {
         let ui = app.global::<Classification>();
         ui.set_loading(true);
         let s = self.state.borrow();
-        let data = json!({"assetIds":s.ids,"targetId":s.source});
+        let data = json!({"assetIds":s.ids,"targetId":s.source,"seriesId":s.series});
         let ticket = s.ticket;
         let owner = self.clone();
         let kind = op.to_owned();
         self.db.write(
             app,
-            move |e| e.inner.character_action("choices", &data),
+            move |e| e.inner.character_action("series-choices", &data),
             move |app, result| {
                 let ui = app.global::<Classification>();
                 let mut s = owner.state.borrow_mut();

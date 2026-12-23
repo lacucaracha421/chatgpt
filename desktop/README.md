@@ -104,6 +104,15 @@ the pointer from a group into its members, verifies the gallery height,
 switches between a new character draft and group selection, then moves
 an image and checks the restored link after undo.
 
+Set `LAKOMICS_CHECK_CLASSIFICATION=bench` instead to time a generated
+series with 145 characters and 2,881 images. The check reports first entry
+and five rounds of character navigation, opening the picker, moving one
+ingested image and undoing that move. It checks both affected counts.
+`saved` ends when the panel closes. `move` includes the save and ends
+when the gallery and shelf models are ready. The check polls every 16 ms.
+Use matched runs for comparisons. The generated thumbnails share one
+design and the fixture has no prediction history or server session.
+
 Set `LAKOMICS_CHECK_REVIEWS=1` for the Home classification path in
 `--pc-check`. It measures opening the list, judging the final image,
 pressing Enter to return to the updated list and returning to Home.

@@ -29,6 +29,13 @@ WITH RECURSIVE scope(id,nested) AS (
       AND e.source_generation=j.source_generation AND e.content_hash=j.content_hash
     CROSS JOIN character_autotag_predictions p ON p.evidence_id=e.id AND p.series_id=?1
     WHERE NOT EXISTS(SELECT 1 FROM confirmed c WHERE c.asset_id=l.id)
+      -- For full shelves, reject non-recommended rows using the existing partial index
+      -- before reading large JSON blobs. Unary + keeps the (series_id,evidence_id)
+      -- lookup instead of probing every recommended rowid once for each image.
+      AND (?3 IS NOT NULL OR +p.rowid IN (
+        SELECT rowid FROM character_autotag_predictions
+        WHERE series_id=?1 AND json_extract(result_json,'$.state')='recommended'
+      ))
       AND instr(p.result_json,'"recommended"')>0 AND json_extract(p.result_json,'$.state')='recommended'
       AND json_extract(p.result_json,'$.evidence.passed')=1
       AND json_extract(p.result_json,'$.evidence.wholeFallback')=0

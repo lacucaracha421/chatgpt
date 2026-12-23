@@ -3,6 +3,11 @@ use super::{capture, delay, wait_for};
 use crate::{AssetActions, Classification, Promotion, SeriesHub, Trial};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::path::Path;
+use std::time::Instant;
+
+fn benchmark() -> bool {
+    std::env::var("LAKOMICS_CHECK_CLASSIFICATION").as_deref() == Ok("bench")
+}
 
 pub(super) fn prepare(root: &Path, db: &rusqlite::Connection) -> (String, String, String) {
     let series: String = db
@@ -40,7 +45,7 @@ pub(super) fn prepare(root: &Path, db: &rusqlite::Connection) -> (String, String
         }),
     ).unwrap();
     let source = saved["id"].as_str().unwrap().to_owned();
-    for i in 1..20 {
+    for i in 1..if benchmark() { 145 } else { 20 } {
         e.inner
             .edit_series(
                 "create",
@@ -66,6 +71,10 @@ pub(super) async fn check(
         .unwrap();
     let name = registered.name;
     let series = registered.id;
+    if benchmark() {
+        measure(app, folder, db, &series, &name, &source).await;
+        return;
+    }
     app.invoke_visit(2, series.clone(), name);
     let h = app.global::<SeriesHub>();
     let c = app.global::<Classification>();
@@ -148,4 +157,120 @@ pub(super) async fn check(
         .unwrap();
     assert_eq!(restored, source);
     println!("V3 hover, selected batch, draft switching and guarded undo passed");
+}
+
+// Exercise the real pointer destinations and editor against a large generated
+// shelf. Only the ingested image is moved. The rest supply counts and covers.
+async fn measure(
+    app: &Trial,
+    folder: &Path,
+    db: &rusqlite::Connection,
+    series: &str,
+    name: &str,
+    source: &str,
+) {
+    let root = folder.join("asset-edits");
+    let thumb: String = db
+        .query_row(
+            "SELECT thumbnail_relative_path FROM assets LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let tx = db.unchecked_transaction().unwrap();
+    tx.execute_batch("WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<2880),
+        images AS (SELECT n,printf('%064x',n) AS h FROM seq)
+        INSERT INTO assets(id,content_hash,media_kind,original_name,relative_path,thumbnail_relative_path,byte_size,width,height,collected_at)
+        SELECT printf('bench-%04d',n),h,'image','photo.png','assets/00/'||h||'.png',
+          'thumbnails/00/'||h||'.webp',100,64,48,'2026-01-01T00:00:00Z' FROM images;").unwrap();
+    tx.execute(
+        "INSERT INTO asset_classifications SELECT id,?1 FROM assets WHERE id LIKE 'bench-%'",
+        [series],
+    )
+    .unwrap();
+    tx.execute("WITH people AS (SELECT id,row_number() OVER (ORDER BY display_name) AS n FROM character_targets WHERE id<>?1)
+        INSERT INTO character_decisions(target_id,asset_id,source_asset_id,asset_hash,decision,target_fingerprint,reference_snapshot,created_at)
+        SELECT p.id,a.id,a.id,a.content_hash,'accepted','fixture','{}',a.collected_at FROM assets a
+        JOIN people p ON p.n=1+(CAST(substr(a.id,7) AS INTEGER)-1)/20 WHERE a.id LIKE 'bench-%'",[source]).unwrap();
+    tx.commit().unwrap();
+    let thumbs = root.join("thumbnails/00");
+    std::fs::create_dir_all(&thumbs).unwrap();
+    let bytes = std::fs::read(root.join(thumb)).unwrap();
+    for n in 1..=2880 {
+        std::fs::write(thumbs.join(format!("{n:064x}.webp")), &bytes).unwrap();
+    }
+    let h = app.global::<SeriesHub>();
+    let c = app.global::<Classification>();
+    let ready = || !app.get_loading() && !app.get_series_loading() && h.get_editable();
+    let start = Instant::now();
+    app.invoke_visit(2, series.into(), name.into());
+    wait_for(app, "large shelf", || {
+        ready() && h.get_members().row_count() == 145
+    })
+    .await;
+    println!("Shelf ready in {} ms", start.elapsed().as_millis());
+    let other = h
+        .get_members()
+        .iter()
+        .find(|r| r.name == "인물 01")
+        .unwrap()
+        .id;
+    for i in 1..=5 {
+        delay(150).await;
+        let start = Instant::now();
+        h.invoke_select("character".into(), other.clone());
+        wait_for(app, "character", || {
+            ready() && h.get_current().id == other && app.get_total() == 20
+        })
+        .await;
+        let visit = start.elapsed();
+        let start = Instant::now();
+        h.invoke_select("character".into(), source.into());
+        wait_for(app, "source", || {
+            ready() && h.get_current().id == source && app.get_total() == 1
+        })
+        .await;
+        let back = start.elapsed();
+        let start = Instant::now();
+        h.invoke_classify_batch(ModelRc::new(VecModel::from(vec![0i32])), "classify".into());
+        wait_for(app, "choices", || c.get_opened() && !c.get_busy()).await;
+        let choices = start.elapsed();
+        c.set_query("인물 01".into());
+        c.invoke_run("filter".into(), -1);
+        let start = Instant::now();
+        c.invoke_run("enter".into(), -1);
+        wait_for(app, "saved", || !c.get_opened()).await;
+        let saved = start.elapsed();
+        wait_for(app, "moved", || ready() && app.get_total() == 0).await;
+        let moved = start.elapsed();
+        assert_eq!(
+            h.get_members()
+                .iter()
+                .find(|r| r.id == other)
+                .unwrap()
+                .count,
+            21
+        );
+        let start = Instant::now();
+        c.invoke_run("undo".into(), -1);
+        wait_for(app, "restored", || ready() && app.get_total() == 1).await;
+        let undo = start.elapsed();
+        assert_eq!(
+            h.get_members()
+                .iter()
+                .find(|r| r.id == other)
+                .unwrap()
+                .count,
+            20
+        );
+        println!(
+            "Round {i} ms: open={} return={} choices={} saved={} move={} undo={}",
+            visit.as_millis(),
+            back.as_millis(),
+            choices.as_millis(),
+            saved.as_millis(),
+            moved.as_millis(),
+            undo.as_millis()
+        );
+    }
 }
