@@ -22,6 +22,23 @@ fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
 fn target(v: &Value) -> Value {
     json!({"targetId":v["id"],"expectedFingerprint":v["fingerprint"]})
 }
+fn assignment_label(row: &Value) -> String {
+    let group = text(row, "groupName");
+    let name = if row["kind"] == "extras" {
+        if group.is_empty() {
+            return "시리즈 기타".into();
+        }
+        "기타"
+    } else {
+        text(row, "name")
+    };
+    if group.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{group} › {name}")
+    }
+}
+
 fn particle(s: &str) -> &'static str {
     let last = s.trim().chars().last().unwrap_or(' ') as u32;
     if (0xac00..=0xd7a3).contains(&last) && !matches!((last - 0xac00) % 28, 0 | 8) {
@@ -483,13 +500,19 @@ impl Controller {
         if s.ids.is_empty() {
             return;
         }
-        if ui.get_correcting() && !ui.get_impact().is_empty() && !confirmed {
-            s.pending = row;
-            ui.set_overlay("confirm".into());
-            return;
-        }
         if row["id"] == s.source && !s.source.is_empty() {
             ui.set_feedback("현재 위치와 같은 대상입니다.".into());
+            return;
+        }
+        if ui.get_correcting() && !confirmed {
+            let Some(source) = s.row(&s.source) else {
+                ui.set_feedback("출발 캐릭터 다시 선택 필요".into());
+                return;
+            };
+            ui.set_move_from(assignment_label(source).into());
+            ui.set_move_to(assignment_label(&row).into());
+            s.pending = row;
+            ui.set_overlay("confirm".into());
             return;
         }
         let target = if text(&row, "id").is_empty() {
@@ -752,6 +775,10 @@ impl Controller {
             notify(app, "화면 변경 · 다시 선택 필요", vec![]);
             return;
         }
+        // A focused search field may still receive Enter behind the review.
+        if (ui.get_overlay() == "confirm") != (op == "confirm") {
+            return;
+        }
         let index = i as usize;
         let person = ui.get_people().row_data(index).unwrap_or_default();
         let group = ui.get_groups().row_data(index).unwrap_or_default();
@@ -840,7 +867,7 @@ impl Controller {
             }
             "group-extra" | "extra" | "assign" | "confirm" => {
                 let row = if op == "confirm" {
-                    s.pending.clone()
+                    s.pending.take()
                 } else if op == "assign" {
                     s.row(&person.id).cloned().unwrap_or_default()
                 } else {
@@ -895,6 +922,12 @@ impl Controller {
                     s.selected.insert(person.id.to_string());
                 }
             }
+            "group-transfer" if ui.get_overlay() != "transfer" => {
+                if !s.selected.is_empty() && !ui.get_destination().is_empty() {
+                    ui.set_overlay("transfer".into());
+                }
+                return;
+            }
             "group-create" | "group-transfer" | "group-rename" | "group-delete" => {
                 drop(s);
                 self.group(app, op);
@@ -931,11 +964,22 @@ impl Controller {
                 s.other = text(&row, "id").into();
                 ui.set_merge_other(text(&row, "name").into());
                 ui.set_survivor(true);
-                s.destination = list(&s.choices, "groups")
-                    .iter()
-                    .find(|g| g["seriesId"] == s.series && g["name"] == p.get_group_name().as_str())
-                    .map(|g| text(g, "id").into())
-                    .unwrap_or_default();
+                // Merging an ungrouped profile into an existing character should
+                // not silently remove the surviving character from its group.
+                s.destination = if p.get_group_index() == 0
+                    && s.row(&s.edit)
+                        .is_some_and(|r| text(r, "groupId").is_empty())
+                {
+                    text(&row, "groupId").into()
+                } else {
+                    list(&s.choices, "groups")
+                        .iter()
+                        .find(|g| {
+                            g["seriesId"] == s.series && g["name"] == p.get_group_name().as_str()
+                        })
+                        .map(|g| text(g, "id").into())
+                        .unwrap_or_default()
+                };
                 ui.set_overlay("merge".into());
                 s.show_groups(app);
                 drop(s);

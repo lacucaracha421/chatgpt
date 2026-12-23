@@ -21,6 +21,8 @@ export global Classification {
     in property <string> suffix;
     in property <string> feedback;
     in property <string> impact;
+    in property <string> move-from;
+    in property <string> move-to;
     in property <bool> undo;
     in-out property <bool> docked;
     in property <bool> correcting;
@@ -163,6 +165,39 @@ component GroupView inherits Rectangle {
     }
 }
 
+component MoveReview inherits Rectangle {
+    private property <bool> members:Classification.overlay=="transfer";
+    background:Graphite.panel;border-radius:Graphite.dialog-radius;border-color:Graphite.strong;border-width:1px;
+    private property <string> from:members ? (Classification.origin=="" ? "그룹 없음" : Classification.origin) : Classification.move-from;
+    private property <string> to:members ? Classification.destination : Classification.move-to;
+    TouchArea {scroll-event(_)=>{return accept;}}
+    FocusScope {
+        width:0px;init=>{self.focus();}
+        key-pressed(e)=>{
+            if e.text==Key.Escape {Classification.back();return accept;}
+            if e.text==Key.Return {
+                if !e.repeat {root.commit();}
+                return accept;
+            }
+            return reject;
+        }
+    }
+    function commit() {Classification.run(members?"group-transfer":"confirm",-1);}
+    Note {x:20px;y:12px;width:parent.width - 40px;height:34px;
+        text:root.members?"캐릭터 "+Classification.selected+"명 그룹 이동":"이미지 "+Classification.count+"장 이동";
+        font-size:Graphite.heading;font-weight:600;color:Graphite.ink;}
+    for value[i] in [root.from,root.to]:Rectangle {
+        x:20px;y:52px+i*36px;width:parent.width - 40px;height:36px;
+        Note {x:0px;width:68px;text:i==0?"현재":"이동할 곳";font-size:Graphite.meta;}
+        Note {x:76px;width:parent.width - 84px;text:value;color:Graphite.ink;font-weight:i==0?400:600;}
+    }
+    Note {x:20px;y:126px;height:54px;width:parent.width - 40px;wrap:word-wrap;
+        text:root.members?"캐릭터에 연결된 이미지는 유지됩니다.":Classification.impact!=""?Classification.impact:"다른 캐릭터와 앨범 연결은 유지됩니다.";
+        color:!root.members && Classification.impact!=""?Graphite.orange:Graphite.secondary;}
+    Button {x:parent.width - 220px;y:parent.height - 54px;width:88px;label:"취소";trigger=>{Classification.back();}}
+    MainButton {x:parent.width - 124px;y:parent.height - 54px;width:104px;label:root.members?"그룹 이동":"이동";trigger=>{root.commit();}}
+}
+
 component Review inherits Rectangle {
     Note {x:0px;y:0px;height:36px;text:"통합 검토";color:Graphite.ink;font-size:Graphite.heading;font-weight:600;}
     Note {x:0px;y:54px;height:32px;text:"남길 캐릭터   ·   대표 이미지와 설정 유지";}
@@ -171,9 +206,9 @@ component Review inherits Rectangle {
         active:Classification.survivor==(i==0);label:(self.active?"✓   ":"")+name;
         trigger=>{Classification.survivor=i==0;Classification.run("merge-preview",-1);}
     }
-    Note {y:166px;height:30px;text:"최종 이름";}
+    Note {x:0px;y:166px;width:parent.width/2 - 4px;height:30px;text:"최종 이름";}
     Input {x:0px;y:202px;width:parent.width/2 - 4px;hint:"이름";value<=>Promotion.name;submit=>{Classification.run("merge-preview",-1);}}
-    Note {x:parent.width/2+4px;y:166px;height:30px;text:"최종 그룹";}
+    Note {x:parent.width/2+4px;y:166px;width:parent.width/2 - 4px;height:30px;text:"최종 그룹";}
     Button {x:parent.width/2+4px;y:202px;width:parent.width/2 - 4px;label:Classification.destination;icon:"M3 6L8 11L13 6";trigger=>{Classification.overlay="merge-group";}}
     Note {x:0px;y:252px;height:80px;wrap:word-wrap;text:Classification.merge-summary;color:Graphite.ink;}
     Button {x:0px;y:parent.height - 44px;width:116px;label:"선택 변경";trigger=>{Classification.overlay="";}}
@@ -216,6 +251,10 @@ export component ClassificationDialog inherits Rectangle {
             enabled:root.layer=="" && (i!=0 || Classification.count>0);
             trigger=>{Classification.run("tab",i);}
         }
+        if Classification.count==0:Note {
+            x:12px;y:210px;width:panel.rail - 24px;height:52px;wrap:word-wrap;
+            text:"이미지 선택 후\n옮기기 가능";font-size:Graphite.meta;color:Graphite.muted;
+        }
         for p[i] in root.images:Rectangle {x:16px+i*32px;y:parent.height - 88px;width:30px;height:40px;clip:true;border-radius:Graphite.mark-radius;
             Image {source:p;image-fit:cover;width:100%;height:100%;}
         }
@@ -240,7 +279,8 @@ export component ClassificationDialog inherits Rectangle {
             Note {x:!root.profile && Classification.undo?106px:0px;width:max(0px,parent.width - self.x - (root.profile?(Promotion.editing?168px:254px):226px));height:56px;wrap:word-wrap;font-size:Graphite.label;
                 color:Classification.feedback!="" || (root.profile && Promotion.problem!="")?Graphite.orange:Graphite.secondary;
                 text:Classification.feedback!=""?Classification.feedback:progress.shown?"처리 중…":root.profile && Promotion.problem!=""?Promotion.problem:
-                    root.profile && Promotion.conflict?"같은 이름의 캐릭터가 있습니다.":root.profile && Promotion.editing?"연결 해제 "+Promotion.removed+"장 · 원본 유지":
+                    root.profile && Promotion.conflict?"같은 이름의 캐릭터가 있습니다.":root.profile && Promotion.editing && Promotion.removed==0 && Classification.count==0?"기존 캐릭터 이름을 입력하면 통합 검토 가능":
+                    root.profile && Promotion.editing?"연결 해제 "+Promotion.removed+"장 · 원본 유지":
                     root.move && Classification.correcting && Classification.impact!=""?Classification.impact:root.profile && Classification.correcting?Classification.source+"에서 "+Promotion.count+"장 이동":"";}
             if root.move:Button {enabled:root.layer=="";x:parent.width - 216px;width:128px;label:(Classification.stay?"✓  ":"")+"창 열어두기";checkable:true;active:Classification.stay;trigger=>{Classification.stay=!Classification.stay;}}
             if !root.profile:Button {x:parent.width - 78px;width:78px;enabled:root.layer=="";label:"완료";trigger=>{Classification.run("close",-1);}}
@@ -249,7 +289,7 @@ export component ClassificationDialog inherits Rectangle {
                 label:Promotion.conflict?(Promotion.editing?"통합 검토":"기존 캐릭터 선택"):Promotion.editing?"변경 사항 저장":Classification.count==0?"캐릭터 만들기":Classification.correcting?"만들고 옮기기":"만들고 추가";
                 trigger=>{if Promotion.conflict {Classification.run("duplicate",-1);} else {Promotion.run("submit",-1);}}}
         }
-        if root.layer!="":Rectangle {
+        if root.layer!="" && root.layer!="confirm" && root.layer!="transfer":Rectangle {
             x:area.x - 10px;y:area.y - 8px;width:area.width+20px;height:area.height+16px;background:Graphite.panel;
             TouchArea {clicked=>{Classification.back();}}
             if root.layer=="selector":Rectangle {
@@ -258,11 +298,11 @@ export component ClassificationDialog inherits Rectangle {
                 People {x:10px;y:56px;height:parent.height - 66px;width:parent.width - 16px;editing:true;}
             }
             if root.layer=="merge":Review {x:12px;y:8px;width:parent.width - 24px;height:parent.height - 16px;}
-            if root.layer=="dissolve" || root.layer=="confirm" || root.layer=="reset":Rectangle {
+            if root.layer=="dissolve" || root.layer=="reset":Rectangle {
                 Note {x:22px;y:parent.height/2 - 106px;height:90px;width:parent.width - 44px;wrap:word-wrap;horizontal-alignment:center;
-                    text:root.layer=="reset"?"작성 중인 새 캐릭터를 초기화하고 작업 방식을 변경합니다.":root.layer=="dissolve"?Classification.origin+" 그룹을 해산합니다. 구성원은 그룹 없음으로 이동합니다. 그룹 기타의 이미지는 먼저 옮기십시오.":Classification.impact;}
+                    text:root.layer=="reset"?"작성 중인 새 캐릭터를 초기화하고 작업 방식을 변경합니다.":Classification.origin+" 그룹을 해산합니다. 구성원은 그룹 없음으로 이동합니다. 그룹 기타의 이미지는 먼저 옮기십시오.";}
                 Button {x:parent.width/2 - 122px;y:parent.height/2+12px;width:110px;label:"취소";trigger=>{Classification.back();}}
-                Button {x:parent.width/2+12px;y:parent.height/2+12px;width:110px;label:root.layer=="reset"?"초기화 후 변경":root.layer=="dissolve"?"그룹 해산":"정정 후 이동";trigger=>{Classification.run(root.layer=="reset"?"reset":root.layer=="dissolve"?"group-delete":"confirm",-1);}}
+                Button {x:parent.width/2+12px;y:parent.height/2+12px;width:110px;label:root.layer=="reset"?"초기화 후 변경":"그룹 해산";trigger=>{Classification.run(root.layer=="reset"?"reset":"group-delete",-1);}}
             }
             if root.layer=="dest" || root.layer=="merge-group":Rectangle {
                 Button {x:parent.width - 90px;y:0px;width:80px;label:"취소";trigger=>{Classification.overlay=root.layer=="dest"?"":"merge";}}
@@ -271,6 +311,11 @@ export component ClassificationDialog inherits Rectangle {
                         label:g.name;trigger=>{Classification.run("destination",i);}}
                 }
             }
+        }
+        if root.layer=="confirm" || root.layer=="transfer":Rectangle {
+            background:#0009;
+            TouchArea {clicked=>{Classification.back();}scroll-event(_)=>{return accept;}}
+            MoveReview {width:min(parent.width - 24px,470px);height:244px;}
         }
         if root.profile && Promotion.layer=="tile":TileMenu {}
         if root.profile && Promotion.layer!="" && Promotion.layer!="tile":Sheet {privacy=>{root.privacy();}}

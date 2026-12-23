@@ -1,6 +1,7 @@
 //! Generated catalog only. Exercise the desktop event handlers and Slint window.
-use super::{capture, delay, wait_for};
+use super::{capture, delay, press, wait_for};
 use crate::{AssetActions, Classification, Promotion, SeriesHub, Trial};
+use slint::platform::Key;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::path::Path;
 use std::time::Instant;
@@ -45,14 +46,15 @@ pub(super) fn prepare(root: &Path, db: &rusqlite::Connection) -> (String, String
         }),
     ).unwrap();
     let source = saved["id"].as_str().unwrap().to_owned();
-    for i in 1..if benchmark() { 145 } else { 20 } {
+    let bench = benchmark();
+    for i in 1..if bench { 145 } else { 20 } {
+        let name = if !bench && (2..=3).contains(&i) {
+            format!("인물 {i:02} · 긴 머리와 하늘색 장식")
+        } else {
+            format!("인물 {i:02}")
+        };
         e.inner
-            .edit_series(
-                "create",
-                &series,
-                if i < 4 { &group } else { "" },
-                &format!("인물 {i:02}"),
-            )
+            .edit_series("create", &series, if i < 4 { &group } else { "" }, &name)
             .unwrap();
     }
     (series, asset, source)
@@ -108,6 +110,9 @@ pub(super) async fn check(
         ready() && h.get_current().id.as_str() == source && app.get_total() == 1
     })
     .await;
+    app.set_menu_index(0);
+    capture(app, &folder.join("v3-context.jpg"));
+    app.set_menu_index(-1);
     let open =
         || h.invoke_classify_batch(ModelRc::new(VecModel::from(vec![0i32])), "classify".into());
     open();
@@ -126,18 +131,38 @@ pub(super) async fn check(
     assert_eq!(p.get_count(), 1);
     delay(160).await;
     capture(app, &folder.join("v3-character.jpg"));
+    p.invoke_run("submit".into(), -1);
+    assert_eq!(p.get_layer(), "move");
+    capture(app, &folder.join("v3-create-review.jpg"));
+    c.invoke_back();
+    assert!(p.get_layer().is_empty() && !p.get_saving());
     c.invoke_run("tab".into(), 2);
     assert_eq!(c.get_people().row_count(), 4);
     c.invoke_run("check".into(), 0);
     c.invoke_run("check".into(), 1);
     assert_eq!(c.get_selected(), 2);
     capture(app, &folder.join("v3-group.jpg"));
+    c.invoke_run("group-transfer".into(), -1);
+    assert_eq!(c.get_overlay(), "transfer");
+    capture(app, &folder.join("v3-group-review.jpg"));
+    c.invoke_back();
+    assert_eq!(c.get_selected(), 2);
     c.invoke_run("tab".into(), 1);
     assert_eq!(p.get_name(), "페르히타");
     c.invoke_run("tab".into(), 0);
     c.set_query("인물 01".into());
     c.invoke_run("filter".into(), -1);
     c.invoke_run("enter".into(), -1);
+    assert_eq!(c.get_overlay(), "confirm");
+    assert!(c.get_move_to().contains("인물 01"));
+    capture(app, &folder.join("v3-move-review.jpg"));
+    press(app, Key::Escape);
+    assert!(c.get_opened() && c.get_overlay().is_empty() && !c.get_writing());
+    assert_eq!(c.get_query(), "인물 01");
+    c.invoke_run("assign".into(), 0);
+    assert_eq!(c.get_overlay(), "confirm");
+    delay(60).await;
+    press(app, Key::Return);
     wait_for(app, "V3 moved", || {
         !c.get_opened() && ready() && app.get_total() == 0
     })
@@ -156,7 +181,35 @@ pub(super) async fn check(
         )
         .unwrap();
     assert_eq!(restored, source);
-    println!("V3 hover, selected batch, draft switching and guarded undo passed");
+
+    // Character identity review must work without an image selection or group.
+    let ungrouped = h
+        .get_members()
+        .iter()
+        .find(|m| m.name == "인물 04")
+        .unwrap();
+    assert!(ungrouped.group_id.is_empty());
+    h.invoke_select("character".into(), ungrouped.id.clone());
+    wait_for(app, "ungrouped character", || {
+        ready() && h.get_current().id == ungrouped.id
+    })
+    .await;
+    h.invoke_classify_batch(ModelRc::default(), "open".into());
+    wait_for(app, "ungrouped edit", || {
+        c.get_opened() && p.get_editing() && p.get_ready()
+    })
+    .await;
+    assert_eq!(c.get_count(), 0);
+    p.set_name("몰디르".into());
+    assert!(p.get_conflict());
+    c.invoke_run("duplicate".into(), -1);
+    wait_for(app, "ungrouped merge preview", || !c.get_busy()).await;
+    assert!(!c.get_merge_summary().is_empty(), "{}", c.get_feedback());
+    assert_eq!(c.get_destination(), "전쟁");
+    capture(app, &folder.join("v3-ungrouped-review.jpg"));
+    c.invoke_back();
+    c.invoke_run("close".into(), -1);
+    println!("V3 hover, move confirmation, undo and ungrouped merge review passed");
 }
 
 // Exercise the real pointer destinations and editor against a large generated
@@ -239,6 +292,8 @@ async fn measure(
         c.invoke_run("filter".into(), -1);
         let start = Instant::now();
         c.invoke_run("enter".into(), -1);
+        assert_eq!(c.get_overlay(), "confirm");
+        c.invoke_run("confirm".into(), -1);
         wait_for(app, "saved", || !c.get_opened()).await;
         let saved = start.elapsed();
         wait_for(app, "moved", || ready() && app.get_total() == 0).await;

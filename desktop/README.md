@@ -110,8 +110,9 @@ the resulting merge dismissal and removing a direct assignment.
 Set `LAKOMICS_CHECK_CLASSIFICATION=1` for the Assets management path in
 `--pc-check`. Its generated series has 20 characters. The check follows
 the pointer from a group into its members, verifies the gallery height,
-switches between a new character draft and group selection, then moves
-an image and checks the restored link after undo.
+checks cancellation for character creation and group transfer, then
+confirms an image move and verifies the restored link after undo. It
+also opens a merge review for an ungrouped character without a selection.
 
 Set `LAKOMICS_CHECK_CLASSIFICATION=bench` instead to time a generated
 series with 145 characters and 2,881 images. The check reports first entry
@@ -1217,13 +1218,18 @@ previously removed link. Review the affected recommendations before
 unlinking. In 미정리, open a suggested character to register it, merge it
 with an existing character, postpone it for this visit or ignore the tag.
 
-Within a series, choose 시리즈 관리 from the image menu or the selection
-bar to create a manual character, add references, set a character portrait
-or series hero, or change exclusions. Press C to assign a character.
-Click a match to assign it, or Ctrl-click several matches and confirm.
-Clear the series filter to search across series. The picker keeps recent
-choices for this session and can create a manual character from a folder
-or a series overview. In a container, select or create a child series first.
+Within a series, open 분류 관리 from the toolbar, image menu or
+selection bar. With images selected, use 옮기기 to pick a destination.
+이동 replaces the original link after confirmation. 추가 keeps that
+link. The image menu offers the current group’s 기타 when applicable.
+Use the picker to target the series 기타. E uses the current group’s
+기타, falling back to the series 기타 when there is no group.
+
+To merge two characters in the same series, choose the source in
+캐릭터 and enter the existing character’s name. Open 통합 검토 and
+check the surviving character and final group. An ungrouped source
+defaults to the existing character’s group. You can change the final
+group before confirming. No image selection is required.
 
 In the inspector or character selection bar, use 오분류 수정 to correct
 a mistake. Removing a link alone records no negative judgment. Remove

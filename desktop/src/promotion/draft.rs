@@ -218,6 +218,12 @@ impl Draft {
         }
     }
     pub fn sync(&self, ui: &Promotion) {
+        // Only the original selection retained in the draft loses its old link.
+        let replacing = list(&self.replacement, "assetIds")
+            .iter()
+            .filter(|r| self.ids.iter().any(|id| **r == *id))
+            .count();
+        ui.set_replacing_count(replacing as i32);
         let removed = list(&self.replacement, "referenceIds")
             .iter()
             .filter(|r| self.ids.iter().any(|id| **r == *id))

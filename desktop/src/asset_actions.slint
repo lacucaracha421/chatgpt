@@ -147,7 +147,7 @@ export component AssetMenu inherits ContextPanel {
     private property <int> cursor: -1;
     in property <bool> compare;
     private property <bool> grouped:series && SeriesHub.selected-group!="";
-    private property <int> last: (album || series ? 4 : 3) + (compare ? 1 : 0) + (series && SeriesHub.filter!="excluded" ? (grouped?3:2):0);
+    private property <int> last: (album || series ? 4 : 3) + (compare ? 1 : 0) + (series && SeriesHub.filter!="excluded" ? (grouped?2:1):0);
     private property <[{key:string,name:string,enabled:bool,icon:string}]> items: [
         {key:"copy",name:"출처 복사",enabled:sources>0,icon:"M6 5H13Q14 5 14 6V13Q14 14 13 14H6Q5 14 5 13V6Q5 5 6 5Z M3 11H2V2H11V3"},
         {key:"album-add",name:"앨범에 추가",enabled:editable,icon:"M2 6H14V14H2Z M3 4H13 M5 2H11"},
@@ -156,13 +156,12 @@ export component AssetMenu inherits ContextPanel {
             icon:series ? "M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 11H15 M12 8V14" : "M2 8H14"},
         {key:"compare-video",name:"선택한 영상 비교",enabled:editable,icon:"M1 3H7V13H1Z M9 3H15V13H9Z"},
         {key:"trash",name:"휴지통으로",enabled:editable,icon:"M2 4H14 M6 2H10 M4 4L5 14H11L12 4 M7 6V12 M9 6V12"},
-        {key:"extra",name:"시리즈 기타로",enabled:editable && count<=200,icon:"M1 4V2H6L8 4H15V14H1Z"},
         {key:"group-extra",name:SeriesHub.group-name+" 기타로",enabled:editable && count<=200,icon:"M2 8H14L10 4 M14 8L10 12"},
         {key:"exclude-classification",name:"분류에서 제외",enabled:editable && count<=200,icon:"M8 2A6 6 0 1 0 8 14A6 6 0 1 0 8 2 M4 4L12 12"}
     ];
     pure function entry(i:int) -> int {
         let k=compare?i - 1:i;
-        return i==last ? 5 : k<0 ? 4 : k<4 ? k : i==last - 1 ? 8 : k==4 && grouped ? 7 : 6;
+        return i==last ? 5 : k<0 ? 4 : k<4 ? k : i==last - 1 ? 7 : 6;
     }
     function dispatch(key:string, row:int) {
         if key == "album-add" {

@@ -137,6 +137,7 @@ impl Dialog {
         ui.set_moved(0);
         ui.set_ready(false);
         ui.set_count(0);
+        ui.set_replacing_count(0);
         ui.set_cover(-1);
         ui.set_reference_count(0);
         ui.set_auto_refresh(false);
@@ -706,7 +707,8 @@ impl Dialog {
                 ui.set_auto_refresh(!ui.get_auto_refresh())
             }
             "submit" => {
-                if ui.get_moving() > 0 && ui.get_layer() != "move" {
+                if (ui.get_moving() > 0 || ui.get_replacing_count() > 0) && ui.get_layer() != "move"
+                {
                     ui.set_layer("move".into());
                     return;
                 }

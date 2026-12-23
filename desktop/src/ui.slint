@@ -1055,7 +1055,7 @@ export component Trial inherits Window {
         else if op == "all" {select-page();}
         else if op == "refresh" {folders-ready = false; request-counts(); reload-assets();}
         else if op == "compare-video" {show-cleanup(2);}
-        else if in-series && SeriesHub.editable && (op=="classify" || op=="quick-extra" || op=="extra" || op=="group-extra") {SeriesHub.classify-batch(rows,op);}
+        else if in-series && SeriesHub.editable && (op=="classify" || op=="quick-extra" || op=="group-extra") {SeriesHub.classify-batch(rows,op);}
         else if in-series && SeriesHub.editable && !series-loading && !SeriesHub.saving &&
                 (op=="restore-classification" || op=="exclude-classification") {
             series-selection(rows);
