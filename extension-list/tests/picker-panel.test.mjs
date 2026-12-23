@@ -29,6 +29,21 @@ test('the toolbar button waits for a toolbar that is built late and never appear
   w.close();
 });
 
+test('tablet package tabs preserve editor focus without intercepting sticker selection', () => {
+  const w = world({ html: toolbarHtml }), doc = w.document;
+  Object.defineProperty(w.navigator, 'maxTouchPoints', { value: 5 });
+  const toolbar = w.LakomicsPickerToolbar.createToolbarButton({ doc, win: w });
+  toolbar.start();
+  doc.body.insertAdjacentHTML('beforeend', '<div class="fr-popup fr-active"><div class="arcaconPicker-wysiwyg"><div class="sidebar"><div class="package-item"><div class="package-thumbnail"></div></div></div><img class="thumbnail"></div></div>');
+  doc.querySelector('.fr-element').focus();
+  const down = selector => doc.querySelector(selector).dispatchEvent(new w.MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  assert.equal(down('.package-thumbnail'), false);
+  assert.equal(down('.thumbnail'), true);
+  toolbar.stop();
+  assert.equal(down('.package-thumbnail'), true);
+  w.close();
+});
+
 test('the picker icon has readable contrast in both themes', async () => {
   const css = await readFile(new URL('../src/picker/button.css', import.meta.url), 'utf8');
   const light = css.match(/--lk-icon:(#[0-9a-f]{6})/i)[1], dark = css.match(/\[data-lk-theme="dark"\]\{--lk-icon:(#[0-9a-f]{6})/i)[1];

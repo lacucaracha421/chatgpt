@@ -69,9 +69,19 @@
       const run = () => { scheduled = false; if (started) ensure(); };
       if (typeof win.requestAnimationFrame === "function") win.requestAnimationFrame(run); else win.setTimeout(run, 0);
     }
+    // On tablets using the desktop site, losing editor focus collapses the soft keyboard.
+    // Froala treats that resize as a reason to dismiss the popup before the next tap.
+    function keepArcaconFocus(event) {
+      if (event.button !== 0 || !win.navigator.maxTouchPoints) return;
+      if (!doc.activeElement?.matches("form#article_write_form .write-body .fr-element")) return;
+      if (event.target.closest?.(".fr-popup.fr-active .arcaconPicker-wysiwyg .sidebar .package-item")) {
+        event.preventDefault(); // Leave the package's click handler and scrolling intact.
+      }
+    }
     return {
       start() {
         if (started) return; started = true;
+        doc.addEventListener("mousedown", keepArcaconFocus, true);
         ensure();
         // Froala may rebuild its toolbar at any time; the observer re-adds the button.
         observer = new win.MutationObserver(schedule);
@@ -79,7 +89,7 @@
         themeObserver = new win.MutationObserver(() => { if (button) button.dataset.lkTheme = detectTheme(doc); });
         for (const node of [doc.documentElement, doc.body]) if (node) themeObserver.observe(node, { attributes: true, attributeFilter: ["class"], subtree: node === doc.body });
       },
-      stop() { started = false; observer?.disconnect(); themeObserver?.disconnect(); button?.remove(); },
+      stop() { started = false; doc.removeEventListener("mousedown", keepArcaconFocus, true); observer?.disconnect(); themeObserver?.disconnect(); button?.remove(); },
       ensure,
       setPressed(value) { pressed = Boolean(value); button?.setAttribute("aria-pressed", String(pressed)); },
       get button() { return button; },
