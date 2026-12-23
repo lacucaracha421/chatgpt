@@ -1,6 +1,29 @@
 # Character folders in Assets: merging, assignment and navigation
 
-**Status (2026-12-23)** — Interactive prototype reviewed. Collect feedback from normal use before deciding what to implement. No characters were merged.
+**Decision (2026-12-23)** — Use the V3 prototype for PC Assets and the large-series rule below. These are interaction requirements. The prototype used local sample data and made no changes to the library. The case studies below describe the original review.
+
+## V3 workflow
+
+Start from the image the user is looking at. Keep the gallery position, selection and unfinished form when switching tasks. Keep the current view visible while loading. A single **분류 관리** entry opens one window with three destinations.
+
+| Destination | Behavior |
+| --- | --- |
+| 옮기기 | In a character or 기타 view, default to **이동**. **추가** keeps the source for a genuine co-appearance. Show the selection and which links change or stay. Offer recent destinations, search within the series, and separate group and series 기타 destinations. Selecting a destination or pressing Enter applies the action. If a name is missing, carry the query and batch into creation. |
+| 캐릭터 | A selector opens an existing character. Its adjacent **+** starts a new character in the same form. Inherit the current group when possible and allow another group, 그룹 없음 or a new group. Share name, portrait, linked images and reference controls. Use **만들고 옮기기** or **만들고 추가** according to the batch action. A duplicate on creation offers the existing character. A duplicate on rename opens **통합 검토** in place. |
+| 그룹 | Create, rename or dissolve a group and select members. Show **선택한 2명을 [중국]으로 [그룹 이동]** with the actual count and a destination-dependent 로/으로. Allow a direct move between groups or removal to 그룹 없음. Explain what happens to members and group 기타 before dissolving a group. |
+
+- **Entry and return.** Support C, the selection bar and the image context menu. Offer direct 기타 actions in the menu and E for the current group's 기타 or the series 기타. Normal completion returns to the same gallery. **창 열어두기** supports the next batch. Provide **실행 취소** for a completed change while the affected state is still current. Retain explicit warnings for operations that also move files between scopes.
+- **Series.** Put **이름 변경**, **상단에 고정** and **고정 해제** on the series row's context menu in the main Assets sidebar. Unpinning restores normal ordering. Omit the series tab and hero image control from classification management. Keep existing artwork intact. Remove the redundant title count, search icon and duplicate creation and overflow controls. Keep destination search and global keyboard search.
+- **Review.** Use Home → **확인** for automatic classification, similar images, new character proposals, duplicate review and excluded images. Allow all series or a single series. Keep an immediate path to resolve a duplicate during editing. The picker and Home have different purposes.
+- **Thumbnails.** Show only the selected reference check at rest. Toggle it by clicking the image. Reveal **…** on hover or focus. Right-click or **…** opens enlargement, representative-image selection and unlinking, with shared membership details when relevant. Keep the large portrait in the form.
+
+### Correcting a misplaced reference
+
+Only show the impact when a move removes an active source reference. Preview both counts and the resulting recognition modes in the form. A reference moved into a newly created character starts checked. Deselecting it changes the destination's references only. An addition keeps the source reference. Apply the source correction and destination change together, preserving unrelated links, reference regions and manual choices.
+
+The simulated example moves two of 몰디르's six references to a new 페르히타. The counts become four and two. With the five-reference minimum, both are manual. This example is separate from the real zero-reference case below.
+
+Keep prior automatic and manual classifications of other images unchanged. Do not infer causal impact or queue a retrospective review. The December 23 read-only audit found per-reference distances in 442 of 1,877 active automatic character assignments. S36 (1,065) and Claude (370) retained reference lists and aggregate results. Even a recorded match does not establish that removing one reference would have changed the decision.
 
 ## What prompted the review
 
@@ -43,18 +66,16 @@ Suggested additional preview line for this case: **수동 분류 · 자동 보�
 
 **Requested default.** When correcting a character or creating one from a selection, move every selected asset out of the mistaken character assignment. The old group should stop showing those assets when no valid membership remains there. Keep album membership independent so an asset can still belong to multiple albums.
 
-**Group pictures.** Preserve genuine co-appearances for 단체 그림. Keep the distinction between replacing a mistaken assignment and identifying another person in the same image. The interaction for that distinction remains open.
+**Group pictures.** One selection gets one action. **이동** replaces only the current source on every selected image. Keep other people and albums. If the source also appears, select that image separately and use **추가**. Do not split a batch automatically or add a per-image exception prompt.
 
 The December 23 read-only audit found 1,723 assets linked to multiple characters within the current series scope, including 521 in 리버스. Of the 65 prioritized for review, 40 had a solo signal and 25 had fewer tagged people than linked characters. Of those 65, 28 had reference or learning links. These signals guide review and cannot establish which links to remove. No bulk correction is proposed.
 
 ## Browsing a series with 20 or more characters
 
-**Proposed PC interaction.** In the [series view](../../desktop/src/series.slint), the example 리버스 screen showed 133 characters and a persistent thumbnail row ending in +120. At **20 characters or more** in a series, keep the group row visible and hide the character row by default. Hovering over a group should reveal only its characters directly below the group row, without opening the group. Below 20, retain the current layout.
+**Approved PC interaction.** In the [series view](../../desktop/src/series.slint), the example 리버스 screen showed 133 characters and a persistent thumbnail row ending in +120. At **20 characters or more** in a series, keep the group row visible and hide the character row by default. Hovering over or focusing a group reveals only its members directly below the group row, without opening the group. Below 20, retain the current layout.
 
-During review, check whether the pointer can reach a revealed character without the row closing or the grid jumping. Keep the 인물 view available to reach the full list, including characters without a group.
+Allow the pointer to reach the revealed characters without closing the row or moving the gallery. Keep **인물** available for the full list, including characters without a group.
 
-## Follow-up after use
-
-For each reported issue, capture the starting folder, action, expected outcome and observed result. Group related issues before revising the flow.
+## Merge constraints
 
 Open decisions include how to handle a reference selected on one side and excluded on the other, and how to preserve user choices if the combined set exceeds the [25-reference limit](../../_tools/app/src-tauri/src/library/characters.rs).
