@@ -1022,6 +1022,8 @@ export component Trial inherits Window {
     default-font-size: Graphite.label;
     in property <int> total;
     in property <int> matching-count: -1;
+    private property <int> shown-total: matching-count>=0 ? matching-count :
+        library && area==0 && folder-id=="" && sidebar-counts.length>0 ? sidebar-counts[0] : total;
     in property <bool> library;
     in property <bool> catalog-error;
     in property <string> listing-error;
@@ -2084,7 +2086,7 @@ export component Trial inherits Window {
     if series-title-shown: SeriesToolbar {
         all-assets=>{root.navigate(0);}
         x:toolbar.x; width:toolbar.title-space; y:0px; height:toolbar.height;
-        matching:root.matching-count; selection:root.marked-indices;
+        matching:root.shown-total; selection:root.marked-indices;
         folders:root.folders; pick(i)=>{root.pick-folder(i);}
         available:!root.loading && !root.folder-saving && !root.series-loading && !SeriesHub.saving;
         shortcut(e)=>{root.nav-key(e)}
@@ -2093,7 +2095,7 @@ export component Trial inherits Window {
         visible: root.grid-visible && (root.in-series || (root.area==0 && SeriesHub.cross)) && !root.private-mode;
         slide: self.visible ? root.shelf-slide : 0px;
         toggle(open) => {root.toggle-shelf(open);}
-        folders:root.folders; matching:root.matching-count;
+        folders:root.folders; matching:root.shown-total;
         pick(i)=>{root.pick-folder(i);}
         selection: root.marked-indices;
         x: grid.x; y: folder-shelf.y; width: grid.width;
@@ -2349,7 +2351,7 @@ export component Trial inherits Window {
     private property <bool> people-visible: series-shelf.visible && SeriesHub.directory && current < 0;
     changed people-visible => {if !people-visible {SeriesHub.directory=false;}}
     if root.people-visible: People {
-        pictures:root.matching-count>=0 ? root.matching-count : root.total;
+        pictures:root.shown-total;
         x:grid.x; y:folder-shelf.y; width:grid.width; height:parent.height - self.y - 35px;
         close=>{SeriesHub.directory=false;keys.focus();}
         search=>{root.open-find();}
@@ -2419,7 +2421,7 @@ export component Trial inherits Window {
         title: root.reveal-info ? root.titles[root.info-index] : "";
         location: root.in-series && !SeriesHub.at-root ? SeriesHub.current.name : root.indexed ? root.group-name : root.folder-name!="" ? root.folder-name : "모든 에셋";
         path-label: root.in-series && !SeriesHub.at-root ? root.folder-name+(SeriesHub.group-name!="" && SeriesHub.current.kind!="group"?" › "+SeriesHub.group-name:"") : root.folder-id!=""?"모든 에셋":"";
-        loaded:root.total;total:root.matching-count>=0 ? root.matching-count : root.total;position:root.info-index;shelf:series-shelf.visible;
+        loaded:root.total;total:root.shown-total;position:root.info-index;shelf:series-shelf.visible;
         asset-key:root.reveal-info && root.facts-owner==root.info-index ? root.facts.class-asset : "";
         walk(d)=>{let i=root.info-index+d;if i>=0 && i<root.total {root.info-target=-1;root.choose(i,false,false);keys.focus();}}
         preview:root.reveal-info ? root.previews[root.info-index] : root.peek-image;

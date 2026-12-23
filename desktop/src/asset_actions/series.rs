@@ -426,6 +426,20 @@ fn sync(
         && (app.get_folders().iter().any(|f| f.id == id && f.series)
             || (!app.get_folders_ready() && app.get_series_id() == id));
     let mut st = shared.borrow_mut();
+    // The overview and its thumbnails must describe the same subtree, even
+    // when entering a series parent through the search palette.
+    if !registered && app.get_area() == 0 && !id.is_empty() && app.get_direct_only() {
+        let folders = app.get_folders();
+        let mut branch = folders.iter().skip_while(|f| f.id != id);
+        if let Some(parent) = branch.next() {
+            if branch
+                .take_while(|f| f.depth > parent.depth)
+                .any(|f| f.series)
+            {
+                app.set_direct_only(false);
+            }
+        }
+    }
     let same = registered && st.owner == id.as_str() && safe == st.safe;
     let requested = ui.get_requested();
     ui.set_requested(Default::default());

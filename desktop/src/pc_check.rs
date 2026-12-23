@@ -2659,7 +2659,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         .unwrap();
     app.invoke_visit(2, parent.id.clone(), parent.name);
     wait_for(app, "series parent", || !app.get_loading()).await;
-    manager.invoke_new_series(parent.id);
+    manager.invoke_new_series(parent.id.clone());
     assert_eq!(manager.get_op(), "new-series");
     manager.set_value("두 번째 이야기".into());
     capture(app, &folder.join("create-series.jpg"));
@@ -2750,6 +2750,19 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     assert_eq!(app.get_total(), hub.get_current().count);
     app.set_preferred_info(true);
     app.set_info_open(true);
+    let branch = app
+        .get_folders()
+        .iter()
+        .find(|f| f.id == parent.id)
+        .unwrap();
+    app.invoke_visit(2, branch.id, branch.name);
+    wait_for(app, "all pictures under the parent series folder", || {
+        arrived() && hub.get_cross() && hub.get_cards().iter().any(|c| c.owner_id == other_series)
+    })
+    .await;
+    assert!(!app.get_direct_only());
+    assert_eq!(app.get_total(), branch.count);
+    capture(app, &folder.join("series-parent.jpg"));
     app.invoke_visit(5, "0".into(), Default::default());
     wait_for(app, "people in all assets", || {
         arrived()
