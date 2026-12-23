@@ -2822,6 +2822,47 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     delay(260).await;
     assert!(hub.get_group_name().is_empty());
     capture(app, &folder.join("all-assets.jpg"));
+    // Check the synchronous start of the same refresh used after edits, even
+    // when the temporary catalog is fast enough to finish between frames.
+    let height = app.get_grid_height();
+    let people = hub.get_cards().row_count();
+    let cover = hub
+        .get_cards()
+        .iter()
+        .find(|c| c.cover.size().width > 0)
+        .unwrap()
+        .id;
+    let revision = hub.get_art_revision();
+    app.invoke_reload_assets();
+    assert!(app.get_loading() && hub.get_cross());
+    assert_eq!(hub.get_cards().row_count(), people);
+    assert_eq!(app.get_grid_height(), height);
+    capture(app, &folder.join("all-assets-refresh.jpg"));
+    wait_for(app, "refreshed character strip", || {
+        arrived() && hub.get_art_revision() != revision
+    })
+    .await;
+    assert!(hub
+        .get_cards()
+        .iter()
+        .any(|c| c.id == cover && c.cover.size().width > 0));
+
+    let total = app.get_total();
+    for remaining in [total - 1, total] {
+        let revision = hub.get_art_revision();
+        if remaining < total {
+            actions.invoke_begin("trash".into(), rows());
+        } else {
+            actions.invoke_undo();
+        }
+        wait_for(app, "character strip during trash and undo", || {
+            assert!(hub.get_cross() && hub.get_cards().row_count() == people);
+            assert_eq!(app.get_grid_height(), height);
+            arrived() && app.get_total() == remaining && hub.get_art_revision() != revision
+        })
+        .await;
+    }
+    println!("All Assets character strip retained during refresh, trash and undo");
     hub.set_directory(true);
     capture(app, &folder.join("all-people.jpg"));
     hub.invoke_select("character".into(), first.id.clone());

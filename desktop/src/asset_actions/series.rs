@@ -169,6 +169,41 @@ fn options(app: &Trial) {
     })));
 }
 
+fn card_with_art<'a>(
+    cards: ModelRc<SeriesCard>,
+    prior: &'a Series,
+) -> impl FnMut(&SeriesEntry) -> SeriesCard + 'a {
+    // Retain only visible artwork. A new filter can reorder the same cards
+    // and a later count snapshot can replace a preliminary mosaic.
+    let mut ready = cards
+        .iter()
+        .filter(|r| r.kind != "proposal" && r.cover.size().width > 0)
+        .map(|r| (r.id.clone(), r))
+        .collect::<std::collections::HashMap<_, _>>();
+    move |entry| {
+        let mut row = card(entry);
+        if let Some(old) = ready.remove(&row.id) {
+            if old.kind == row.kind
+                && old.owner_id == row.owner_id
+                && prior
+                    .entries
+                    .iter()
+                    .find(|e| e.id == entry.id && e.is_group == entry.is_group)
+                    .is_some_and(|e| {
+                        e.covers
+                            .iter()
+                            .map(|c| (&c.id, &c.thumbnail))
+                            .eq(entry.covers.iter().map(|c| (&c.id, &c.thumbnail)))
+                    })
+            {
+                row.cover = old.cover;
+                row.mosaic = old.mosaic;
+            }
+        }
+        row
+    }
+}
+
 fn present(app: &Trial, state: &State) {
     present_with_art(app, state, &state.data);
 }
@@ -235,14 +270,6 @@ fn present_with_art(app: &Trial, state: &State, prior: &Series) {
             .count() as i32,
     );
     ui.set_postponed(state.postponed.len() as i32);
-    // Retain only visible artwork. A new filter can reorder the same cards
-    // and a later count snapshot can replace a preliminary mosaic.
-    let mut ready = ui
-        .get_cards()
-        .iter()
-        .filter(|r| r.kind != "proposal" && r.cover.size().width > 0)
-        .map(|r| (r.id.clone(), r))
-        .collect::<std::collections::HashMap<_, _>>();
     let proposals = tags::cards(ui.get_cards(), state).filter(|_| show);
     ui.set_cards(rows(
         state
@@ -250,27 +277,7 @@ fn present_with_art(app: &Trial, state: &State, prior: &Series) {
             .entries
             .iter()
             .filter(|e| shelf_group.is_empty() || e.group_id == shelf_group)
-            .map(|entry| {
-                let mut row = card(entry);
-                if let Some(old) = ready.remove(&row.id) {
-                    if old.kind == row.kind
-                        && prior
-                            .entries
-                            .iter()
-                            .find(|e| e.id == entry.id && e.is_group == entry.is_group)
-                            .is_some_and(|e| {
-                                e.covers
-                                    .iter()
-                                    .map(|c| (&c.id, &c.thumbnail))
-                                    .eq(entry.covers.iter().map(|c| (&c.id, &c.thumbnail)))
-                            })
-                    {
-                        row.cover = old.cover;
-                        row.mosaic = old.mosaic;
-                    }
-                }
-                row
-            })
+            .map(card_with_art(ui.get_cards(), prior))
             .chain(proposals),
     ));
 }
@@ -454,10 +461,19 @@ fn reset_shelf(app: &Trial, registered: bool) {
 
 fn publish_overview(app: &Trial, st: &mut State, data: Series) {
     let ui = app.global::<SeriesHub>();
-    st.data = data;
+    let prior = std::mem::replace(&mut st.data, data);
+    st.window.fetch_add(1, Ordering::Relaxed);
+    if st.data.entries.is_empty() {
+        ui.set_directory(false);
+    }
     ui.set_name(app.get_folder_name());
     ui.set_member_count(st.data.entries.len() as i32);
-    ui.set_cards(rows(st.data.entries.iter().map(card)));
+    ui.set_cards(rows(
+        st.data
+            .entries
+            .iter()
+            .map(card_with_art(ui.get_cards(), &prior)),
+    ));
     ui.set_cross(!st.data.entries.is_empty());
     ui.set_art_revision(ui.get_art_revision().wrapping_add(1));
 }
@@ -509,24 +525,31 @@ fn sync(
         && app.get_area() == 0
         && (id.is_empty() || parent_series || !app.get_folders_ready()))
     .then(|| id.to_string());
-    if !registered
+    let same_scope = !registered
         && !retained
         && st.owner.is_empty()
         && st.overview == overview
-        && safe == st.safe
+        && safe == st.safe;
+    if same_scope
         && !app.get_keep_position()
         && (ui.get_cards().row_count() > 0 || overview.is_none())
     {
         return Default::default();
     }
+    // Edits reload the current overview. Keep its cards until the replacement
+    // arrives, including when the new result really contains no characters.
+    let refreshing = same_scope && overview.is_some() && ui.get_cross();
     // A parent may use either shelf. Keep the current strip until the gallery
     // worker can commit the new people and pictures in one event-loop turn.
     let pending = overview.as_ref().is_some_and(|folder| !folder.is_empty());
-    let retain = pending && safe == st.safe && (retained || ui.get_cross() || !st.owner.is_empty());
+    let retain = pending
+        && !refreshing
+        && safe == st.safe
+        && (retained || ui.get_cross() || !st.owner.is_empty());
     ui.set_overview_pending(pending);
     ui.set_retain_shelf(retain);
     st.overview.clone_from(&overview);
-    if !same {
+    if !same && !refreshing {
         ui.set_directory(false);
     }
     let classification = library::SeriesSnapshot::default();
@@ -548,7 +571,7 @@ fn sync(
     let generation = st.generation;
     st.covers.fetch_add(1, Ordering::Relaxed);
     st.window.fetch_add(1, Ordering::Relaxed);
-    if !same {
+    if !same && !refreshing {
         st.owner = if registered {
             id.to_string()
         } else {
@@ -590,8 +613,7 @@ fn sync(
             let Ok(Ok(data)) = rx.await else { return };
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
-            if generation != st.generation || app.get_safe_only() != safe || data.entries.is_empty()
-            {
+            if generation != st.generation || app.get_safe_only() != safe {
                 return;
             }
             publish_overview(&app, &mut st, data);
