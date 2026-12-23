@@ -2,6 +2,8 @@ import { Action } from "controls.slint";
 import { Graphite } from "graphite.slint";
 
 export global Similarity {
+    in-out property <string> series-filter;
+    in-out property <string> scope-name;
     in property <string> review-id;
     in property <int> total;
     in property <int> initial;
@@ -127,7 +129,7 @@ export component SimilarityPanel inherits Rectangle {
         x:root.has-pair ? (root.mode==1 ? hold.x+hold.width+60px : root.scale>1 ? 314px : 216px) : 12px;
         y:0px;height:46px;width:max(0px,parent.width - self.x - 12px);
         Text {
-            x:0px; width:max(0px,parent.width - scan.width - 10px); text:Similarity.scan-info; color:Graphite.muted;
+            x:0px; width:max(0px,parent.width - scan.width - 10px); text:(Similarity.scope-name==""?"":Similarity.scope-name+"   ·   ")+Similarity.scan-info; color:Graphite.muted;
             font-size:Graphite.label; overflow:elide; vertical-alignment:center; horizontal-alignment:root.has-pair ? right : left;
         }
         scan := Action {

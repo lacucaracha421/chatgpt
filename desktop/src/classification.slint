@@ -1,0 +1,279 @@
+import { Graphite } from "graphite.slint";
+import { Action } from "controls.slint";
+import { ListView } from "std-widgets.slint";
+import { BusyDelay } from "busy.slint";
+import { Promotion, Details, Selection, Sheet, TileMenu } from "promotion.slint";
+import { SeriesHub } from "series.slint";
+
+export struct ClassPerson { id:string, name:string, group:string, count:int, photo:image, chosen:bool }
+export global Classification {
+    in property <bool> opened;
+    in property <bool> loading;
+    in property <bool> writing;
+    in property <int> count;
+    in property <[image]> previews;
+    in property <[ClassPerson]> people;
+    in property <[ClassPerson]> groups;
+    in property <int> selected;
+    in property <string> source;
+    in property <string> origin;
+    in property <string> destination;
+    in property <string> suffix;
+    in property <string> feedback;
+    in property <string> impact;
+    in property <bool> undo;
+    in-out property <bool> docked;
+    in property <bool> correcting;
+    in property <string> edit-name;
+    in property <string> merge-other;
+    in property <string> merge-summary;
+    in property <string> mode;
+    in-out property <string> overlay;
+    in-out property <string> query;
+    in-out property <string> rename;
+    in-out property <string> create;
+    in-out property <bool> stay;
+    in-out property <bool> survivor;
+    out property <bool> busy:loading || writing || Promotion.saving;
+    callback run(string,int);
+    callback range(int,int);
+
+    public function back() {
+        if writing || Promotion.saving {return;}
+        if Promotion.layer!="" {Promotion.back();}
+        else if overlay!="" {overlay=overlay=="merge-group"?"merge":"";}
+        else {run("close",-1);}
+    }
+}
+component Note inherits Text {
+    font-size:Graphite.body;color:Graphite.secondary;overflow:elide;vertical-alignment:center;
+}
+component Button inherits Action {
+    height:34px;busy:Classification.busy;
+    background: self.highlighted ? Graphite.hover : self.active ? Graphite.selected : Graphite.control;
+    shortcut(e)=>{if e.text==Key.Escape {Classification.back();return accept;} return reject;}
+}
+component MainButton inherits Button {
+    icon-only:true;Note {text:root.label;color:root.enabled?Graphite.on-accent:Graphite.secondary;horizontal-alignment:center;font-weight:600;}
+    background:self.enabled ? Graphite.accent : Graphite.control;
+}
+component Input inherits Rectangle {
+    in-out property <string> value;
+    in property <string> hint;
+    in property <bool> search;
+    callback submit();
+    height:36px;background:Graphite.bg;border-radius:Graphite.control-radius;
+    border-width:1px;border-color:field.has-focus?Graphite.accent:Graphite.strong;
+    if value=="":Note {x:10px;text:root.hint;color:Graphite.muted;}
+    field:=TextInput {x:10px;width:parent.width - 20px;height:parent.height;
+        text<=>root.value;single-line:true;color:Graphite.ink;font-size:Graphite.body;
+        accessible-label:root.hint;enabled:!Classification.busy;
+        init=>{if root.search {self.focus();}}
+        edited=>{if root.search {Classification.run("filter",-1);}}
+        accepted=>{root.submit();}
+        key-pressed(e)=>{if e.text==Key.Escape {Classification.back();return accept;}return reject;}
+    }
+}
+component People inherits Flickable {
+    in property <bool> checking;
+    in property <bool> editing;
+    private property <int> cols:max(1,floor(self.width / 174px));
+    private property <length> slot:self.width / cols;
+    content-width:self.width;content-height:max(self.height,ceil(Classification.people.length/cols)*62px);
+    private property <int> first:max(0,floor(-self.content-y/62px)*cols);
+    private property <int> end:min(Classification.people.length,first+(ceil(self.height/62px)+1)*cols);
+    private property <[ClassPerson]> items:Classification.people;
+    private property <string> filter:Classification.query;
+    private property <string> group:Classification.origin;
+    changed filter=>{self.content-y=0px;}
+    changed group=>{self.content-y=0px;}
+    changed items=>{Classification.range(first,end);}
+    changed first=>{Classification.range(first,end);}
+    changed end=>{Classification.range(first,end);}
+    init=>{Classification.range(first,end);}
+    for j in max(0,root.end - root.first):Rectangle {
+        private property <int> idx:root.first+j;
+        private property <ClassPerson> person:Classification.people[idx];
+        x:mod(idx,root.cols)*root.slot;y:floor(idx/root.cols)*62px;
+        width:root.slot - 8px;height:54px;border-radius:Graphite.control-radius;
+        background:tap.has-hover?Graphite.hover:person.chosen?Graphite.selected:Graphite.surface;
+        if root.checking:Rectangle {
+            x:10px;width:17px;height:17px;border-radius:Graphite.mark-radius;
+            border-width:1px;border-color:Graphite.secondary;background:person.chosen?Graphite.accent:transparent;
+            Note {text:person.chosen?"✓":"";color:Graphite.on-accent;horizontal-alignment:center;}
+        }
+        avatar:=Rectangle {x:root.checking?36px:10px;width:34px;height:34px;border-radius:17px;clip:true;background:Graphite.control;
+            if person.photo.width>0:Image {source:person.photo;image-fit:cover;width:100%;height:100%;}
+            if person.photo.width==0:Path {width:18px;height:18px;viewbox-width:16;viewbox-height:16;commands:"M5 5A3 3 0 1 1 11 5A3 3 0 1 1 5 5 M2 14Q3 8 8 9Q13 8 14 14";stroke:Graphite.secondary;stroke-width:1.3px;fill:transparent;}
+        }
+        Note {x:avatar.x+44px;y:5px;width:parent.width - self.x - 6px;height:23px;text:person.name;color:Graphite.ink;font-weight:600;}
+        Note {x:avatar.x+44px;y:27px;width:parent.width - self.x - 6px;height:20px;font-size:Graphite.meta;
+            text:(!root.checking && person.group!=""?person.group+"   ":"")+(person.count>=0?person.count+"장":"");}
+        Button {width:100%;height:100%;background:transparent;label:person.name;icon-only:true;
+            checkable:root.checking;active:person.chosen;
+            trigger=>{Classification.run(root.checking?"check":root.editing?"edit":"assign",idx);}
+        }
+        tap:=TouchArea {mouse-cursor:pointer;clicked=>{Classification.run(root.checking?"check":root.editing?"edit":"assign",idx);}}
+    }
+}
+component TransferView inherits Rectangle {
+    private property <bool> can-move:Classification.source!="";
+    private property <bool> grouped:SeriesHub.selected-group!="";
+    if root.can-move:Button {x:0px;y:0px;width:78px;label:"이동";active:Classification.correcting;trigger=>{Classification.run("move",-1);}}
+    if root.can-move:Button {x:84px;y:0px;width:78px;label:"추가";active:!Classification.correcting;trigger=>{Classification.run("add",-1);}}
+    Note {x:root.can-move?176px:0px;y:0px;height:34px;width:parent.width - self.x;
+        text:!root.can-move?"선택한 이미지에 캐릭터 추가":Classification.source+(Classification.correcting?" 연결 해제 · 다른 인물과 앨범 유지":" 연결 유지 · 단체 그림에 인물 추가");}
+    Input {x:0px;y:48px;width:parent.width - 136px;search:true;hint:"캐릭터 또는 그룹 검색";value<=>Classification.query;submit=>{Classification.run("enter",-1);}}
+    Button {x:parent.width - 126px;y:49px;width:126px;label:"새 캐릭터";icon:"M8 2V14 M2 8H14";trigger=>{Classification.run("new",-1);}}
+    if root.grouped:Button {x:0px;y:98px;width:min(parent.width/2 - 6px,240px);label:SeriesHub.group-name+" 기타";trigger=>{Classification.run("group-extra",-1);}}
+    Button {x:root.grouped?min(parent.width/2 + 6px,252px):0px;y:98px;width:min(parent.width/2 - 6px,240px);label:"시리즈 기타";trigger=>{Classification.run("extra",-1);}}
+    Note {x:0px;y:142px;height:32px;text:Classification.query==""?"캐릭터":"검색 결과";font-weight:600;color:Graphite.ink;}
+    if Classification.people.length>0:People {x:0px;y:180px;height:parent.height - 180px;width:parent.width;}
+    if Classification.people.length==0 && !Classification.loading:Button {y:190px;width:230px;label:Classification.query==""?"새 캐릭터 만들기":"‘"+Classification.query+"’ 만들기";trigger=>{Classification.run("new",-1);}}
+}
+component GroupView inherits Rectangle {
+    private property <length> side:min(260px,self.width*0.31);
+    Note {x:0px;y:0px;height:32px;text:"그룹";font-weight:600;color:Graphite.ink;}
+    ListView {x:0px;y:38px;width:root.side - 18px;height:max(54px,parent.height - 136px);
+        for group[i] in Classification.groups:Button {height:39px;width:parent.width;active:group.chosen;
+            label:group.name+"    "+group.count+"명";background:self.highlighted?Graphite.hover:self.active?Graphite.selected:transparent;
+            trigger=>{Classification.run("group",i);}}
+    }
+    Note {x:0px;y:parent.height - 81px;height:30px;text:"새 그룹";font-weight:600;}
+    Input {x:0px;y:parent.height - 44px;width:root.side - 80px;value<=>Classification.create;hint:"그룹 이름";submit=>{Classification.run("group-create",-1);}}
+    Button {x:root.side - 74px;y:parent.height - 43px;width:56px;label:"추가";enabled:Classification.create!="";trigger=>{Classification.run("group-create",-1);}}
+    Rectangle {x:root.side;width:1px;background:Graphite.border;}
+    body:=Rectangle {x:root.side+20px;width:parent.width - self.x;
+        if Classification.origin!="":Input {x:0px;y:0px;width:min(parent.width - 110px,310px);hint:"그룹 이름";value<=>Classification.rename;submit=>{Classification.run("group-rename",-1);}}
+        if Classification.origin!="":Button {x:min(parent.width - 110px,310px)+8px;y:1px;width:98px;label:"이름 변경";enabled:Classification.rename!="" && Classification.rename!=Classification.origin;trigger=>{Classification.run("group-rename",-1);}}
+        if Classification.origin=="":Note {x:0px;y:0px;height:36px;text:"그룹 없음";font-weight:600;color:Graphite.ink;}
+        Note {x:0px;y:52px;height:32px;text:"구성원   "+Classification.people.length+"명";font-weight:600;}
+        Button {x:parent.width - 102px;y:52px;width:102px;label:Classification.people.length==Classification.selected?"선택 해제":"모두 선택";enabled:Classification.people.length>0;trigger=>{Classification.run("all",-1);}}
+        People {x:0px;y:94px;width:parent.width;height:max(50px,parent.height - 218px);checking:true;}
+        Rectangle {y:parent.height - 116px;height:1px;background:Graphite.border;}
+        HorizontalLayout {x:0px;y:parent.height - 101px;height:36px;alignment:start;spacing:6px;
+            Note {text:"선택한 "+Classification.selected+"명을";width:self.preferred-width;}
+            Button {width:min(192px,body.width - 220px);icon:"M3 6L8 11L13 6";label:Classification.destination==""?"그룹 선택":Classification.destination;
+                enabled:Classification.groups.length>1;trigger=>{Classification.overlay="dest";}}
+            Note {text:Classification.suffix;width:self.preferred-width;}
+            Button {width:96px;label:"그룹 이동";enabled:Classification.selected>0 && Classification.destination!="";trigger=>{Classification.run("group-transfer",-1);}}
+        }
+        if Classification.origin!="":Note {x:0px;y:parent.height - 45px;height:42px;width:parent.width - 108px;wrap:word-wrap;font-size:Graphite.meta;text:"해산 시 구성원은 그룹 없음으로 이동합니다. 그룹 기타는 먼저 비워야 합니다.";}
+        if Classification.origin!="":Button {x:parent.width - 94px;y:parent.height - 40px;width:94px;label:"그룹 해산";destructive:true;trigger=>{Classification.overlay="dissolve";}}
+    }
+}
+
+component Review inherits Rectangle {
+    Note {x:0px;y:0px;height:36px;text:"통합 검토";color:Graphite.ink;font-size:Graphite.heading;font-weight:600;}
+    Note {x:0px;y:54px;height:32px;text:"남길 캐릭터   ·   대표 이미지와 설정 유지";}
+    for name[i] in [Classification.merge-other,Classification.edit-name]:Button {
+        x:i*(parent.width/2+4px);y:94px;height:58px;width:parent.width/2 - 4px;
+        active:Classification.survivor==(i==0);label:(self.active?"✓   ":"")+name;
+        trigger=>{Classification.survivor=i==0;Classification.run("merge-preview",-1);}
+    }
+    Note {y:166px;height:30px;text:"최종 이름";}
+    Input {x:0px;y:202px;width:parent.width/2 - 4px;hint:"이름";value<=>Promotion.name;submit=>{Classification.run("merge-preview",-1);}}
+    Note {x:parent.width/2+4px;y:166px;height:30px;text:"최종 그룹";}
+    Button {x:parent.width/2+4px;y:202px;width:parent.width/2 - 4px;label:Classification.destination;icon:"M3 6L8 11L13 6";trigger=>{Classification.overlay="merge-group";}}
+    Note {x:0px;y:252px;height:80px;wrap:word-wrap;text:Classification.merge-summary;color:Graphite.ink;}
+    Button {x:0px;y:parent.height - 44px;width:116px;label:"선택 변경";trigger=>{Classification.overlay="";}}
+    MainButton {x:parent.width - 148px;y:parent.height - 44px;width:148px;label:"통합";enabled:Classification.merge-summary!="";trigger=>{Classification.run("merge-characters",-1);}}
+}
+export component ClassificationDialog inherits Rectangle {
+    in property <[image]> images;
+    callback privacy();
+    background:#0009;
+    TouchArea {clicked=>{Classification.back();}scroll-event(_)=>{return accept;}}
+    keys:=FocusScope {width:0px;init=>{self.focus();}
+        key-pressed(e)=>{
+            if e.text==Key.Escape {Classification.back();return accept;}
+            if e.text==Key.F8 {root.privacy();return accept;}
+            return reject;
+        }
+    }
+    private property <bool> profile:Classification.mode=="character";
+    private property <bool> move:Classification.mode=="move";
+    private property <bool> saved:Promotion.done && !Promotion.saving;
+    changed saved=>{if saved {Classification.run("saved",-1);}}
+    private property <string> layer:Classification.overlay;
+    progress:=BusyDelay {active:Classification.busy || Promotion.busy;}
+    panel:=Rectangle {
+        width:min(parent.width - 32px,1216px);height:min(parent.height - 24px,752px);
+        border-radius:Graphite.dialog-radius;border-width:1px;border-color:Graphite.strong;background:Graphite.panel;
+        private property <length> rail:self.width<900px?122px:168px;
+        TouchArea {clicked=>{keys.focus();}scroll-event(_)=>{return accept;}}
+        Note {x:22px;y:0px;height:56px;text:"분류 관리";color:Graphite.ink;font-size:Graphite.heading;font-weight:650;}
+        Note {x:122px;y:0px;height:56px;width:parent.width - 328px;text:SeriesHub.name;font-size:Graphite.label;}
+        if root.profile && Promotion.editing:Button {x:parent.width - 164px;y:11px;width:102px;label:"설명 편집";enabled:root.layer=="";trigger=>{Promotion.description-input=Promotion.description;Promotion.layer="description";}}
+        Button {x:parent.width - 48px;y:11px;width:34px;label:"닫기";icon-only:true;icon:"M3 3L13 13 M3 13L13 3";background:self.highlighted?Graphite.hover:transparent;trigger=>{Classification.back();}}
+        Rectangle {y:56px;height:1px;background:Graphite.border;}
+        Rectangle {x:panel.rail;y:56px;height:parent.height - 56px;width:1px;background:Graphite.border;}
+        for title[i] in ["옮기기","캐릭터","그룹"]:Button {
+            x:10px;y:72px+i*44px;height:38px;width:panel.rail - 20px;label:title;
+            icon:i==0?"M2 5H14L11 2 M14 11H2L5 14":i==1?"M5 5A3 3 0 1 1 11 5A3 3 0 1 1 5 5 M2 14Q3 8 8 9Q13 8 14 14":"M1 4V2H6L8 4H15V14H1Z";
+            active:i==0?root.move:i==1?root.profile:Classification.mode=="groups";
+            background:self.active?Graphite.selected:self.highlighted?Graphite.hover:transparent;
+            enabled:root.layer=="" && (i!=0 || Classification.count>0);
+            trigger=>{Classification.run("tab",i);}
+        }
+        for p[i] in root.images:Rectangle {x:16px+i*32px;y:parent.height - 88px;width:30px;height:40px;clip:true;border-radius:Graphite.mark-radius;
+            Image {source:p;image-fit:cover;width:100%;height:100%;}
+        }
+        if Classification.count>0:Note {x:16px;y:parent.height - 44px;height:32px;font-size:Graphite.label;text:Classification.count+"장 선택";}
+        area:=Rectangle {
+            x:panel.rail+20px;y:73px;width:parent.width - self.x - 18px;height:parent.height - self.y - 82px;
+            private property <length> column:min(234px,self.width*0.31);
+            if root.move:TransferView {}
+            if Classification.mode=="groups":GroupView {}
+            if root.profile:Rectangle {
+                Button {x:0px;y:0px;width:area.column - 42px;label:Promotion.editing?Classification.edit-name:"새 캐릭터";icon:"M3 6L8 11L13 6";trigger=>{Classification.run("selector",-1);}}
+                Button {x:area.column - 36px;y:0px;width:36px;icon:"M8 2V14 M2 8H14";icon-only:true;label:"새 캐릭터";enabled:Promotion.editing;trigger=>{Classification.run("new",-1);}}
+                Details {x:0px;y:46px;width:area.column;height:parent.height - 46px;privacy=>{root.privacy();}}
+                Rectangle {x:area.column+16px;width:1px;background:Graphite.border;}
+                Selection {x:area.column+32px;width:parent.width - self.x;height:parent.height;}
+            }
+        }
+        Rectangle {x:panel.rail;y:parent.height - 66px;width:parent.width - self.x;height:1px;background:Graphite.border;}
+        footer:=Rectangle {
+            x:panel.rail+16px;y:parent.height - 64px;height:62px;width:parent.width - self.x - 16px;
+            if !root.profile && Classification.undo:Button {enabled:root.layer=="";x:0px;width:96px;label:"실행 취소";trigger=>{Classification.run("undo",-1);}}
+            Note {x:!root.profile && Classification.undo?106px:0px;width:max(0px,parent.width - self.x - (root.profile?(Promotion.editing?168px:254px):226px));height:56px;wrap:word-wrap;font-size:Graphite.label;
+                color:Classification.feedback!="" || (root.profile && Promotion.problem!="")?Graphite.orange:Graphite.secondary;
+                text:Classification.feedback!=""?Classification.feedback:progress.shown?"처리 중…":root.profile && Promotion.problem!=""?Promotion.problem:
+                    root.profile && Promotion.conflict?"같은 이름의 캐릭터가 있습니다.":root.profile && Promotion.editing?"연결 해제 "+Promotion.removed+"장 · 원본 유지":
+                    root.move && Classification.correcting && Classification.impact!=""?Classification.impact:root.profile && Classification.correcting?Classification.source+"에서 "+Promotion.count+"장 이동":"";}
+            if root.move:Button {enabled:root.layer=="";x:parent.width - 216px;width:128px;label:(Classification.stay?"✓  ":"")+"창 열어두기";checkable:true;active:Classification.stay;trigger=>{Classification.stay=!Classification.stay;}}
+            if !root.profile:Button {x:parent.width - 78px;width:78px;enabled:root.layer=="";label:"완료";trigger=>{Classification.run("close",-1);}}
+            if root.profile && !Promotion.editing:Button {x:parent.width - 244px;width:82px;label:"초기화";enabled:root.layer=="" && !Promotion.busy;trigger=>{Classification.run("clear-form",-1);}}
+            if root.profile:MainButton {x:parent.width - 154px;width:154px;enabled:root.layer=="" && Promotion.ready && !Promotion.busy && Promotion.name!="";
+                label:Promotion.conflict?(Promotion.editing?"통합 검토":"기존 캐릭터 선택"):Promotion.editing?"변경 사항 저장":Classification.count==0?"캐릭터 만들기":Classification.correcting?"만들고 옮기기":"만들고 추가";
+                trigger=>{if Promotion.conflict {Classification.run("duplicate",-1);} else {Promotion.run("submit",-1);}}}
+        }
+        if root.layer!="":Rectangle {
+            x:area.x - 10px;y:area.y - 8px;width:area.width+20px;height:area.height+16px;background:Graphite.panel;
+            TouchArea {clicked=>{Classification.back();}}
+            if root.layer=="selector":Rectangle {
+                Input {x:10px;y:6px;search:true;width:parent.width - 106px;hint:"캐릭터 검색";value<=>Classification.query;submit=>{Classification.run("enter",-1);}}
+                Button {x:parent.width - 84px;y:6px;width:74px;label:"닫기";trigger=>{Classification.back();}}
+                People {x:10px;y:56px;height:parent.height - 66px;width:parent.width - 16px;editing:true;}
+            }
+            if root.layer=="merge":Review {x:12px;y:8px;width:parent.width - 24px;height:parent.height - 16px;}
+            if root.layer=="dissolve" || root.layer=="confirm" || root.layer=="reset":Rectangle {
+                Note {x:22px;y:parent.height/2 - 106px;height:90px;width:parent.width - 44px;wrap:word-wrap;horizontal-alignment:center;
+                    text:root.layer=="reset"?"작성 중인 새 캐릭터를 초기화하고 작업 방식을 변경합니다.":root.layer=="dissolve"?Classification.origin+" 그룹을 해산합니다. 구성원은 그룹 없음으로 이동합니다. 그룹 기타의 이미지는 먼저 옮기십시오.":Classification.impact;}
+                Button {x:parent.width/2 - 122px;y:parent.height/2+12px;width:110px;label:"취소";trigger=>{Classification.back();}}
+                Button {x:parent.width/2+12px;y:parent.height/2+12px;width:110px;label:root.layer=="reset"?"초기화 후 변경":root.layer=="dissolve"?"그룹 해산":"정정 후 이동";trigger=>{Classification.run(root.layer=="reset"?"reset":root.layer=="dissolve"?"group-delete":"confirm",-1);}}
+            }
+            if root.layer=="dest" || root.layer=="merge-group":Rectangle {
+                Button {x:parent.width - 90px;y:0px;width:80px;label:"취소";trigger=>{Classification.overlay=root.layer=="dest"?"":"merge";}}
+                ListView {x:10px;y:44px;height:parent.height - 54px;width:parent.width - 20px;
+                    for g[i] in Classification.groups:Button {height:40px;width:parent.width;enabled:root.layer=="merge-group" || !g.chosen;
+                        label:g.name;trigger=>{Classification.run("destination",i);}}
+                }
+            }
+        }
+        if root.profile && Promotion.layer=="tile":TileMenu {}
+        if root.profile && Promotion.layer!="" && Promotion.layer!="tile":Sheet {privacy=>{root.privacy();}}
+        if Classification.writing:TouchArea {scroll-event(_)=>{return accept;}}
+    }
+}

@@ -1,5 +1,7 @@
 //! Check the mixed-media pilot separately from the all-image comparison.
 #[cfg(feature = "home-account")]
+mod classification;
+#[cfg(feature = "home-account")]
 mod manga;
 #[cfg(feature = "home-account")]
 mod tools;
@@ -96,7 +98,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
             return;
         }
         #[cfg(feature = "home-account")]
-        if std::env::var_os("LAKOMICS_CHECK_WORKS").is_some()
+        if std::env::var_os("LAKOMICS_CHECK_CLASSIFICATION").is_some()
+            || std::env::var_os("LAKOMICS_CHECK_WORKS").is_some()
             || std::env::var_os("LAKOMICS_CHECK_ARTISTS").is_some()
         {
             catalog_edits(app, &folder).await;
@@ -645,6 +648,8 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     db.execute_batch("PRAGMA journal_mode=WAL; SELECT count(*) FROM assets;")
         .unwrap();
     drop(fixture);
+    let classification_case = std::env::var_os("LAKOMICS_CHECK_CLASSIFICATION")
+        .map(|_| classification::prepare(&root, &db));
     app.set_media_filter(0);
     app.set_duration_filter(0);
     app.set_folder_id(Default::default());
@@ -662,6 +667,10 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         work_editor_check(app, folder).await;
         return;
     }
+    if let Some(case) = classification_case {
+        classification::check(app, folder, &db, case).await;
+        return;
+    }
     let folders = || {
         app.get_folders()
             .iter()
@@ -670,6 +679,7 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     };
     let first = folders()[0].id.clone();
     let second = folders()[1].id.clone();
+
     // A permanently open fixture writer would mask the Windows WAL cleanup
     // lock. Navigate as the last background writer closes in an edit session.
     #[cfg(windows)]
@@ -1720,6 +1730,13 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     })
     .await;
     capture(app, &folder.join("review-overview.jpg"));
+    o.invoke_review_list("similar".into());
+    wait_for(app, "Home series picker", || {
+        o.get_review_folders().row_count() > 0
+    })
+    .await;
+    capture(app, &folder.join("review-series.jpg"));
+    o.set_review_kind(Default::default());
     let started = Instant::now();
     super::desktop_check::click(app, 300., 170., slint::platform::PointerEventButton::Left);
     wait_for(app, "Home first review image", || {
@@ -1936,12 +1953,27 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     capture(app, &folder.join("series-sidebar.jpg"));
     let click =
         |x, y| super::desktop_check::click(app, x, y, slint::platform::PointerEventButton::Left);
-    // Series actions sit immediately before the fixed media switch.
+    let panel = app.global::<super::Classification>();
     click(880., 26.);
-    assert_eq!(hub.get_dialog(), "series-add");
-    capture(app, &folder.join("series-add.jpg"));
-    click(823., 104.);
-    assert_eq!(hub.get_dialog(), "group-create");
+    wait_for(app, "V3 character panel", || panel.get_opened() && promo.get_ready()).await;
+    assert_eq!(panel.get_mode(), "character");
+    promo.set_name("임시 이름".into());
+    panel.invoke_run("tab".into(), 2);
+    assert_eq!(panel.get_mode(), "groups");
+    panel.invoke_run("tab".into(), 1);
+    assert_eq!(promo.get_name(), "임시 이름");
+    panel.invoke_run("tab".into(), 2);
+    panel.set_create("주인공".into());
+    panel.invoke_run("group-create".into(), -1);
+    wait_for(app, "V3 group created", || !panel.get_busy()).await;
+    assert!(
+        panel.get_groups().iter().any(|g| g.name == "주인공"),
+        "{}",
+        panel.get_feedback()
+    );
+    assert!(promo.get_groups().iter().any(|name| name == "주인공"));
+    capture(app, &folder.join("classification-groups.jpg"));
+    panel.invoke_run("close".into(), -1);
     let group_ready_after_save = || {
         !hub.get_saving()
             && hub.get_dialog().is_empty()
@@ -1949,8 +1981,6 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
             && !app.get_series_loading()
             && app.get_folders_ready()
     };
-    commit(app, "주인공");
-    press(app, Key::Return);
     wait_for(app, "empty group", group_ready_after_save).await;
     let group = hub.get_groups().row_data(0).unwrap();
     // Before a first member joins, the bucket is the group's only destination.
@@ -1993,9 +2023,23 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     capture(app, &folder.join("series-scrolled.jpg"));
     app.invoke_scroll_to(0.);
     assert_eq!(app.get_grid_height(), expanded);
-    click(835., 26.);
-    assert_eq!(hub.get_dialog(), "series-organize");
-    capture(app, &folder.join("series-organize.jpg"));
+    hub.invoke_classify_batch(
+        slint::ModelRc::new(slint::VecModel::from(vec![0i32])),
+        "classify".into(),
+    );
+    wait_for(app, "V3 destinations", || panel.get_opened() && !panel.get_busy()).await;
+    assert_eq!(panel.get_mode(), "move");
+    assert!(
+        panel.get_people().row_count() > 0,
+        "{}",
+        panel.get_feedback()
+    );
+    capture(app, &folder.join("classification-move.jpg"));
+    panel.invoke_run("new".into(), -1);
+    wait_for(app, "V3 selection draft", || promo.get_ready()).await;
+    assert_eq!(promo.get_count(), 1);
+    capture(app, &folder.join("classification-character.jpg"));
+    panel.invoke_run("close".into(), -1);
     let group_ready = || {
         hub.get_cards()
             .iter()

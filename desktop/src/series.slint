@@ -73,6 +73,22 @@ export global SeriesHub {
         ask(name);
     }
     in property <[SeriesCard]> members;
+    out property <bool> large: !cross && members.length >= 20;
+    in-out property <string> peek-id;
+    in-out property <bool> over-chip;
+    in-out property <bool> over-people;
+    in-out property <[SeriesCard]> peek-people;
+    callback preview-group(string);
+    callback preview-art(int,int);
+    callback classify-batch([int],string);
+    public function reveal(id:string) {
+        if !large {return;}
+        over-chip=true;
+        if peek-id!=id { peek-id=id; preview-group(id); }
+    }
+    public function fold() {
+        peek-id="";over-chip=false;over-people=false;peek-people=[];
+    }
     in property <[SeriesOption]> groups;
     in property <[SeriesOption]> group-choices;
     in property <int> group-count;
@@ -221,10 +237,8 @@ export component SeriesToolbar inherits Rectangle {
     callback pick(int);
     callback shortcut(KeyEvent) -> EventResult;
     private property <[int]> parents:IndexTree.ancestors(folders,SeriesHub.series-key);
-    private property <bool> show-organize: SeriesHub.editable || SeriesHub.excluded > 0 || SeriesHub.filter == "excluded";
-    private property <bool> compose-here:SeriesHub.editable && self.width>500px && (!detail || SeriesHub.current.kind=="group");
     private property <bool> tools:detail && SeriesHub.current.kind=="character" && self.width>510px;
-    private property <length> right-edge: show-organize ? organize.x : SeriesHub.editable ? add.x : root.width;
+    private property <length> right-edge: SeriesHub.editable ? manage.x : root.width;
     private property <length> crumb-limit:min(174px,max(0px,(right-edge - (home-crumb.visible ? 324px : 212px))/max(1, (ancestor.visible ? 1 : 0) + (series.visible ? 1 : 0) + (group.visible ? 1 : 0))));
     home-crumb := SeriesCrumb {
         x:16px;visible:root.width>660px && !root.compact;limit:112px;
@@ -255,53 +269,21 @@ export component SeriesToolbar inherits Rectangle {
     }
     title := Text {
         x:root.detail && root.compact ? 40px : group.x + group.width + 4px;
-        width:min(self.preferred-width,max(0px,right-edge - self.x - (root.tools || root.compose-here ? 146px : 40px) - count.width));
+        width:min(self.preferred-width,max(0px,right-edge - self.x - (root.tools ? 46px : 12px)));
         text:root.name; font-size:Graphite.heading; font-weight:650; color:Graphite.ink; overflow:elide; vertical-alignment:center;
     }
-    count := Text {
-        x:title.x + title.width + 6px;
-        text:root.count < 0 || root.width < 430px ? "" : SeriesHub.directory ? SeriesHub.member-count+"명" : SeriesHub.number(root.count) + "장";
-        width:self.preferred-width; color:Graphite.muted; font-size:Graphite.meta; vertical-alignment:center;
-    }
-    Action {
-        x:count.x + count.width + (root.tools ? 96px : root.compose-here ? 108px : 4px); y:12px; width:28px; height:Graphite.tool-height;
-        label:!root.detail || SeriesHub.current.kind == "extras" ? "시리즈 더보기" : SeriesHub.current.kind == "group" ? "그룹 더보기" : "캐릭터 더보기";
-        icon:"M2 8H4 M7 8H9 M12 8H14"; icon-only:true; busy:!root.available;
-        trigger=>{if !root.detail || SeriesHub.current.kind=="extras" {SeriesHub.ask("series");} else {SeriesHub.manage(SeriesHub.current);}}
-        shortcut(e)=>{root.shortcut(e)}
-    }
-    if root.compose-here: Action {
-        x:count.x + count.width + 6px;y:12px;width:98px;height:Graphite.tool-height;
-        label:"새 캐릭터";busy:!root.available;icon:"M8 2V14 M2 8H14";
-        trigger=>{SeriesHub.compose(false);}shortcut(e)=>{root.shortcut(e)}
-    }
     if root.tools:Action {
-        x:count.x + count.width + 4px;y:12px;width:30px;height:Graphite.tool-height;
+        x:title.x + title.width + 4px;y:12px;width:30px;height:Graphite.tool-height;
         label:"좋아하는 인물";icon-only:true;checkable:true;active:SeriesHub.is-loved(SeriesHub.loved,SeriesHub.current.id);
         icon:"M8 14L2 8C-2 2 5 0 8 4C11 0 18 2 14 8Z";
         trigger=>{SeriesHub.toggle-love(SeriesHub.current.id);}
     }
-    if root.tools && SeriesHub.editable:Action {
-        x:count.x + count.width + 36px;y:12px;width:58px;height:Graphite.tool-height;
-        label:"편집";trigger=>{SeriesHub.revise(SeriesHub.current.id);}
-    }
-    organize := Action {
-        visible:root.show-organize;
-        x:SeriesHub.editable ? add.x - self.width - 6px : root.width - self.width;
-        y:10px; height:32px;
-        width:root.show-organize ? 32px : 0px;
-        label:"시리즈 정리"; icon-only:true;
-        icon:"M1 9L3 3H13L15 9V13H1Z M1 9H5L6 11H10L11 9H15";
-        active:SeriesHub.dialog=="series-organize"; busy:!root.available;
-        trigger=>{SeriesHub.popup("series-organize",self.absolute-position.x+self.width,self.absolute-position.y+self.height);}
-        shortcut(e)=>{root.shortcut(e)}
-    }
-    add := Action {
-        visible:SeriesHub.editable;
-        width:SeriesHub.editable ? 32px : 0px; x:root.width - self.width;
-        y:10px; height:32px; label:"시리즈에 추가"; icon-only:true;
-        icon:"M8 2V14 M2 8H14"; active:SeriesHub.dialog=="series-add"; busy:!root.available;
-        trigger=>{SeriesHub.popup("series-add",self.absolute-position.x+self.width,self.absolute-position.y+self.height);}
+    manage := Action {
+        visible:SeriesHub.editable; x:root.width - self.width; y:10px;
+        width:root.width < 240px ? 32px : 108px; height:32px;
+        label:"분류 관리";icon-only:root.width < 240px;busy:!root.available;
+        icon:"M1 4V2H6L8 4H15V14H1Z";background:self.highlighted?Graphite.hover:Graphite.control;
+        trigger=>{SeriesHub.classify-batch(root.selection,"open");}
         shortcut(e)=>{root.shortcut(e)}
     }
 }
@@ -527,7 +509,7 @@ export component SeriesShelf inherits Rectangle {
     private property <bool> show-undo: SeriesHub.can-undo && SeriesHub.editable;
     private property <[int]> children: SeriesHub.at-root && has-heading ? SeriesHub.folder-indices(folders, SeriesHub.folder-ids) : [];
     private property <int> card-count: SeriesHub.deck.length + children.length;
-    private property <bool> has-cards: has-heading && (card-count > 0 || SeriesHub.staging);
+    private property <bool> has-cards: !SeriesHub.large && has-heading && (card-count > 0 || SeriesHub.staging);
     private property <bool> can-expand-two: card-count * stride - 10px > viewport;
     private property <int> effective-rows: !has-cards ? 0
         : (SeriesHub.shelf-rows == 2 || (current.kind=="group" && SeriesHub.shelf-rows>0 && card-count>floor(viewport / stride))) ? (can-expand-two ? 2 : 1)
@@ -535,7 +517,7 @@ export component SeriesShelf inherits Rectangle {
     private property <int> row-count: effective-rows == 2 ? 2 : 1;
     private property <int> col-count: effective-rows == 2 ? ceil(card-count / 2) : card-count;
     private property <length> row-pitch: 96px;
-    private property <bool> show-groups: SeriesHub.at-root && !SeriesHub.cross && SeriesHub.groups.length>0 && SeriesHub.shelf-rows>0;
+    private property <bool> show-groups: !SeriesHub.cross && SeriesHub.groups.length>0 && !excluded-active && (SeriesHub.large || (SeriesHub.at-root && SeriesHub.shelf-rows>0));
     private property <length> bar-height: show-groups ? 86px : 44px;
     private property <bool> person: current.kind=="character";
     private property <bool> paired: SeriesHub.together!="";
@@ -584,7 +566,7 @@ export component SeriesShelf inherits Rectangle {
     private property <bool> listing: SeriesHub.directory;
     changed listing => { if !listing { load(); } }
     changed range => { load(); }
-    changed shelf-scope => { suggestion-scroll = 0px; scroll = 0px; cursor = 0; drag.cancel(); }
+    changed shelf-scope => { SeriesHub.fold(); suggestion-scroll = 0px; scroll = 0px; cursor = 0; drag.cancel(); }
     changed effective-rows => { scroll = clamp(scroll, 0px, limit); drag.cancel(); }
     changed safe-only => { drag.cancel(); }
     changed ready => { if !ready { drag.cancel(); } }
@@ -725,11 +707,6 @@ export component SeriesShelf inherits Rectangle {
                     busy:!root.ready; trigger=>{SeriesHub.back();}
                     shortcut(e)=>{root.shortcut(e)}
                 }
-                if !root.person && root.viewport>470px && SeriesHub.editable && !root.excluded-active && !SeriesHub.at-root && root.current.kind=="extras": Action {
-                    label:"새 캐릭터"; width:104px; busy:!root.ready;
-                    icon:"M8 2V14 M2 8H14";trigger=>{SeriesHub.compose(false);}
-                    shortcut(e)=>{root.shortcut(e)}
-                }
             }
             if root.has-cards: Action {
                 x:parent.width - 30px; y:7px; width:30px; height:28px;
@@ -745,17 +722,34 @@ export component SeriesShelf inherits Rectangle {
         content-height:self.height;content-width:max(self.width,SeriesHub.groups.length*116px);
         for group[i] in SeriesHub.groups: Rectangle {
             x:i*116px;y:1px;width:110px;height:32px;border-radius:16px;
-            background:root.into-group==i ? Graphite.selected : over.has-hover ? Graphite.hover : Graphite.control;
+            background:root.into-group==i || (SeriesHub.large && group.id==SeriesHub.selected-group) ? Graphite.selected : self.pointed ? Graphite.hover : Graphite.control;
             accessible-role:button;accessible-label:group.name+" 그룹 열기";
             accessible-action-default=>{SeriesHub.select("group",group.id);}
-            Rectangle {x:4px;y:4px;width:24px;height:24px;clip:true;border-radius:12px;background:Graphite.bg;
+            if !SeriesHub.large:Rectangle {x:4px;y:4px;width:24px;height:24px;clip:true;border-radius:12px;background:Graphite.bg;
                 if SeriesHub.cards[i].cover.width>0: Image {source:SeriesHub.cards[i].cover;width:100%;height:100%;image-fit:cover;}
             }
-            Text {x:34px;width:68px;vertical-alignment:center;font-size:Graphite.label;color:Graphite.ink;overflow:elide;text:group.name;}
+            Text {x:SeriesHub.large?6px:34px;width:SeriesHub.large?98px:68px;vertical-alignment:center;
+                horizontal-alignment:SeriesHub.large?center:left;font-size:Graphite.label;color:Graphite.ink;overflow:elide;text:group.name;}
+            private property <bool> pointed: over.has-hover || tab.has-focus;
+            changed pointed => {
+                if self.pointed && root.ready { SeriesHub.reveal(group.id); }
+                else if SeriesHub.peek-id==group.id {SeriesHub.over-chip=false;}
+            }
+            tab:=FocusScope {
+                key-pressed(e)=>{
+                    if e.text==Key.Return || e.text==Key.Space {SeriesHub.select("group",group.id);return accept;}
+                    if e.text==Key.Escape {SeriesHub.fold();return accept;}
+                    return root.shortcut(e);
+                }
+            }
             over:=TouchArea {
                 mouse-cursor:pointer;
-                clicked=>{if root.navigable {SeriesHub.select("group",group.id);}}
-                pointer-event(e)=>{if root.ready && e.button==PointerEventButton.right && e.kind==PointerEventKind.down {SeriesHub.edit(SeriesHub.cards[i]);}}
+                moved=>{if root.ready {SeriesHub.reveal(group.id);}}
+                clicked=>{if root.navigable {SeriesHub.fold();SeriesHub.select("group",group.id);}}
+                pointer-event(e)=>{if root.ready && e.button==PointerEventButton.right && e.kind==PointerEventKind.down {
+                    if SeriesHub.large {SeriesHub.classify-batch([],"group:"+group.id);}
+                    else {SeriesHub.edit(SeriesHub.cards[i]);}
+                }}
                 scroll-event(e)=>{chips.content-x=clamp(chips.content-x+e.delta-x+e.delta-y,chips.width - chips.content-width,0px);return accept;}
             }
         }
@@ -1111,15 +1105,13 @@ export component SeriesDialog inherits Rectangle {
     private property <bool> show-submit:authorized && (confirm || adding || settings || op == "description");
     private property <length> selection-menu-height: 42px + 9px + 8px +
         (selection-ok(0) ? 32px : 46px) + (selection-ok(1) ? 32px : 46px) +
-        (selection-ok(2) ? 32px : 46px) + (selection-ok(3) ? 32px : 46px) +
-        (selection-ok(4) ? 32px : 46px) + 8px;
+        (selection-ok(2) ? 32px : 46px) + (selection-ok(3) ? 32px : 46px) + 8px;
     background:root.selection ? transparent : root.inspector || root.group-editor ? #00000040 : #00000080;
     pure function selection-ok(i:int) -> bool {
         if !SeriesHub.editable || safe-only || !root.has-selection { return false; }
         if i == 0 { return SeriesHub.selection-count <= 200; }
         if i == 1 { return SeriesHub.members.length > 0; }
         if i == 2 { return SeriesHub.selection-count == 1 && SeriesHub.members.length > 0; }
-        if i == 3 { return SeriesHub.selection-count == 1; }
         return true;
     }
     pure function selection-reason(i:int) -> string {
@@ -1132,7 +1124,6 @@ export component SeriesDialog inherits Rectangle {
             if SeriesHub.members.length == 0 { return "등록된 캐릭터 없음"; }
             if SeriesHub.selection-count != 1 { return "1장 선택 시 가능"; }
         }
-        if i == 3 && SeriesHub.selection-count != 1 { return "1장 선택 시 가능"; }
         return "";
     }
     function selection-run(i:int) {
@@ -1140,7 +1131,6 @@ export component SeriesDialog inherits Rectangle {
         if i == 0 { SeriesHub.compose(true); }
         else if i == 1 { SeriesHub.ask("reference-add"); }
         else if i == 2 { SeriesHub.ask("thumbnail"); }
-        else if i == 3 { root.send("hero", "", "selected"); }
         else { root.send(SeriesHub.filter == "excluded" ? "include" : "exclude", "", ""); }
     }
     function dismiss() {
@@ -1316,11 +1306,6 @@ export component SeriesDialog inherits Rectangle {
         }
         if root.series: Rectangle {
             x:20px; y:54px; width:parent.width - 40px; height:165px;
-            Rectangle {
-                y:0px; x:0px; width:78px; height:104px; background:Graphite.surface; border-radius:Graphite.mark-radius; clip:true;
-                if SeriesHub.hero.width > 0: Image {source:SeriesHub.hero; image-fit:cover; width:100%;height:100%;}
-                if SeriesHub.hero.width <= 0: Text {text:"히어로"; font-size:Graphite.label; color:Graphite.muted;vertical-alignment:center;horizontal-alignment:center;}
-            }
             Text {x:92px; y:4px; width:parent.width - 92px; height:24px; text:SeriesHub.name;
                 font-weight:600; color:Graphite.ink; vertical-alignment:center; overflow:elide;}
             Text {x:92px; y:34px; width:parent.width - 92px; height:24px; color:Graphite.secondary; overflow:elide;
@@ -1328,9 +1313,6 @@ export component SeriesDialog inherits Rectangle {
             SeriesButton {x:92px; y:68px; width:136px; label:SeriesHub.auto-classify ? "자동 분류 켜짐" : "자동 분류 꺼짐";
                 checkable:true; active:SeriesHub.auto-classify; enabled:SeriesHub.editable;
                 trigger=>{root.send(SeriesHub.auto-classify ? "auto-off" : "auto-on","","");} shortcut(e)=>{root.handle(e)}}
-            SeriesButton {x:234px; y:68px; width:108px; label:"히어로 해제";
-                enabled:SeriesHub.editable && SeriesHub.hero.width>0;
-                trigger=>{root.send("hero","","");} shortcut(e)=>{root.handle(e)}}
             Rectangle {y:114px; height:1px; background:Graphite.border;}
             SeriesButton {x:0px; y:124px; width:132px; label:"시리즈 등록 해제"; enabled:SeriesHub.editable;
                 trigger=>{root.send("unregister-preview","","");} shortcut(e)=>{root.handle(e)}}
@@ -1343,11 +1325,10 @@ export component SeriesDialog inherits Rectangle {
                 {label:"캐릭터 만들기",icon:"M5 5A3 3 0 1 1 11 5A3 3 0 1 1 5 5 M2 14Q3 9 8 9Q13 9 14 14"},
                 {label:"레퍼런스에 추가",icon:"M2 3H14V13H2Z M5 8H11 M8 5V11"},
                 {label:"캐릭터 대표 이미지로",icon:"M2 3H14V13H2Z M5 6A1 1 0 1 0 7 6A1 1 0 1 0 5 6 M3 12L7 8L10 11L12 9L14 12"},
-                {label:"시리즈 히어로 이미지로",icon:"M8 1L10 6L15 6.5L11 10L12.5 15L8 12L3.5 15L5 10L1 6.5L6 6Z"},
                 {label:SeriesHub.filter == "excluded" ? "분류 제외 해제" : "분류에서 제외",icon:"M8 2A6 6 0 1 0 8 14A6 6 0 1 0 8 2 M4 4L12 12"}
             ]: VerticalLayout {
                 spacing:0px;
-                if i == 4: Rectangle {
+                if i == 3: Rectangle {
                     height:9px;
                     Rectangle {x:4px;y:4px;width:parent.width - 8px;height:1px;background:Graphite.border;}
                 }
@@ -1744,4 +1725,51 @@ export component SeriesDialog inherits Rectangle {
             trigger=>{root.apply();} shortcut(e)=>{root.handle(e)}
         }
     }
+}
+
+
+export component SeriesPeek inherits Rectangle {
+    height:108px; background:Graphite.panel; border-radius:Graphite.frame-radius;
+    border-width:1px;border-color:Graphite.strong;
+    Timer {interval:190ms;running:!SeriesHub.over-chip && !SeriesHub.over-people;triggered=>{SeriesHub.fold();}}
+    private property <string> group:SeriesHub.peek-id;
+    changed group=>{list.content-x=0px;root.load();}
+    private property <int> first:max(0,floor(-list.content-x/84px));
+    private property <int> stop:min(SeriesHub.peek-people.length,first+ceil(list.width/84px)+1);
+    function load(){SeriesHub.preview-art(first,stop);}
+    init=>{load();}
+    changed first=>{load();}
+    changed stop=>{load();}
+    if SeriesHub.peek-people.length==0:Text {text:"그룹에 등록된 인물 없음";color:Graphite.muted;horizontal-alignment:center;vertical-alignment:center;}
+    list:=Flickable {
+        x:10px;y:4px;width:parent.width - 20px;height:100px;content-height:self.height;
+        content-width:max(self.width,SeriesHub.peek-people.length*84px);
+        for n in max(0,root.stop - root.first):Rectangle {
+            private property <int> index:root.first+n;
+            private property <SeriesCard> person:SeriesHub.peek-people[index];
+            x:index*84px;width:82px;height:98px; border-radius:Graphite.control-radius;
+            background:hit.highlighted || root.hover-index==index ? Graphite.hover : transparent;
+            Rectangle {x:11px;y:6px;height:60px;width:60px;clip:true;border-radius:10px;background:Graphite.surface;
+                if person.cover.width>0:Image {source:person.cover;width:100%;height:100%;image-fit:cover;}
+            }
+            Text {y:69px;height:23px;text:person.name;color:Graphite.ink;horizontal-alignment:center;overflow:elide;font-size:Graphite.label;}
+            hit:=Action {label:person.name;icon-only:true;background:transparent;width:100%;height:100%;
+                trigger=>{let id=person.id;SeriesHub.fold();SeriesHub.select("character",id);}
+                context-action=>{let id=person.id;SeriesHub.fold();SeriesHub.revise(id);}
+            }
+        }
+    }
+    detector:=TouchArea {
+        mouse-cursor:pointer;
+        clicked=>{
+            let i=floor((self.mouse-x - 10px - list.content-x)/84px);
+            if i>=0 && i<SeriesHub.peek-people.length {
+                let id=SeriesHub.peek-people[i].id;SeriesHub.fold();SeriesHub.select("character",id);
+            }
+        }
+        scroll-event(e)=>{list.content-x=clamp(list.content-x+e.delta-x+e.delta-y,list.width - list.content-width,0px);return accept;}
+    }
+    private property <int> hover-index:detector.has-hover?floor((detector.mouse-x - 10px - list.content-x)/84px):-1;
+    private property <bool> hovered:detector.has-hover;
+    changed hovered=>{SeriesHub.over-people=hovered;}
 }

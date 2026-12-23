@@ -90,6 +90,83 @@ fn group_options(root: &Path, series: &str) -> Result<Vec<Value>> {
     }
     Ok(groups)
 }
+#[cfg(feature = "home-account")]
+fn review_series(root: &Path) -> Result<Vec<(String, String)>> {
+    let (db, _guards) = crate::library::account_connection(root).ok_or(STALE)?;
+    let mut query = db
+        .prepare(
+            "SELECT c.id,c.name FROM character_series s
+             JOIN classification_entries c ON c.id=s.classification_id
+             WHERE NOT EXISTS (SELECT 1 FROM classification_containers WHERE classification_id=c.id)
+             ORDER BY c.name COLLATE NOCASE,c.id",
+        )
+        .map_err(|_| STALE)?;
+    let rows = query
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .map_err(|_| STALE)?;
+    rows.collect::<rusqlite::Result<_>>().map_err(|_| STALE)
+}
+
+#[cfg(feature = "home-account")]
+fn attach_review_picker(app: &Trial, root: Option<PathBuf>) {
+    let review = app.global::<Organizer>();
+    let weak = app.as_weak();
+    review.on_review_list(move |kind| {
+        let app = weak.unwrap();
+        let ui = app.global::<Organizer>();
+        ui.set_review_kind(kind.clone());
+        ui.set_review_folders(Default::default());
+        ui.set_review_note(Default::default());
+        let weak = app.as_weak();
+        let root = root.clone();
+        // The review dialog can already own the library writer. This
+        // picker needs only the registered series, without asset counts.
+        let (tx, rx) = futures_channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(root.as_deref().ok_or(STALE).and_then(review_series));
+        });
+        slint::spawn_local(async move {
+            let result = rx.await.unwrap_or(Err(STALE));
+            let Some(app) = weak.upgrade() else { return };
+            let ui = app.global::<Organizer>();
+            if app.get_private_mode() || ui.get_review_kind() != kind {
+                return;
+            }
+            match result {
+                Ok(rows) => {
+                    let folders: Vec<_> = rows
+                        .into_iter()
+                        .map(|(id, name)| OrganizeOption { name: name.into(), detail: id.into() })
+                        .collect();
+                    if folders.is_empty() {
+                        ui.set_review_note("등록된 시리즈 없음".into());
+                    }
+                    ui.set_review_folders(ModelRc::new(VecModel::from(folders)));
+                }
+                Err(msg) => ui.set_review_note(msg.into()),
+            }
+        })
+        .unwrap();
+    });
+    let weak = app.as_weak();
+    review.on_review_at(move |kind, id, name| {
+        let app = weak.unwrap();
+        if app.get_private_mode() || app.get_safe_only() || app.get_loading() {
+            return;
+        }
+        app.global::<Organizer>().invoke_dismiss();
+        if kind == "similar" {
+            let ui = app.global::<crate::Similarity>();
+            ui.set_series_filter(id);
+            ui.set_scope_name(name);
+            app.invoke_show_cleanup(1);
+        } else if !id.is_empty() {
+            app.global::<crate::SeriesHub>().set_requested("excluded".into());
+            app.invoke_visit(2, id, name);
+        }
+    });
+}
+
 fn decision_name(row: &Value) -> &'static str {
     match text(row, "decision") {
         "accepted" => "맞음",
@@ -1285,6 +1362,8 @@ impl Controller {
         self.state.borrow().present(app, Images::default());
         ui.set_problem(Default::default());
         ui.set_name(Default::default());
+        ui.set_review_kind(Default::default());
+        ui.set_review_folders(Default::default());
         ui.set_sections(Default::default());
         ui.set_tiles(Default::default());
         ui.set_covers(Default::default());
@@ -1538,6 +1617,8 @@ pub fn attach(
     writer: impl Fn() -> Option<Arc<Editor>> + 'static,
     held: Lease,
 ) {
+    #[cfg(feature = "home-account")]
+    attach_review_picker(app, root.clone());
     let control = Rc::new(Controller {
         root,
         writer: Box::new(writer),

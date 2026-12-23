@@ -319,11 +319,11 @@ export component Toolbar inherits Rectangle {
     }
     media-box := MediaSwitch {
         visible: !root.overview && !root.hide-media;
-        x: options.x - (root.library ? 40px : 6px) - self.width; y: 9px;
+        x: options.x - (root.library && !root.custom-title ? 40px : 6px) - self.width; y: 9px;
         available: root.available; loading: root.loading || root.media-busy; media: root.media;
         select-media(i) => { root.select-media(i); }
     }
-    if root.library && !root.overview: Action {
+    if root.library && !root.overview && !root.custom-title: Action {
         x:options.x - 34px;y:12px;width:30px;height:Graphite.tool-height;label:"통합 검색 Ctrl+Q";
         icon-only:true;icon:"M2 7A5 5 0 1 0 12 7A5 5 0 1 0 2 7 M11 11L15 15";trigger=>{root.global-search();}
     }

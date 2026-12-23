@@ -90,7 +90,7 @@ mod implementation {
             format!("{}  ·  {format}", details::size(item.byte_size)),
         ]
     }
-    fn load(root: &Path) -> Result<(Option<Pair>, Option<ImageSimilarityScan>)> {
+    fn load(root: &Path, scope: &str) -> Result<(Option<Pair>, Option<ImageSimilarityScan>)> {
         let root = library::local_root(root).map_err(|_| READ)?;
         let (mut db, _guards) = library::account_connection(&root).ok_or(READ)?;
         let tx = db.transaction().map_err(|_| READ)?;
@@ -98,10 +98,16 @@ mod implementation {
         let pairs = library::review_pairs();
         let sql = format!(
             "SELECT r.id, r.review_kind='historical', a.id, b.id, count(*) OVER()
-                           {pairs} ORDER BY r.created_at,r.id LIMIT 1"
+                           {pairs} AND (?1='' OR EXISTS(
+              WITH RECURSIVE scope(id) AS (
+                SELECT ?1 UNION SELECT c.id FROM classification_entries c JOIN scope s ON s.id=c.parent_id
+                WHERE NOT EXISTS(SELECT 1 FROM character_series child WHERE child.classification_id=c.id)
+              ) SELECT 1 FROM asset_classifications ac JOIN scope ON scope.id=ac.classification_id
+                WHERE ac.asset_id IN (a.id,b.id)
+            )) ORDER BY r.created_at,r.id LIMIT 1"
         );
         let found = tx
-            .query_row(&sql, [], |r| {
+            .query_row(&sql, [scope], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, bool>(1)?,
@@ -272,8 +278,9 @@ mod implementation {
             let ticket = epoch.fetch_add(1, Ordering::Relaxed) + 1;
             let weak = app.as_weak();
             ui.set_busy(true);
+            let scope = ui.get_series_filter().to_string();
             std::thread::spawn(move || {
-                let data = load(&path);
+                let data = load(&path, &scope);
                 let _ = weak.upgrade_in_event_loop(move |app| {
                     if epoch.load(Ordering::Relaxed) != ticket {
                         return;

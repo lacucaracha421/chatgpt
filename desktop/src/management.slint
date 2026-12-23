@@ -317,8 +317,8 @@ export component ManagementLayer inherits Rectangle {
                 x: 31px; width: parent.width - 39px; font-size: Graphite.body; font-weight: 500; overflow: elide;
                 color: item == "delete" ? Graphite.danger : Graphite.ink; vertical-alignment: center;
                 text: item == "make-character" ? "캐릭터로 만들기" : item == "organize-group" ? "그룹으로 정리" :
-                    item == "register" ? "시리즈로 등록" : item == "series" ? "시리즈 열기" : item == "create" ? root.child : item == "rename" ? "이름 바꾸기" : item == "move" ? root.noun + " 이동" :
-                    item == "appearance" ? "아이콘 및 색상" : item == "delete" ? "삭제" : item == "pin" ? "고정" :
+                    item == "register" ? "시리즈로 등록" : item == "series" ? "시리즈 열기" : item == "create" ? root.child : item == "rename" ? "이름 변경" : item == "move" ? root.noun + " 이동" :
+                    item == "appearance" ? "아이콘 및 색상" : item == "delete" ? "삭제" : item == "pin" ? "상단에 고정" :
                     item == "unpin" ? "고정 해제" : item == "container" ? "분류함으로 쓰기" : "분류함 해제";
             }
             menu-hit := TouchArea {mouse-cursor: pointer; moved => {root.cursor = i;} clicked => {Management.action(item);}}

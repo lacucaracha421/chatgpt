@@ -98,6 +98,12 @@ Set `LAKOMICS_CHECK_ARTISTS=1` for the artist path in `--pc-check`.
 The generated catalog checks member counts, splitting a merged account,
 the resulting merge dismissal and removing a direct assignment.
 
+Set `LAKOMICS_CHECK_CLASSIFICATION=1` for the Assets management path in
+`--pc-check`. Its generated series has 20 characters. The check follows
+the pointer from a group into its members, verifies the gallery height,
+switches between a new character draft and group selection, then moves
+an image and checks the restored link after undo.
+
 Set `LAKOMICS_CHECK_REVIEWS=1` for the Home classification path in
 `--pc-check`. It measures opening the list, judging the final image,
 pressing Enter to return to the updated list and returning to Home.

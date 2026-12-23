@@ -277,6 +277,7 @@ fn present_with_art(app: &Trial, state: &State, prior: &Series) {
 
 #[derive(Clone, Copy)]
 enum Art {
+    Peek(usize),
     Cover(usize, usize, usize),
     Reference(usize),
     Hero,
@@ -288,7 +289,7 @@ fn decode(app: &Trial, state: &State, work: Vec<(Art, Item)>) {
     let weak = app.as_weak();
     let owner = state.owner.clone();
     let safe = state.safe;
-    let shelf = matches!(work.first(), Some((Art::Cover(..), _)));
+    let shelf = matches!(work.first(), Some((Art::Cover(..) | Art::Peek(_), _)));
     let version = if shelf {
         state.window.clone()
     } else {
@@ -345,6 +346,13 @@ fn decode(app: &Trial, state: &State, work: Vec<(Art, Item)>) {
                                         }
                                         row.mosaic.set_row_data(slot, image);
                                     }
+                                    cards.set_row_data(i, row);
+                                }
+                            }
+                            Art::Peek(i) if ui.get_filter().as_str() == scope => {
+                                let cards = ui.get_peek_people();
+                                if let Some(mut row) = cards.row_data(i) {
+                                    row.cover = image;
                                     cards.set_row_data(i, row);
                                 }
                             }
@@ -1320,6 +1328,36 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
     });
     let (weak, state) = (app.as_weak(), shared.clone());
     let path = library.root.clone();
+    let peek_app = app.as_weak();
+    app.global::<SeriesHub>().on_preview_group(move |id| {
+        let app = peek_app.unwrap();
+        let hub = app.global::<SeriesHub>();
+        hub.set_peek_people(rows(hub.get_members().iter().filter(|m| m.group_id == id)));
+    });
+    let peek_app = app.as_weak();
+    let peek = shared.clone();
+    ui.on_preview_art(move |first, end| {
+        let app = peek_app.unwrap();
+        if app.get_private_mode() {
+            return;
+        }
+        let st = peek.borrow();
+        let hub = app.global::<SeriesHub>();
+        st.window.fetch_add(1, Ordering::Relaxed);
+        let work = hub
+            .get_peek_people()
+            .iter()
+            .enumerate()
+            .take(end.max(0) as usize)
+            .skip(first.max(0) as usize)
+            .filter(|(_, c)| c.cover.size().width == 0)
+            .filter_map(|(i, c)| {
+                let entry = st.data.entries.iter().find(|e| e.id == c.id.as_str())?;
+                Some((Art::Peek(i), entry.covers.first()?.clone()))
+            })
+            .collect();
+        decode(&app, &st, work);
+    });
     ui.on_visible_range(move |first, end| {
         let app = weak.unwrap();
         if app.get_private_mode() {

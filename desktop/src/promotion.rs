@@ -85,7 +85,7 @@ fn allowed(app: &Trial) -> bool {
 }
 
 type Pixels = slint::SharedPixelBuffer<slint::Rgb8Pixel>;
-fn thumb(root: &Path, id: &str, full: bool) -> Option<Pixels> {
+pub(crate) fn thumb(root: &Path, id: &str, full: bool) -> Option<Pixels> {
     let item = crate::library::refresh(root, id).ok()??;
     let decode = |original| image::load_from_memory(&item.bytes(original).ok()?).ok();
     let picture = if full {
@@ -112,6 +112,7 @@ impl Dialog {
         self.draft.take();
         let ui = app.global::<Promotion>();
         ui.set_open(false);
+        ui.set_correction(Default::default());
         ui.set_tiles(Default::default());
         ui.set_pool(Default::default());
         ui.set_groups(Default::default());
@@ -813,6 +814,30 @@ pub fn attach(
             name.to_string(),
             false,
         );
+    });
+    let (weak, d) = (app.as_weak(), owner.clone());
+    ui.on_reset_form(move || d.clear(&weak.unwrap()));
+    let (weak, d) = (app.as_weak(), owner.clone());
+    ui.on_update_groups(move |groups| {
+        let app = weak.unwrap();
+        let ui = app.global::<Promotion>();
+        let mut draft = d.draft.borrow_mut();
+        let Some(group) = draft.groups.get(ui.get_group_index() as usize).cloned() else {
+            return;
+        };
+        let Ok(groups) = serde_json::from_str::<Value>(&groups) else {
+            return;
+        };
+        let new_group = ui.get_new_group();
+        draft.group = group;
+        draft.info["groups"] = groups;
+        if !list(&draft.info, "groups").iter().any(|g| g["id"] == draft.group) {
+            draft.group.clear();
+        }
+        if let Err(problem) = draft.pick_series(&ui) {
+            ui.set_problem(problem.into());
+        }
+        ui.set_new_group(new_group);
     });
     ui.on_duplicate(|name, existing| existing.iter().any(|n| n.eq_ignore_ascii_case(name.trim())));
     let (weak, d) = (app.as_weak(), owner.clone());

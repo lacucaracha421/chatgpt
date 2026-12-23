@@ -61,13 +61,15 @@ import { Discovery, DiscoveryTile, DiscoveryDialog } from "discovery.slint";
 export { Discovery, DiscoveryTile }
 import { HomeDiscovery, HomeDiscoveryItem, LinkChoice, HomeDiscoveryDialog } from "home_discovery.slint";
 export { HomeDiscovery, HomeDiscoveryItem, LinkChoice }
+import { Classification, ClassPerson, ClassificationDialog } from "classification.slint";
+export { Classification, ClassPerson }
 import { Promotion, PromotionTile, PromotionDialog } from "promotion.slint";
 export { Promotion, PromotionTile }
 import { ArtistSource, ArtistLink, StyleImage, ArtistHub, ArtistStrip, ArtistDialog } from "artists.slint";
 import { ViewerActions, ViewerLine } from "viewer_actions.slint";
 export { ArtistSource, ArtistLink, StyleImage, ArtistHub, ViewerActions, ViewerLine }
 import { AssetActions, AssetBar, AssetMenu, AssetDialog } from "asset_actions.slint";
-import { SeriesHub, SeriesCard, SeriesOption, RosterRow, SeriesShelf, SeriesDialog, SeriesToolbar, SeriesMenu, GroupPictures } from "series.slint";
+import { SeriesHub, SeriesCard, SeriesOption, RosterRow, SeriesPeek, SeriesShelf, SeriesDialog, SeriesToolbar, SeriesMenu, GroupPictures } from "series.slint";
 export { SeriesHub, SeriesCard, SeriesOption, RosterRow }
 import { People } from "people.slint";
 import { FolderShelf } from "folder_shelf.slint";
@@ -988,6 +990,12 @@ export component Trial inherits Window {
         else if op == "all" {select-page();}
         else if op == "refresh" {folders-ready = false; request-counts(); reload-assets();}
         else if op == "compare-video" {show-cleanup(2);}
+        else if in-series && SeriesHub.editable && (op=="classify" || op=="quick-extra" || op=="extra" || op=="group-extra") {SeriesHub.classify-batch(rows,op);}
+        else if in-series && SeriesHub.editable && !series-loading && !SeriesHub.saving &&
+                (op=="restore-classification" || op=="exclude-classification") {
+            series-selection(rows);
+            if SeriesHub.dialog=="selection" {SeriesHub.submit(op=="restore-classification"?"include":"exclude","","");}
+        }
         else if op == "promote" && in-series {SeriesHub.promote(rows);}
         else if op == "series" && in-series {series-selection(rows);}
         else {AssetActions.begin(op,rows);}
@@ -1207,7 +1215,10 @@ export component Trial inherits Window {
         server-panel=false;
         more-menu=false;
         if !private-mode {suspend-cleanup();}
-        if Promotion.open {Promotion.close();}
+        SeriesHub.fold();
+        Classification.docked=false;
+        if Classification.opened {Classification.run("privacy",-1);}
+        else if Promotion.open {Promotion.close();}
         if Discovery.open {Discovery.close();}
         Organizer.dismiss();
         SeriesHub.close();
@@ -1409,6 +1420,7 @@ export component Trial inherits Window {
         cancel-peek();
         suspend-cleanup();
         if cleanup-page==5 && board-open {lock-board();leave-board(-1);}
+        if page!=1 {Similarity.series-filter="";Similarity.scope-name="";}
         cleanup-page=page;
         keys.focus();
         if page>0 {load-cleanup();}
@@ -1446,6 +1458,7 @@ export component Trial inherits Window {
             }
             return;
         }
+        if Classification.opened {Classification.back();return;}
         if Promotion.open {Promotion.back(); if !Promotion.open {keys.focus();} return;}
         if Discovery.open {
             if Discovery.zoom || Discovery.picker != "" {Discovery.run("back",0);}
@@ -1535,6 +1548,11 @@ export component Trial inherits Window {
                 if event.text==Key.F8 {root.toggle-privacy();}
                 else if event.text==Key.Escape {root.navigate-back();}
                 else if event.text==Key.Tab {return reject;}
+                return accept;
+            }
+            if Classification.opened {
+                if event.text==Key.Escape {Classification.back();}
+                else if event.text==Key.F8 {root.toggle-privacy();}
                 return accept;
             }
             if ArtistHub.dialog != "" || SeriesHub.dialog != "" || Promotion.open || HomeDiscovery.dialog-open || Discovery.open || Organizer.mode != "" {
@@ -1710,7 +1728,11 @@ export component Trial inherits Window {
                             (root.marked-count > 0 || root.selected >= 0) {
                         let focus = root.marked-count > 0 ? -1 : root.selected;
                         if event.text == Key.Delete {root.asset-command("trash",focus); return accept;}
+                        if root.in-series && SeriesHub.editable && (event.text=="e" || event.text=="E") {
+                            root.asset-command("quick-extra",focus);return accept;
+                        }
                         if event.text == "c" || event.text == "C" {
+                            if root.in-series && SeriesHub.editable {root.asset-command("classify",focus);return accept;}
                             root.info-open=true;
                             let replace=root.in-series && (SeriesHub.current.kind=="character" || SeriesHub.current.kind=="extras");
                             root.asset-command(replace?"character-correct":"character",focus);return accept;
@@ -2339,6 +2361,9 @@ export component Trial inherits Window {
         width: 140px; height: 34px; background: Graphite.panel; border-radius: Graphite.control-radius;
         Text {text: "불러오는 중…"; color: Graphite.ink; horizontal-alignment: center; vertical-alignment: center;}
     }
+    if series-shelf.visible && SeriesHub.large && SeriesHub.peek-id!="" && !root.people-visible && !Classification.opened && SeriesHub.dialog=="":SeriesPeek {
+        x:series-shelf.x+8px;y:series-shelf.y+series-shelf.height - 5px;width:series-shelf.width - 16px;
+    }
     if root.marked-count > 0 && !root.private-mode && root.grid-visible && root.current < 0 && !root.loading && !root.people-visible: AssetBar {
         x: grid.x + (grid.width - self.width) / 2; y: grid.y + grid.height - root.bar-offset;
         width: min(550px,grid.width - 12px);
@@ -2505,7 +2530,7 @@ export component Trial inherits Window {
     private property <bool> quick-save: AssetActions.saving && (AssetActions.op == "like" || AssetActions.op == "unlike" ||
         AssetActions.op == "trash" || AssetActions.op == "restore" || AssetActions.op == "album-remove" || AssetActions.op == "album-add");
     if root.quick-save: TouchArea { scroll-event(_) => {return accept;} }
-    if AssetActions.op != "" && !root.quick-save && !root.private-mode: AssetDialog {
+    if AssetActions.op != "" && !Classification.opened && !root.quick-save && !root.private-mode: AssetDialog {
         preview:AssetActions.correcting-rows.length>0 && AssetActions.correcting-rows[0]!=root.masked-index ? root.previews[AssetActions.correcting-rows[0]] : root.blank-picture;
         estimate:AssetActions.correcting-rows.length==1 && AssetActions.correcting-rows[0]==root.info-index && !root.multi-info && root.facts-owner==root.info-index && root.facts.class-state=="estimated" && root.facts.class-target==AssetActions.correcting;
         privacy => {root.toggle-privacy();}
@@ -2528,7 +2553,7 @@ export component Trial inherits Window {
             x:parent.width - 80px; width:74px; height:30px;
             enabled: !root.loading && root.current < 0 && AssetActions.op == "" &&
                 (AssetActions.group-undo=="" || (SeriesHub.editable && !root.series-loading && !SeriesHub.saving && SeriesHub.dialog==""));
-            active:true; label:"되돌리기"; trigger => {if AssetActions.reject-undo {SeriesHub.classify("undo");}else{AssetActions.undo();}}
+            active:true; label:"실행 취소"; trigger => {if AssetActions.batch-undo {Classification.run("undo",-1);}else if AssetActions.reject-undo {SeriesHub.classify("undo");}else{AssetActions.undo();}}
             shortcut(e) => {root.nav-key(e)}
         }
         toast := Text {x:18px; width:self.preferred-width; text: AssetActions.message; color: Graphite.ink; horizontal-alignment: center; vertical-alignment: center;}
@@ -3091,7 +3116,18 @@ export component Trial inherits Window {
     if HomeDiscovery.dialog-open && !root.private-mode && !root.safe-only: HomeDiscoveryDialog {
         privacy=>{root.toggle-privacy();}
     }
-    if (Promotion.open || Organizer.mode=="preview") && !root.private-mode: PromotionDialog {
+    if Classification.docked && !Classification.opened && root.in-series && root.grid-visible && !root.private-mode && !root.loading && root.current<0 && AssetActions.op=="" && root.menu-index<0:Rectangle {
+        x:grid.x+grid.width - self.width - 16px;y:grid.y+12px;width:250px;height:46px;
+        border-radius:Graphite.frame-radius;background:Graphite.raised;border-width:1px;border-color:Graphite.strong;
+        Action {x:6px;width:200px;height:34px;label:root.marked-count>0?root.marked-count+"장 옮기기":"다음 이미지 선택";enabled:root.marked-count>0;
+            trigger=>{SeriesHub.classify-batch(root.marked-indices,"open");}}
+        Action {x:208px;width:34px;height:34px;label:"분류 관리 닫기";icon-only:true;icon:"M3 3L13 13 M3 13L13 3";trigger=>{Classification.docked=false;Classification.stay=false;}}
+    }
+    if Classification.opened && !root.private-mode:ClassificationDialog {
+        images:Classification.previews;
+        privacy=>{root.toggle-privacy();}
+    }
+    if !Classification.opened && (Promotion.open || Organizer.mode=="preview") && !root.private-mode: PromotionDialog {
         privacy=>{root.toggle-privacy();}
     }
     if Discovery.open && !root.private-mode: DiscoveryDialog {

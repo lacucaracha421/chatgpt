@@ -61,7 +61,8 @@ export global AssetActions {
     callback undo();
     in-out property <[string]> undo-ids;
     in-out property <string> group-undo;
-    out property <bool> can-undo:undo-ids.length>0 || group-undo!="";
+    in-out property <bool> batch-undo;
+    out property <bool> can-undo:batch-undo || undo-ids.length>0 || group-undo!="";
     in-out property <int> notice-id;
     pure callback all-liked([int],[bool]) -> bool;
     pure callback source-count([int]) -> int;
@@ -96,7 +97,7 @@ export component AssetBar inherits Rectangle {
         Rectangle {width: 1px; height: 18px; background: Graphite.border-hover;}
         for item in [
             {key:"album-add",name:"앨범 추가",icon:"M2 6H14V14H2Z M3 4H13 M5 2H11"},
-            {key:"character",name:"캐릭터",icon:"M5 5A3 3 0 1 1 11 5A3 3 0 1 1 5 5 M2 14Q3 8 8 9Q13 8 14 14"},
+            {key:"classify",name:"분류 관리",icon:"M5 5A3 3 0 1 1 11 5A3 3 0 1 1 5 5 M2 14Q3 8 8 9Q13 8 14 14"},
             {key:"character-correct",name:root.extras ? "옮기기" : "캐릭터 변경",icon:"M2 5H14L11 2 M14 11H2L5 14"},
             {key:"character-remove",name:root.extras ? "소속 해제" : "이 캐릭터에서 빼기",icon:"M2 8H14"},
             {key:"promote",name:"캐릭터로",icon:"M3 5A3 3 0 1 1 9 5A3 3 0 1 1 3 5 M1 14Q2 9 6 9L9 10 M12 8V14 M9 11H15"},
@@ -110,8 +111,8 @@ export component AssetBar inherits Rectangle {
             {key:"clear",name:"선택 해제",icon:"M3 3L13 13 M3 13L13 3"}
         ]: Action {
             visible:item.key=="album-add" || item.key=="folder-move" || item.key=="view" || item.key=="trash" || item.key=="all" || item.key=="clear" ||
-                (item.key=="promote" && root.extras) || (item.key=="compare-video" && root.video-count==root.count && root.video-count>=2 && root.video-count<=100);
-            enabled: self.visible && (root.count<=200 || (item.key!="promote" && item.key!="character-correct" && item.key!="character-remove" && item.key!="character")) && (root.editable || item.key=="view" || item.key=="all" || item.key=="clear");
+                (item.key=="classify" && root.series) || (item.key=="compare-video" && root.video-count==root.count && root.video-count>=2 && root.video-count<=100);
+            enabled: self.visible && (root.count<=200 || (item.key!="promote" && item.key!="character-correct" && item.key!="character-remove" && item.key!="classify")) && (root.editable || item.key=="view" || item.key=="all" || item.key=="clear");
             min-width: self.visible ? 28px : 0px;
             max-width: !self.visible ? 0px : self.icon-only ? 36px : item.key=="character-remove" ? 158px :
                 item.key=="character-correct" ? 114px : item.key=="album-add" ? 108px : 94px;
@@ -145,17 +146,24 @@ export component AssetMenu inherits ContextPanel {
     callback privacy();
     private property <int> cursor: -1;
     in property <bool> compare;
-    private property <int> last: (album || series ? 4 : 3) + (compare ? 1 : 0);
+    private property <bool> grouped:series && SeriesHub.selected-group!="";
+    private property <int> last: (album || series ? 4 : 3) + (compare ? 1 : 0) + (series && SeriesHub.filter!="excluded" ? (grouped?3:2):0);
     private property <[{key:string,name:string,enabled:bool,icon:string}]> items: [
         {key:"copy",name:"출처 복사",enabled:sources>0,icon:"M6 5H13Q14 5 14 6V13Q14 14 13 14H6Q5 14 5 13V6Q5 5 6 5Z M3 11H2V2H11V3"},
         {key:"album-add",name:"앨범에 추가",enabled:editable,icon:"M2 6H14V14H2Z M3 4H13 M5 2H11"},
         {key:"info",name:"정보 열기",enabled:true,icon:"M1 8A7 7 0 1 0 15 8A7 7 0 1 0 1 8 M8 7V12 M8 4V5"},
-        {key:series ? "series" : "album-remove",name:series ? "시리즈 관리" : "이 앨범에서 빼기",enabled:editable,
+        {key:series ? (SeriesHub.filter=="excluded"?"restore-classification":"classify") : "album-remove",name:series ? (SeriesHub.filter=="excluded"?"분류 제외 해제":"분류 관리") : "이 앨범에서 빼기",enabled:editable && (!series || count<=200),
             icon:series ? "M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 11H15 M12 8V14" : "M2 8H14"},
         {key:"compare-video",name:"선택한 영상 비교",enabled:editable,icon:"M1 3H7V13H1Z M9 3H15V13H9Z"},
-        {key:"trash",name:"휴지통으로",enabled:editable,icon:"M2 4H14 M6 2H10 M4 4L5 14H11L12 4 M7 6V12 M9 6V12"}
+        {key:"trash",name:"휴지통으로",enabled:editable,icon:"M2 4H14 M6 2H10 M4 4L5 14H11L12 4 M7 6V12 M9 6V12"},
+        {key:"extra",name:"시리즈 기타로",enabled:editable && count<=200,icon:"M1 4V2H6L8 4H15V14H1Z"},
+        {key:"group-extra",name:SeriesHub.group-name+" 기타로",enabled:editable && count<=200,icon:"M2 8H14L10 4 M14 8L10 12"},
+        {key:"exclude-classification",name:"분류에서 제외",enabled:editable && count<=200,icon:"M8 2A6 6 0 1 0 8 14A6 6 0 1 0 8 2 M4 4L12 12"}
     ];
-    pure function entry(i:int) -> int {return i==last ? 5 : compare ? (i==0 ? 4 : i - 1) : i;}
+    pure function entry(i:int) -> int {
+        let k=compare?i - 1:i;
+        return i==last ? 5 : k<0 ? 4 : k<4 ? k : i==last - 1 ? 8 : k==4 && grouped ? 7 : 6;
+    }
     function dispatch(key:string, row:int) {
         if key == "album-add" {
             AssetActions.anchor-x = root.absolute-position.x + root.width + 6px;
@@ -184,7 +192,7 @@ export component AssetMenu inherits ContextPanel {
         border-radius:Graphite.control-radius; opacity:enabled ? 1 : 0.55;
         Path {x:8px; width:15px; height:15px; viewbox-width:16; viewbox-height:16; commands:root.items[parent.idx].icon;
             stroke:parent.idx==5 ? Graphite.danger : Graphite.secondary; stroke-width:1.3px; fill:transparent;}
-        name := Text {x:31px; width:self.preferred-width; text:root.items[parent.idx].name; vertical-alignment:center;
+        name := Text {x:31px; width:min(self.preferred-width, parent.width - 44px);overflow:elide; text:root.items[parent.idx].name; vertical-alignment:center;
             color:parent.idx==5 ? Graphite.danger : Graphite.ink; font-size:Graphite.body; font-weight:500;}
         if idx==1: Path {x:name.x+name.width+6px; width:12px; height:12px; viewbox-width:12; viewbox-height:12;
             commands:"M4 3L7 6L4 9"; stroke:Graphite.ink; stroke-width:1.4px; fill:transparent;}

@@ -27,7 +27,7 @@ Keep prior automatic and manual classifications of other images unchanged. Do no
 
 ## What prompted the review
 
-In 리버스 → 전쟁, renaming 외형 · 검은 곱슬머리와 갈색 재킷 to 몰디르 hits a duplicate name. The [PC editor](../../desktop/src/promotion.slint) blocks saving. The existing [suggestion merge](../../_tools/app/src-tauri/src/library/character_suggestions.rs) handles a suggested tag and an existing character. This case involves two registered characters.
+In 리버스 → 전쟁, renaming 외형 · 검은 곱슬머리와 갈색 재킷 to 몰디르 hit a duplicate name. The original [PC editor](../../desktop/src/promotion.slint) blocked saving. The existing [suggestion merge](../../_tools/app/src-tauri/src/library/character_suggestions.rs) handles a suggested tag and an existing character. This case involves two registered characters.
 
 ## Prototype flow
 
@@ -82,11 +82,21 @@ The PC editor stops before writing if the combined set exceeds the [25-reference
 
 ## PC integration status (2026-12-23)
 
-The [native editor](../../_tools/app/src-tauri/src/library/home_editor/assignments.rs) supports the following operations. The Slint screens still need to call them. No production records were changed during development.
+The [Slint panel](../../desktop/src/classification.slint) and its [controller](../../desktop/src/asset_actions/classification.rs) use the [native editor](../../_tools/app/src-tauri/src/library/home_editor/assignments.rs). The PC workflow is scoped to a registered series. No production records were changed during development.
+
+- **Selection.** C opens the panel for the current selection. E uses the current group's 기타 when available and the series 기타 otherwise. The context menu also offers each destination explicitly. Recent destinations appear first within the session. After a move or addition, **창 열어두기** leaves a small control over the gallery for selecting the next batch.
+- **Group changes.** The group list and open form share the updated destinations. Move any images in a group's 기타 before dissolving the group. Members become ungrouped. Undo is available for a member transfer while the matching group state is current.
+- **Review scope.** Home → **확인** retains automatic decisions and proposals. The similarity picker accepts all series or a single series. A pair belongs to that scope if either image is in the series or its descendants, stopping at a nested registered series. For exclusions, choose a series to open its filtered gallery and restore items through the image menu.
 
 - **Reference correction.** Read `referenceCorrection` from `choices`. Only after showing the impact of a move, send its revision as `source.referenceRevision`. [Creation](../../_tools/app/src-tauri/src/library/home_editor/assignments/creation.rs) takes the same source under `replaceFrom` with the original asset IDs. Omit the source for additions. Without the revision, a protected move still fails.
 - **Group transfer.** Send `from`, `to` and `targets` to [`group-transfer`](../../_tools/app/src-tauri/src/library/home_editor/series/groups.rs). An empty group ID means ungrouped. The returned inverse goes to the same operation and checks both affected group revisions.
 - **Move and add.** [`MemoEditor::assign_in_series`](../../_tools/app/src-tauri/src/library/home_editor/assignments/undo.rs) accepts one destination and up to 200 images. It can resolve an empty 기타 within the transaction. Keep the optional receipt in memory and pass it to `undo_assignment` once. A later correction invalidates the receipt. Creation, merging and cross-series file moves do not return this receipt.
 - **Duplicate review.** Use [`merge-preview`](../../_tools/app/src-tauri/src/library/home_editor/assignments/merging.rs) with `seriesId`, `keepId`, `otherId`, `displayName` and an explicit `groupId` (null for ungrouped). Submit the same choices plus the returned `preview` to `merge-characters`. A changed preview requires a fresh review. Creation with a duplicate name should offer the existing character without merging.
 
-Temporary-library tests covered correction from six references to four, rollback after an invalid group selection, group transfer and reversal, duplicate merging with shared images and conflicting decisions, and undo after moving to 기타. The gallery, sidebar and Home interactions still require native verification.
+### Verification on 2026-12-23
+
+Temporary-library tests covered correction from six references to four, rollback after an invalid group selection, group transfer and reversal, duplicate merging with shared images and conflicting decisions, and undo after moving to 기타.
+
+The Windows `gallery-native` release-profile test build passed the generated `--pc-check` and the [focused classification check](../../desktop/src/pc_check/classification.rs). The pointer moved from the group chip into the four-person preview and opened a character without shifting the gallery. Switching tabs preserved the name and selection. Moving an image and undoing restored its original relation. The general check exercised group creation, the draft's updated group list and Home's similarity scope picker. The generated `--desktop-check` passed before the Home picker switched to a read-only query.
+
+The sidebar actions were checked in source. The native checks did not apply a real duplicate merge or replay a six-reference correction through the UI. The review data above remains observational. No installed executable was replaced.

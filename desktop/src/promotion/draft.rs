@@ -43,7 +43,7 @@ impl Draft {
             .unwrap_or(&Value::Null)
     }
     pub fn context(&self) -> Value {
-        json!({"seriesId":self.series,"targetId":self.source,"editId":self.edit_id,"assetIds":self.ids})
+        json!({"seriesId":self.series,"targetId":self.source,"editId":self.edit_id,"assetIds":self.ids,"replaceFrom":self.replacement})
     }
     pub fn options(&mut self, ui: &Promotion, value: Value) -> Result<(), &'static str> {
         let initial = self.info.is_null();
@@ -75,7 +75,14 @@ impl Draft {
             tiles.push(PromotionTile {
                 still: m["image"] == true,
                 shared: m["shared"] == true,
-                checked: initial && editing && list(before, "references").iter().any(|r| r == &id),
+                checked: initial
+                    && (if editing {
+                        list(before, "references")
+                    } else {
+                        list(&self.replacement, "referenceIds")
+                    })
+                    .iter()
+                    .any(|r| r == &id),
                 cover: initial && editing && before["thumbnailAssetId"] == id,
                 bound: self.regions.contains_key(&id),
                 ..Default::default()
@@ -108,7 +115,7 @@ impl Draft {
         }
         ui.set_tiles(model(tiles));
         ui.set_count(self.ids.len() as i32);
-        if empty && !editing {
+        if empty && !editing && list(&self.replacement, "referenceIds").is_empty() {
             self.suggest(ui);
         }
         self.sync(ui);
@@ -125,7 +132,12 @@ impl Draft {
         ui.set_series_name(name.into());
         ui.set_automatic(row["automatic"] == true);
         ui.set_register(row["registered"] != true);
-        ui.set_fixed(!self.edit_id.is_empty() || !self.source.is_empty() || !self.child.is_empty());
+        ui.set_fixed(
+            ui.get_embedded()
+                || !self.edit_id.is_empty()
+                || !self.source.is_empty()
+                || !self.child.is_empty(),
+        );
         self.groups = vec![String::new()];
         let mut names = vec!["그룹 없음".into()];
         for g in list(&self.info, "groups")
@@ -206,6 +218,30 @@ impl Draft {
         }
     }
     pub fn sync(&self, ui: &Promotion) {
+        let removed = list(&self.replacement, "referenceIds")
+            .iter()
+            .filter(|r| self.ids.iter().any(|id| **r == *id))
+            .count();
+        let n = self.replacement["beforeCount"].as_u64().unwrap_or_default() as usize;
+        let remaining = n.saturating_sub(removed);
+        ui.set_correction(if removed > 0 {
+            format!(
+                "{} 레퍼런스  {}장 → {}장   ·   {}",
+                text(&self.replacement, "name"),
+                n,
+                remaining,
+                if self.replacement["wasReady"] == true && remaining < 5 {
+                    "자동 인식 중지"
+                } else if self.replacement["wasReady"] == true {
+                    "자동 인식 유지"
+                } else {
+                    "수동 분류"
+                }
+            )
+            .into()
+        } else {
+            Default::default()
+        });
         let tiles = ui.get_tiles();
         let count = tiles.iter().filter(|t| t.checked).count() as i32;
         let was_ready = ui.get_enough();
@@ -213,7 +249,7 @@ impl Draft {
         ui.set_recommended(self.eligible().take(RECOMMENDED).count() as i32);
         if count < MINIMUM || !ui.get_automatic() || !ui.get_recognize() {
             ui.set_auto_refresh(false);
-        } else if !was_ready {
+        } else if !was_ready && removed == 0 {
             ui.set_auto_refresh(true);
         }
         ui.set_cover(tiles.iter().position(|t| t.cover).map_or(-1, |i| i as i32));

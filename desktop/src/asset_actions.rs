@@ -4,6 +4,8 @@ use super::{home_notes::Editor, layout::Images, related, AssetActions, Trial};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, VecModel};
 use std::{cell::RefCell, collections::HashSet, path::PathBuf, rc::Rc, sync::Arc, time::Duration};
 
+#[cfg(feature = "home-account")]
+mod classification;
 pub(crate) mod editing;
 mod management;
 mod picker;
@@ -209,6 +211,7 @@ fn notice(app: &Trial, message: &str, undo: Vec<String>, group_undo: String) {
         return;
     }
     let ui = app.global::<AssetActions>();
+    ui.set_batch_undo(false);
     ui.set_reject_undo(false);
     ui.set_destination(Default::default());
     ui.set_message(message.into());
@@ -216,6 +219,8 @@ fn notice(app: &Trial, message: &str, undo: Vec<String>, group_undo: String) {
     let duration = if undo.is_empty()
         && group_undo.is_empty()
         && !message.contains("캐릭터 지정")
+        && !message.contains("이동 완료")
+        && !message.contains("추가 완료")
         && message != "추정 연결 해제"
     {
         2200
@@ -232,6 +237,7 @@ fn notice(app: &Trial, message: &str, undo: Vec<String>, group_undo: String) {
         if let Some(app) = weak.upgrade() {
             let ui = app.global::<AssetActions>();
             if ui.get_notice_id() == ticket {
+                ui.set_batch_undo(false);
                 ui.set_undo_ids(Default::default());
                 ui.set_group_undo(Default::default());
                 ui.set_message(Default::default());
@@ -594,6 +600,8 @@ pub fn attach(
     let state = Shared::default();
     transfer::attach(app, library.clone(), state.clone());
     picker::attach(app, state.clone(), library.clone());
+    #[cfg(feature = "home-account")]
+    classification::attach(app, library.clone());
     let ui = app.global::<AssetActions>();
     let (weak, p) = (app.as_weak(), state.clone());
     ui.on_cancel(move || dismiss(&weak.unwrap(), &p));
