@@ -87,6 +87,7 @@
       async settle(wait = ms => new Promise(resolve => setTimeout(resolve, ms))) {
         const editor = find(); if (!editor) return;
         const busy = () => Boolean(doc.querySelector(".fr-popup.fr-active") || editor.querySelector("img.fr-active, img.fr-uploading"));
+        if (!busy()) return;
         for (let tries = 0; tries < 20 && busy(); tries++) {
           editor.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true, cancelable: true }));
           await wait(100);
@@ -116,7 +117,7 @@
             else if (seen && !placeholder) settleGone(true);
           };
           observer = new win.MutationObserver(check);
-          observer.observe(editor, { childList: true, subtree: true, attributes: true, attributeFilter: ["src"] });
+          observer.observe(editor, { childList: true, subtree: true, attributes: true, attributeFilter: ["src", "class"] });
           check();
         });
         return { promise, started, gone, cancel() { observer?.disconnect(); settle(null); settleStarted(null); settleGone(false); } };
@@ -191,6 +192,8 @@
   // ---- one picture -----------------------------------------------------------------------
   // Timers are wrapped: Chrome throws "Illegal invocation" when setTimeout runs with `this` = an object.
   function createInserter({ editor, getTransport, ackMs = ACK_MS, totalMs = TOTAL_MS, timers = { set: (fn, ms) => setTimeout(fn, ms), clear: handle => clearTimeout(handle) } } = {}) {
+    // Remember a working fallback only for this editor. Never race a drop against a pending paste.
+    let dropEditor = null;
     function sleep(ms) {
       let handle;
       const promise = new Promise(resolve => { handle = timers.set(() => resolve(null), ms); });
@@ -216,21 +219,30 @@
       };
       try {
         let image, sent;
-        try { sent = await transport.dispatch("paste", file); } catch { sent = { handled: false }; }
-        if (sent.error === "editor") return { ok: false, reason: "editor" };
+        const current = editor.find?.() ?? editor;
+        const useDrop = dropEditor === current;
+        dropEditor = null;
         // A new <img> of any kind (the upload placeholder) means the editor took the paste: never
         // fall back to a drop then, or the picture would be inserted twice.
         const startedOrDone = ms => { const timer = sleep(ms); waits.push(timer); return Promise.race([watcher.started || watcher.promise, watcher.promise, timer.promise]); };
         // The tablet's Froala marks a synthetic paste handled yet drops the file (no placeholder, no
         // upload), while a drop works there; so a paste only counts once a picture actually appears.
-        if (await startedOrDone(ackMs)) image = await waitFor(totalMs);
-        else {
-          editor.restore();
+        if (!useDrop) {
+          try { sent = await transport.dispatch("paste", file); } catch { sent = { handled: false }; }
+          if (sent.error === "editor") return { ok: false, reason: "editor" };
+          if (await startedOrDone(ackMs)) {
+            image = await waitFor(totalMs);
+            if (!image) return failed();
+          }
+        }
+        if (!image) {
+          if (!useDrop) editor.restore();
           try { sent = await transport.dispatch("drop", file); } catch { sent = { handled: false }; }
+          if (sent.error === "editor") return { ok: false, reason: "editor" };
           if (sent.handled || await startedOrDone(ackMs)) image = await waitFor(totalMs);
           if (!image) return placeholderSeen || sent.handled ? failed() : { ok: false, reason: "ignored" };
+          dropEditor = current;
         }
-        if (!image) return failed();
         editor.placeCaretAfter(image);
         return { ok: true, image };
       } finally { watcher.cancel(); waits.forEach(timer => timer.cancel()); }
@@ -243,10 +255,10 @@
   // given order; a failure never stops the rest (the user can press 중지).
   // Arca's upload endpoint answers 503 to uploads sent back to back, so pictures go in with a short
   // gap, and a refused upload is retried once after a pause.
-  function createJobRunner({ fetchOriginal, inserter, onState = () => {}, makeFile = (bytes, name, mime) => new File([bytes], name, { type: mime }), shouldStop = () => false, gapMs = 1200, retryMs = 3000, pause = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
+  function createJobRunner({ fetchOriginal, inserter, onState = () => {}, makeFile = (bytes, name, mime) => new File([bytes], name, { type: mime }), shouldStop = () => false, gapMs = 1200, retryMs = 3000, pause = ms => new Promise(resolve => setTimeout(resolve, ms)), now = () => performance.now() } = {}) {
     async function run(ids) {
       const outcome = [];
-      let lastImage = null, inserted = false;
+      let lastImage = null, inserted = false, nextUpload = 0;
       for (const id of ids) {
         if (shouldStop()) break;
         onState(id, "up", "");
@@ -258,9 +270,12 @@
           try { return await inserter.insertOne(makeFile(original.bytes, fileName(id, original.mime), original.mime)); }
           catch { return { ok: false, reason: "ignored" }; }
         };
-        if (outcome.length) await pause(gapMs);
+        // Fetch the next original during the cooldown, keeping uploads strictly serial.
+        const remaining = Math.ceil(nextUpload - now());
+        if (remaining > 0) await pause(remaining);
         result = await attempt();
         if (!result.ok && result.reason === "uploadFailed" && !shouldStop()) { await pause(retryMs); result = await attempt(); }
+        nextUpload = now() + gapMs;
         onState(id, result.ok ? "ok" : "bad", result.ok ? "" : result.reason);
         outcome.push({ id, ok: result.ok, kind: result.reason || "" });
         if (result.ok) { inserted = true; lastImage = result.image; }

@@ -41,6 +41,23 @@ test('an ignored paste falls back to one drop, then succeeds', async () => {
   assert.equal(editor.log.filter(entry => entry === 'restore').length, 2, 'the caret is restored again before the drop');
 });
 
+test('a tablet editor reuses a successful drop until the editor is replaced', async () => {
+  const editor = fakeEditor(), sent = [];
+  let element = {};
+  editor.find = () => element;
+  const transport = { async dispatch(kind) {
+    sent.push(kind);
+    if (kind === 'drop') editor.appear();
+    return { handled: true };
+  } };
+  const inserter = I.createInserter({ editor, getTransport: async () => transport, ...fast });
+  assert.ok((await inserter.insertOne(file)).ok);
+  assert.ok((await inserter.insertOne(file)).ok);
+  element = {};
+  assert.ok((await inserter.insertOne(file)).ok);
+  assert.deepEqual(sent, ['paste', 'drop', 'drop', 'paste', 'drop']);
+});
+
 test('an ignored paste and drop fail without a third try', async () => {
   const editor = fakeEditor(), sent = [];
   const transport = { async dispatch(kind) { sent.push(kind); return { handled: false }; } };
@@ -101,7 +118,7 @@ test('a refused upload (placeholder dropped) fails fast, removes leftovers and i
   assert.deepEqual(result, { ok: false, reason: 'uploadFailed' });
   assert.ok(Date.now() - t0 < 1000, 'does not wait for the full timeout'); assert.equal(removed, 1);
   let tries = 0, pauses = [];
-  const runner = I.createJobRunner({ pause: async ms => { pauses.push(ms); }, inserter: { async insertOne() { tries++; return tries === 1 ? { ok: false, reason: 'uploadFailed' } : { ok: true }; } },
+  const runner = I.createJobRunner({ now: () => 0, pause: async ms => { pauses.push(ms); }, inserter: { async insertOne() { tries++; return tries === 1 ? { ok: false, reason: 'uploadFailed' } : { ok: true }; } },
     fetchOriginal: async () => ({ ok: true, mime: 'image/png', bytes: new Uint8Array([1]) }) });
   const outcome = await runner.run(['x', 'y']);
   assert.equal(tries, 3); assert.deepEqual(outcome.map(o => o.ok), [true, true]); assert.deepEqual(pauses, [3000, 1200]);
@@ -124,6 +141,21 @@ test('the job runner goes one picture at a time, keeps going after a failure and
   assert.deepEqual(outcome.map(o => [o.id, o.ok]), [['a', true], ['b', false], ['c', false], ['d', true]]);
   assert.deepEqual(order, ['lakomics-a.png', 'lakomics-b.png', 'lakomics-d.png']);
   assert.deepEqual(events, [['a', 'up', ''], ['a', 'ok', ''], ['b', 'up', ''], ['b', 'bad', 'editorTimeout'], ['c', 'up', ''], ['c', 'bad', 'missing'], ['d', 'up', ''], ['d', 'ok', '']]);
+});
+
+test('original downloads count toward the cooldown after the previous upload', async () => {
+  let time = 0;
+  const starts = [];
+  const runner = I.createJobRunner({
+    now: () => time, pause: async ms => { time += ms; },
+    fetchOriginal: async id => {
+      time += { a: 0, b: 400, c: 1600 }[id];
+      return { ok: true, mime: 'image/png', bytes: new Uint8Array([1]) };
+    },
+    inserter: { async insertOne() { starts.push(time); time += 300; return { ok: true }; } },
+  });
+  await runner.run(['a', 'b', 'c']);
+  assert.deepEqual(starts, [0, 1500, 3400]);
 });
 
 test('the job runner stops queueing when asked and never fetches originals early', async () => {
@@ -214,7 +246,11 @@ test('the editor adapter sees a new Arca image appear, ignoring placeholders and
   await new Promise(r => setTimeout(r, 5));
   let settled = false; watch.promise.then(() => { settled = true; });
   await new Promise(r => setTimeout(r, 5)); assert.equal(settled, false, 'a blob placeholder is not success');
+  img.classList.add('fr-uploading');
   img.src = 'https://ac.arca.live/content/new.png';
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(settled, false);
+  img.classList.remove('fr-uploading');
   const found = await watch.promise;
   assert.equal(found.id, 'new');
   watch.cancel(); w.close();
