@@ -209,9 +209,15 @@ fn notice(app: &Trial, message: &str, undo: Vec<String>, group_undo: String) {
         return;
     }
     let ui = app.global::<AssetActions>();
+    ui.set_reject_undo(false);
+    ui.set_destination(Default::default());
     ui.set_message(message.into());
     let weak = app.as_weak();
-    let duration = if undo.is_empty() && group_undo.is_empty() {
+    let duration = if undo.is_empty()
+        && group_undo.is_empty()
+        && !message.contains("캐릭터 지정")
+        && message != "추정 연결 해제"
+    {
         2200
     } else {
         8000

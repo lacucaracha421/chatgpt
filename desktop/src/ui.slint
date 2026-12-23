@@ -795,6 +795,10 @@ export component Trial inherits Window {
     }
     in property <bool> find-loading;
     in property <bool> find-failed;
+    in property <bool> find-previewing;
+    private property <image> blank-picture;
+    in property <[image]> find-previews;
+    in property <int> find-fallback:-1;
     in property <[MatchRow]> find-rows;
     in-out property <[string]> recent-destinations;
     changed notes-connected => { if !notes-connected && find-open { dismiss-find(); } }
@@ -1140,6 +1144,8 @@ export component Trial inherits Window {
     changed selected => { if keyboard-peek && peek-id != selected { cancel-peek(); } }
     in property <[bool]> marks;
     in property <[int]> marked-indices;
+    private property <[int]> inspector-selection: info-open && multi-info && !loading && !private-mode && !safe-only ? marked-indices : [];
+    changed inspector-selection => {InspectorData.collect(inspector-selection);}
     out property <int> marked-count: marked-indices.length;
     callback choose(int, bool, bool);
     callback select-page();
@@ -1753,6 +1759,7 @@ export component Trial inherits Window {
         return reject;
     }
     sidebar := Sidebar {
+        asset-tools:root.library && root.grid-visible && !root.overview-open;
         shortcut(e) => {root.nav-key(e)}
         x: 0px; y: 0px; height: root.height; counts: root.private-mode ? [] : root.sidebar-counts;
         active: root.folder-id == "" && !root.favorite && root.query == "" && root.tag-filters.length == 0; available: !root.private-mode; loading: root.loading;
@@ -1938,9 +1945,10 @@ export component Trial inherits Window {
         global-search => {root.open-find();}
         folder: root.private-mode ? "" : root.overview-open && root.area == 1 ? ArtistHub.title : root.indexed || root.area == 4 ? root.group-name : root.folder-name;
         direct-only: root.direct-only;
-        hide-media: series-shelf.visible && SeriesHub.filter == "excluded";
+        people:root.people-visible;
+        hide-media: root.people-visible || (series-shelf.visible && SeriesHub.filter == "excluded");
         media-busy: root.folder-saving || (series-shelf.visible && (root.series-loading || SeriesHub.saving));
-        custom-title: series-shelf.visible;
+        custom-title: series-shelf.visible && !SeriesHub.cross;
         scope(direct) => { root.direct-only = direct; root.browse(root.query,root.favorite,root.oldest,0); }
         media: root.media-filter;
         sorting: root.sort-mode == 1 ? "오래된순" : root.sort-mode == 2 ? "좋아요순" : root.sort-mode == 3 ? "랜덤" : "";
@@ -2057,6 +2065,7 @@ export component Trial inherits Window {
         scroll-event(e) => { root.wheel(-e.delta-y); return accept; }
     }
     folder-shelf := FolderShelf {
+        visible:!series-shelf.visible;
         slide: self.has-children ? root.shelf-slide : 0px;
         toggle(open) => {root.toggle-shelf(open);}
         x: grid.x; y: tag-bar.y + (root.show-tag ? tag-bar.height : 0px); width: grid.width;
@@ -2070,9 +2079,10 @@ export component Trial inherits Window {
         pick(i) => {root.pick-folder(i);}
         shortcut(e) => {root.nav-key(e)}
     }
-    private property <bool> series-title-shown:series-shelf.visible && toolbar.title-space>0px;
+    private property <bool> series-title-shown:series-shelf.visible && !SeriesHub.cross && toolbar.title-space>0px;
     changed series-title-shown => {if !self.series-title-shown {SeriesHub.series-crumb-visible=false;}}
     if series-title-shown: SeriesToolbar {
+        all-assets=>{root.navigate(0);}
         x:toolbar.x; width:toolbar.title-space; y:0px; height:toolbar.height;
         matching:root.matching-count; selection:root.marked-indices;
         folders:root.folders; pick(i)=>{root.pick-folder(i);}
@@ -2080,7 +2090,7 @@ export component Trial inherits Window {
         shortcut(e)=>{root.nav-key(e)}
     }
     series-shelf := SeriesShelf {
-        visible: root.grid-visible && root.in-series && !root.private-mode;
+        visible: root.grid-visible && (root.in-series || (root.area==0 && SeriesHub.cross)) && !root.private-mode;
         slide: self.visible ? root.shelf-slide : 0px;
         toggle(open) => {root.toggle-shelf(open);}
         folders:root.folders; matching:root.matching-count;
@@ -2327,9 +2337,9 @@ export component Trial inherits Window {
         width: 140px; height: 34px; background: Graphite.panel; border-radius: Graphite.control-radius;
         Text {text: "불러오는 중…"; color: Graphite.ink; horizontal-alignment: center; vertical-alignment: center;}
     }
-    if root.marked-count > 0 && !root.private-mode && root.grid-visible && root.current < 0 && !root.loading: AssetBar {
+    if root.marked-count > 0 && !root.private-mode && root.grid-visible && root.current < 0 && !root.loading && !root.people-visible: AssetBar {
         x: grid.x + (grid.width - self.width) / 2; y: grid.y + grid.height - root.bar-offset;
-        width: min(root.in-series ? 990px : 666px,grid.width - 12px);
+        width: min(550px,grid.width - 12px);
         count: root.marked-count; total: root.total; more: root.more; editable: root.allow-asset-edit;
         video-count:Recovery.videos(root.marked-indices,root.video-lengths);
         folders: true; series: root.in-series && SeriesHub.editable;
@@ -2339,6 +2349,7 @@ export component Trial inherits Window {
     private property <bool> people-visible: series-shelf.visible && SeriesHub.directory && current < 0;
     changed people-visible => {if !people-visible {SeriesHub.directory=false;}}
     if root.people-visible: People {
+        pictures:root.matching-count>=0 ? root.matching-count : root.total;
         x:grid.x; y:folder-shelf.y; width:grid.width; height:parent.height - self.y - 35px;
         close=>{SeriesHub.directory=false;keys.focus();}
         search=>{root.open-find();}
@@ -2406,6 +2417,11 @@ export component Trial inherits Window {
         selected: root.info-index >= 0 || root.multi-info; viewing: root.current >= 0;
         masked: root.private-mode || (!root.multi-info && root.info-index >= 0 && root.info-index == root.masked-index);
         title: root.reveal-info ? root.titles[root.info-index] : "";
+        location: root.in-series && !SeriesHub.at-root ? SeriesHub.current.name : root.indexed ? root.group-name : root.folder-name!="" ? root.folder-name : "모든 에셋";
+        path-label: root.in-series && !SeriesHub.at-root ? root.folder-name+(SeriesHub.group-name!="" && SeriesHub.current.kind!="group"?" › "+SeriesHub.group-name:"") : root.folder-id!=""?"모든 에셋":"";
+        loaded:root.total;total:root.matching-count>=0 ? root.matching-count : root.total;position:root.info-index;shelf:series-shelf.visible;
+        asset-key:root.reveal-info && root.facts-owner==root.info-index ? root.facts.class-asset : "";
+        walk(d)=>{let i=root.info-index+d;if i>=0 && i<root.total {root.info-target=-1;root.choose(i,false,false);keys.focus();}}
         preview:root.reveal-info ? root.previews[root.info-index] : root.peek-image;
         move-folder=>{root.asset-command("folder-move",root.multi-info ? -1 : root.info-index);}
         liked: root.reveal-info && root.likes[root.info-index];
@@ -2480,7 +2496,8 @@ export component Trial inherits Window {
         AssetActions.op == "trash" || AssetActions.op == "restore" || AssetActions.op == "album-remove" || AssetActions.op == "album-add");
     if root.quick-save: TouchArea { scroll-event(_) => {return accept;} }
     if AssetActions.op != "" && !root.quick-save && !root.private-mode: AssetDialog {
-        estimate:AssetActions.correcting-rows.length==1 && AssetActions.correcting-rows[0]==root.info-index && !root.multi-info && root.in-series && root.facts-owner==root.info-index && root.facts.class-state=="estimated" && root.facts.class-target==AssetActions.correcting;
+        preview:AssetActions.correcting-rows.length>0 && AssetActions.correcting-rows[0]!=root.masked-index ? root.previews[AssetActions.correcting-rows[0]] : root.blank-picture;
+        estimate:AssetActions.correcting-rows.length==1 && AssetActions.correcting-rows[0]==root.info-index && !root.multi-info && root.facts-owner==root.info-index && root.facts.class-state=="estimated" && root.facts.class-target==AssetActions.correcting;
         privacy => {root.toggle-privacy();}
     }
     if Management.op != "" && !root.private-mode: ManagementLayer {
@@ -2489,14 +2506,19 @@ export component Trial inherits Window {
     if !root.private-mode: TransferLayer { privacy => {root.toggle-privacy();} }
     if AssetActions.message != "" && !Transfer.open && Management.op == "" && !root.private-mode && !root.comics-open && !root.home-open && !root.works-open: Rectangle {
         x: (parent.width - self.width)/2; y: parent.height - 142px;
-        width: toast.preferred-width + (AssetActions.can-undo ? 110px : 36px); height: 38px;
+        width: toast.preferred-width + (AssetActions.can-undo || AssetActions.reject-undo ? 110px : AssetActions.destination!="" ? 160px : 36px); height: 38px;
         background: Graphite.control; border-radius: Graphite.dialog-radius;
         TouchArea {}
-        if AssetActions.can-undo: Action {
+        if !AssetActions.can-undo && AssetActions.destination!="":Action {
+            x:parent.width - 132px;width:124px;height:30px;label:"옮긴 그림 보기";active:true;
+            enabled:!root.loading && AssetActions.op=="";
+            trigger=>{AssetActions.visit-destination();}
+        }
+        if AssetActions.can-undo || AssetActions.reject-undo: Action {
             x:parent.width - 80px; width:74px; height:30px;
             enabled: !root.loading && root.current < 0 && AssetActions.op == "" &&
                 (AssetActions.group-undo=="" || (SeriesHub.editable && !root.series-loading && !SeriesHub.saving && SeriesHub.dialog==""));
-            active:true; label:"되돌리기"; trigger => {AssetActions.undo();}
+            active:true; label:"되돌리기"; trigger => {if AssetActions.reject-undo {SeriesHub.classify("undo");}else{AssetActions.undo();}}
             shortcut(e) => {root.nav-key(e)}
         }
         toast := Text {x:18px; width:self.preferred-width; text: AssetActions.message; color: Graphite.ink; horizontal-alignment: center; vertical-alignment: center;}
@@ -2918,7 +2940,9 @@ export component Trial inherits Window {
         context-name:root.in-series && !SeriesHub.at-root ? SeriesHub.current.name :
             root.indexed ? root.group-name : root.folder-name!="" ? root.folder-name : "현재 위치";
         range-mode <=> root.find-range;
-        rows: root.find-rows; loading: root.find-loading; failed: root.find-failed;
+        previews: root.find-previews;
+        compact:root.library && self.context;
+        rows: root.find-rows; loading: root.find-loading || root.find-previewing; failed: root.find-failed;
         search(q,scope) => {root.find(q,scope);}
         pick(i,excluded) => {root.accept-find(i,excluded);}
         dismiss => {root.dismiss-find();}

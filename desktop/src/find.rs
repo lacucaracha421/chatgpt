@@ -255,6 +255,7 @@ fn remember(app: &Trial, id: &str) {
 
 #[derive(Default)]
 struct Search {
+    root: Option<PathBuf>,
     recent: Vec<usize>,
     entries: Vec<Target>,
     query: String,
@@ -264,6 +265,115 @@ struct Search {
 }
 
 impl Search {
+    fn preview(&self, app: &Trial, version: usize) {
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        let Some(row) = app.get_find_rows().row_data(0) else {
+            return;
+        };
+        if !matches!(row.kind, 1 | 6 | 7) || (row.kind == 7 && self.scope != 0) {
+            return;
+        }
+        let range = app.get_find_range();
+        let id = self
+            .results
+            .first()
+            .map(|&i| self.entries[i].id.clone())
+            .unwrap_or_default();
+        let text = match row.kind {
+            7 => format!("저장일 {id}"),
+            6 => app.get_query().to_string(),
+            _ => self.query.trim().to_owned(),
+        };
+        let mut q =
+            crate::gallery::current_query(app, &text, app.get_favorite(), app.get_oldest(), 0);
+        let mut global = library::Query {
+            safe_only: q.safe_only,
+            ..Default::default()
+        };
+        if row.kind == 6 {
+            q.tags.retain(|(key, _)| key != &id);
+            q.tags.push((id.clone(), false));
+            global.tags.push((id, false));
+        } else {
+            global.rated = q.rated.clone();
+            global.search = q.search.clone();
+        }
+        let local = range == 1 || (range == 0 && (row.kind != 1 || q.rated.is_some()));
+        app.set_find_previewing(local && range == 0);
+        let generation = self.generation.clone();
+        let weak = app.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_millis(105), move || {
+            if generation.load(Ordering::Relaxed) != version {
+                return;
+            }
+            std::thread::spawn(move || {
+                let result = library::preview_matches(&root, if local { &q } else { &global })
+                    .and_then(|page| {
+                        if local && range == 0 && page.items.is_empty() {
+                            library::preview_matches(&root, &global).map(|all| (all, true))
+                        } else {
+                            Ok((page, false))
+                        }
+                    });
+                let Ok((page, fallback)) = result else {
+                    let _ = weak.upgrade_in_event_loop(move |app| {
+                        if generation.load(Ordering::Relaxed) == version {
+                            app.set_find_previewing(false);
+                        }
+                    });
+                    return;
+                };
+                let count = page.matching.unwrap_or(page.items.len() as i32);
+                let images = Images::catalog(page.items);
+                let mut previews = vec![];
+                for i in 0..count.clamp(0, 7) as usize {
+                    if generation.load(Ordering::Relaxed) != version {
+                        return;
+                    }
+                    if let Ok(rgb) = loader::decode(None, &images, i, false) {
+                        previews.push(rgb);
+                    }
+                }
+                let _ = weak.upgrade_in_event_loop(move |app| {
+                    if !app.get_find_open()
+                        || app.get_private_mode()
+                        || app.get_safe_only() != q.safe_only
+                        || generation.load(Ordering::Relaxed) != version
+                    {
+                        return;
+                    }
+                    let rows = app.get_find_rows();
+                    if let Some(mut item) = rows.row_data(0) {
+                        item.count = count;
+                        item.detail = if fallback {
+                            "현재 위치에 없음 · 전체 에셋에서 보기"
+                        } else if local {
+                            "현재 위치에서 보기"
+                        } else {
+                            "전체 에셋에서 보기"
+                        }
+                        .into();
+                        if fallback {
+                            if item.kind == 1 {
+                                item.name = "전체 에셋에서 검색".into();
+                            }
+                            app.set_find_fallback(0);
+                        }
+                        rows.set_row_data(0, item);
+                        app.set_find_previewing(false);
+                        app.set_find_previews(ModelRc::new(VecModel::from(
+                            previews
+                                .into_iter()
+                                .map(Image::from_rgb8)
+                                .collect::<Vec<_>>(),
+                        )));
+                    }
+                });
+            });
+        });
+    }
     fn refresh(&mut self, app: &Trial, fixture: Option<PathBuf>) {
         let version = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
         let typed = self.query.trim();
@@ -298,7 +408,12 @@ impl Search {
                 continue;
             }
             if let Some(link) = &row.series {
-                if let Some(mut rank) = link.rank(&tag_key, &words) {
+                if let Some(mut rank) = link.rank(&tag_key, &words).or_else(|| {
+                    row.aliases
+                        .iter()
+                        .any(|a| words.iter().all(|w| a.contains(w)))
+                        .then_some(7)
+                }) {
                     // In Assets prefer a character to its identically named linked folder.
                     if assets && rank == 0 && link.kind == library::PlaceKind::Character {
                         rank = -1;
@@ -352,7 +467,11 @@ impl Search {
                 } else if !assets && key.is_empty() && self.recent.contains(&index) {
                     format!("최근 · {}", row.detail).into()
                 } else {
-                    match row.rank(&tag_key, &words).and_then(|(_, alias)| alias) {
+                    match row
+                        .rank(&tag_key, &words)
+                        .and_then(|(_, alias)| alias)
+                        .filter(|_| row.series.is_none())
+                    {
                         Some(alias) => format!("작가 · {alias}").into(),
                         None => row.detail.as_str().into(),
                     }
@@ -377,7 +496,11 @@ impl Search {
                 } else {
                     format!(
                         "{}에서 ‘{typed}’ 검색",
-                        if local {
+                        if local
+                            || (assets
+                                && app.get_find_range() == 0
+                                && crate::inspect::minimum(typed).is_some())
+                        {
                             "현재 위치"
                         } else {
                             "모든 에셋"
@@ -392,7 +515,13 @@ impl Search {
                 cover: Default::default(),
             });
         }
+        app.set_find_previewing(false);
+        app.set_find_previews(Default::default());
+        app.set_find_fallback(-1);
         app.set_find_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+        if assets && !key.is_empty() {
+            self.preview(app, version);
+        }
         if jobs.is_empty() {
             return;
         }
@@ -442,8 +571,11 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
             let mut search = current.borrow_mut();
             search.generation.fetch_add(1, Ordering::Relaxed);
             *search = Search::default();
+            search.root = root.clone();
             search.generation.clone()
         };
+        app.set_find_previews(Default::default());
+        app.set_find_previewing(false);
         app.set_find_rows(Default::default());
         app.set_find_failed(false);
         app.set_find_loading(open);
@@ -467,7 +599,34 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
                 if let Some(root) = root.as_deref().filter(|_| !paths.is_empty()) {
                     // An older catalog without group support can still search ordinary folders.
                     if let Ok(places) = library::series_places(root, safe_only) {
-                        entries.extend(series::targets(&paths, &places, &current_series));
+                        let mut people = series::targets(&paths, &places, &current_series);
+                        if let Ok(data) = library::overview_people(root, "", safe_only) {
+                            let mut art: std::collections::HashMap<_, _> = data
+                                .entries
+                                .into_iter()
+                                .map(|p| (p.id.clone(), p))
+                                .collect();
+                            for row in &mut people {
+                                let Some(id) = row
+                                    .series
+                                    .as_ref()
+                                    .and_then(|l| l.filter.strip_prefix("target:"))
+                                else {
+                                    continue;
+                                };
+                                if let Some(p) = art.remove(id) {
+                                    row.aliases.push(compact(&format!(
+                                        "{} {} {}",
+                                        p.name, p.appearance, p.description
+                                    )));
+                                    row.count = p.count;
+                                    if !p.covers.is_empty() {
+                                        row.pictures = Some(Images::catalog(p.covers));
+                                    }
+                                }
+                            }
+                        }
+                        entries.extend(people);
                     }
                 }
                 entries.extend(vocabulary.join().map_err(|_| String::new())??);
@@ -605,7 +764,12 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
             && !app.get_works_open()
             && !app.get_overview_open();
         let scope = state.borrow().scope;
-        if row.kind == 1 && assets && app.get_find_range() == 1 {
+        let global = app.get_find_range() == 2 || app.get_find_fallback() == index;
+        if row.kind == 1
+            && assets
+            && !global
+            && (app.get_find_range() == 1 || crate::inspect::minimum(&id).is_some())
+        {
             app.invoke_narrow_assets(id.into());
         } else if row.kind == 2 {
             if app.get_loading() || app.get_catalog_error() {
@@ -641,7 +805,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
             app.invoke_show_work(-1, id.into());
         } else if row.kind == 7 && assets && scope == 0 {
             let date = format!("저장일 {id}").into();
-            if app.get_find_range() == 2 {
+            if global {
                 app.invoke_visit(1, date, Default::default());
             } else {
                 app.invoke_narrow_assets(date);
@@ -649,7 +813,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         } else if matches!(row.kind, 7 | 8) {
             app.invoke_show_home(id.into());
         } else if row.kind == 6 {
-            if assets && app.get_find_range() == 2 {
+            if assets && global {
                 app.invoke_global_tag(id.into(), row.name, excluded);
             } else {
                 app.invoke_apply_tag(id.into(), row.name, excluded);

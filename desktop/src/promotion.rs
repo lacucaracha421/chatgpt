@@ -61,6 +61,7 @@ pub fn create(
     ids: Vec<String>,
     name: String,
     child: String,
+    replacement: Value,
 ) {
     app.global::<Promotion>().invoke_begin(
         series.into(),
@@ -68,6 +69,7 @@ pub fn create(
         model(ids.into_iter().map(Into::into).collect()),
         name.into(),
         child.into(),
+        replacement.to_string().into(),
     );
 }
 
@@ -156,6 +158,7 @@ impl Dialog {
         self.clear(app);
         draft.session = app.get_session();
         let data = draft.context();
+        ui.set_replacing(text(&draft.replacement, "name").into());
         ui.set_extras(!draft.source.is_empty());
         ui.set_editing(!draft.edit_id.is_empty());
         ui.set_suggestion(!draft.tag.is_empty());
@@ -796,13 +799,14 @@ pub fn attach(
         );
     });
     let (weak, d) = (app.as_weak(), owner.clone());
-    ui.on_begin(move |series, group, ids, name, child| {
+    ui.on_begin(move |series, group, ids, name, child, replacement| {
         d.begin(
             &weak.unwrap(),
             Draft {
                 series: series.to_string(),
                 group: group.to_string(),
                 child: child.to_string(),
+                replacement: serde_json::from_str(&replacement).unwrap_or_default(),
                 ids: ids.iter().map(|s| s.to_string()).collect(),
                 ..Default::default()
             },

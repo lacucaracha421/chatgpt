@@ -32,6 +32,8 @@ fn rows<T: Clone + 'static>(items: impl Iterator<Item = T>) -> ModelRc<T> {
 fn card(entry: &SeriesEntry) -> SeriesCard {
     SeriesCard {
         id: entry.id.as_str().into(),
+        owner_id: entry.owner_id.as_str().into(),
+        owner_name: entry.owner_name.as_str().into(),
         name: entry.name.as_str().into(),
         kind: if entry.is_group {
             "group"
@@ -56,6 +58,7 @@ fn card(entry: &SeriesEntry) -> SeriesCard {
 #[derive(Default)]
 struct State {
     data: Series,
+    overview: Option<String>,
     owner: String,
     safe: bool,
     generation: usize,
@@ -246,9 +249,7 @@ fn present_with_art(app: &Trial, state: &State, prior: &Series) {
             .data
             .entries
             .iter()
-            // Named people are visible from the series. Each group's unnamed
-            // bucket only belongs in that group's strip.
-            .filter(|e| e.group_id == shelf_group || (shelf_group.is_empty() && !e.extras))
+            .filter(|e| shelf_group.is_empty() || e.group_id == shelf_group)
             .map(|entry| {
                 let mut row = card(entry);
                 if let Some(old) = ready.remove(&row.id) {
@@ -433,8 +434,20 @@ fn sync(
         // gallery page is ready. A later click can supersede this request.
         return requested;
     }
-    if !registered && st.owner.is_empty() {
+    let overview = (!registered && app.get_area() == 0).then(|| id.to_string());
+    if !registered
+        && st.owner.is_empty()
+        && st.overview == overview
+        && safe == st.safe
+        && !app.get_keep_position()
+        && (ui.get_cards().row_count() > 0 || overview.is_none())
+    {
         return Default::default();
+    }
+    st.overview.clone_from(&overview);
+    if !same {
+        ui.set_directory(false);
+        ui.set_cross(false);
     }
     let classification = library::SeriesSnapshot::default();
     *snapshot.lock().unwrap() = classification.clone();
@@ -466,6 +479,7 @@ fn sync(
         app.set_series_id(st.owner.as_str().into());
         ui.set_series_key(st.owner.as_str().into());
         st.preview = Default::default();
+        ui.set_together(Default::default());
         ui.set_filter(if registered { "all" } else { "" }.into());
         ui.set_cards(Default::default());
         ui.set_members(Default::default());
@@ -477,6 +491,7 @@ fn sync(
         ui.set_groups(Default::default());
         ui.set_refs(Default::default());
         ui.set_current(Default::default());
+        ui.set_group_name(Default::default());
         ui.set_target(Default::default());
         ui.set_hero(Default::default());
         ui.set_total(
@@ -495,12 +510,41 @@ fn sync(
         ui.set_editable(false);
     }
     if registered && !requested.is_empty() {
+        if ui.get_filter() != requested {
+            ui.set_together(Default::default());
+        }
         ui.set_filter(requested);
     }
     app.set_series_loading(registered);
     ui.set_staging(registered && !same);
     if registered && !same {
         ui.set_editable(app.get_allow_asset_edit() && !safe);
+    }
+    if let Some(folder) = overview {
+        let weak = app.as_weak();
+        let state = shared.clone();
+        let (tx, rx) = futures_channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(library::overview_people(&path, &folder, safe));
+        });
+        slint::spawn_local(async move {
+            let Ok(Ok(data)) = rx.await else { return };
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if generation != st.generation || app.get_safe_only() != safe || data.entries.is_empty()
+            {
+                return;
+            }
+            let ui = app.global::<SeriesHub>();
+            st.data = data;
+            ui.set_name(app.get_folder_name());
+            ui.set_member_count(st.data.entries.len() as i32);
+            ui.set_cards(rows(st.data.entries.iter().map(card)));
+            ui.set_cross(true);
+            ui.set_art_revision(ui.get_art_revision().wrapping_add(1));
+        })
+        .unwrap();
+        return Default::default();
     }
     if !registered {
         return Default::default();
@@ -898,16 +942,27 @@ fn attach_classification(app: &Trial, library: Rc<Library>) {
     app.global::<SeriesHub>().on_classify(move |op| {
         let app = weak.unwrap();
         let ui = app.global::<SeriesHub>();
-        if !ui.get_editable()
+        let undo_reject = op == "undo"
+            && app.global::<AssetActions>().get_reject_undo()
+            && last.borrow().is_some();
+        let external = app.get_series_id().is_empty()
+            && ((!app.get_facts().class_series.is_empty() && op == "reject") || undo_reject);
+        if (!ui.get_editable() && !external)
+            || !app.get_allow_asset_edit()
+            || app.get_safe_only()
             || ui.get_saving()
             || app.get_private_mode()
             || app.get_loading()
             || app.get_series_loading()
-            || app.get_series_id().is_empty()
+            || (app.get_series_id().is_empty() && !external)
         {
             return;
         }
-        let series = app.get_series_id().to_string();
+        let series = if external {
+            app.get_facts().class_series.to_string()
+        } else {
+            app.get_series_id().to_string()
+        };
         if op == "scan" {
             app.global::<crate::Discovery>().invoke_show(series.into());
             return;
@@ -940,7 +995,7 @@ fn attach_classification(app: &Trial, library: Rc<Library>) {
                 );
                 return;
             }
-        } else if !ui.get_can_undo() {
+        } else if !ui.get_can_undo() && !undo_reject {
             return;
         }
         let args = (
@@ -950,6 +1005,10 @@ fn attach_classification(app: &Trial, library: Rc<Library>) {
             facts.class_hash.to_string(),
             op.to_string(),
         );
+        let rejection = op == "reject";
+        if undo_reject {
+            app.global::<AssetActions>().set_message(Default::default());
+        }
         let token = if op == "undo" { last.take() } else { None };
         let last = last.clone();
         let owner = series.clone();
@@ -975,12 +1034,16 @@ fn attach_classification(app: &Trial, library: Rc<Library>) {
             move |app, result| {
                 let ui = app.global::<SeriesHub>();
                 ui.set_saving(false);
-                if app.get_series_id().as_str() != owner {
+                if !external && app.get_series_id().as_str() != owner {
                     return;
                 }
                 match result {
                     Ok(token) => {
                         ui.set_can_undo(token.is_some());
+                        if rejection && token.is_some() {
+                            notify(&app, "추정 연결 해제", vec![]);
+                            app.global::<AssetActions>().set_reject_undo(true);
+                        }
                         last.replace(token);
                     }
                     Err(message) => notify(&app, message, vec![]),
@@ -1093,6 +1156,7 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
             ids,
             String::new(),
             String::new(),
+            Default::default(),
         );
     });
     app.on_series_selection(move |indices| {
@@ -1123,6 +1187,9 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
         let app = weak.unwrap();
         let ui = app.global::<SeriesHub>();
         if !filter.is_empty() && ui.get_filter() != filter {
+            if ui.get_filter() != filter {
+                ui.set_together(Default::default());
+            }
             ui.set_filter(filter);
             present(&app, &state.borrow());
         }
@@ -1136,7 +1203,28 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
         if kind == "character" {
             *visits.borrow_mut().entry(id.clone()).or_default() += 1;
         }
-        select(&app, &kind, &id);
+        let hub = app.global::<SeriesHub>();
+        if hub.get_cross() {
+            let owner = if kind == "group" {
+                id.clone()
+            } else {
+                let Some(card) = hub.get_cards().iter().find(|c| c.id == id) else {
+                    return;
+                };
+                card.owner_id
+            };
+            if let Some(folder) = app.get_folders().iter().find(|f| f.id == owner && f.series) {
+                let requested = if kind == "group" {
+                    "all".to_string()
+                } else {
+                    format!("target:{id}")
+                };
+                hub.set_requested(requested.into());
+                app.invoke_visit(2, folder.id, folder.name);
+            }
+        } else {
+            select(&app, &kind, &id);
+        }
     });
     let weak = app.as_weak();
     ui.on_back(move || {
@@ -1181,13 +1269,17 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
         let mut work = Vec::new();
         let mut samples = Vec::new();
         let directory = ui.get_directory();
-        let visible: std::collections::HashSet<_> = ui.get_visible_members().iter().collect();
+        let visible: std::collections::HashSet<_> = if directory {
+            ui.get_visible_members().iter().collect()
+        } else {
+            ui.get_deck()
+                .iter()
+                .skip(first.max(0) as usize)
+                .take((end - first).max(0) as usize)
+                .collect()
+        };
         for (i, mut c) in cards.iter().enumerate() {
-            let show = if directory {
-                visible.contains(&(i as i32))
-            } else {
-                (first..end).contains(&(i as i32))
-            };
+            let show = visible.contains(&(i as i32)) || (!directory && c.kind == "group");
             if !show {
                 if c.cover.size().width > 0 {
                     c.cover = Image::default();

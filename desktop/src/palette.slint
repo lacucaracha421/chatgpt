@@ -33,6 +33,11 @@ export component Palette inherits Rectangle {
     callback dismiss();
     callback privacy();
 
+    in property <[image]> previews;
+    in property <bool> compact;
+    in property <string> purpose;
+    private property <length> spacer:compact ? 40px : 0px;
+    private property <length> film: cursor==0 && previews.length>0 ? 90px : 0px;
     in property <bool> context;
     in property <string> context-name;
     in-out property <int> range-mode;
@@ -46,7 +51,7 @@ export component Palette inherits Rectangle {
     private property <length> extent: rows.length * stride;
     private property <length> limit: max(0px, extent - list.height);
     private property <length> offset: clamp(scroll, 0px, limit);
-    private property <string> prompt: "에셋, 폴더, 캐릭터, 그룹, 작가, 앨범, 메뉴, 태그, 날짜, 발매작, 컬렉션 찾기";
+    private property <string> prompt:purpose!="" ? purpose : "에셋, 폴더, 캐릭터, 그룹, 작가, 앨범, 메뉴, 태그, 날짜, 발매작, 컬렉션 찾기";
 
     background: #00000092;
     accessible-role: groupbox;
@@ -103,6 +108,7 @@ export component Palette inherits Rectangle {
         }
         if (event.text == Key.Escape) { queued = false; dismiss(); return accept; }
         if (event.text == Key.Tab || event.text == Key.Backtab) {
+            if root.purpose!="" {return accept;}
             if root.context && !event.modifiers.control {
                 range-mode=mod(range-mode+(event.modifiers.shift || event.text==Key.Backtab ? 2 : 1),3);
                 root.refresh();
@@ -133,7 +139,7 @@ export component Palette inherits Rectangle {
     surface := Rectangle {
         x: (parent.width - self.width) / 2; y: min(parent.height * 0.12, 96px);
         width: min(640px, parent.width - 32px);
-        height: min(560px, parent.height - 2 * self.y, 168px + root.range-height + max(root.stride, root.extent));
+        height: min(560px, parent.height - 2 * self.y, 168px + root.range-height - root.spacer + root.film + max(root.stride, root.extent));
         border-radius: Graphite.dialog-radius; border-color: Graphite.light ? Graphite.strong : #49494f; border-width: 1px; background: Graphite.raised;
         drop-shadow-blur: 28px; drop-shadow-offset-y: 12px; drop-shadow-color: #00000055;
         TouchArea { clicked => { field.focus(); } scroll-event(_) => { return accept; } }
@@ -176,13 +182,14 @@ export component Palette inherits Rectangle {
             }
         }
         for name[i] in ["전체", "에셋", "폴더·캐릭터", "작가", "앨범", "메뉴", "태그", "날짜", "발매", "작품", "메모"]: Action {
+            visible:!root.compact;
             x: 17px + i * 49px + (i > 2 ? 48px : 0px); y: 65px; width: i == 2 ? 93px : 45px; height: 32px;
             label: name; checkable: true; active: root.scope == i;
             trigger => { root.switch-scope(i); }
             shortcut(event) => { root.handle-key(event) }
         }
         if root.context: Rectangle {
-            x:17px;y:102px;height:32px;width:parent.width - 34px;
+            x:17px;y:102px - root.spacer;height:32px;width:parent.width - 34px;
             for opt[i] in ["자동",root.context-name,"전체"]:Action {
                 x:i==0 ? 0px : i==1 ? 60px : 222px; width:i==1 ? 158px : 56px;height:27px;
                 label:opt;active:root.range-mode==i;
@@ -193,8 +200,17 @@ export component Palette inherits Rectangle {
                 text:root.range-mode==0?"이동은 전체 · 조건은 현재 위치":"검색 범위 전환  Tab";
                 color:Graphite.muted;font-size:Graphite.meta;horizontal-alignment:right;vertical-alignment:center;}
         }
+        if root.film>0px: Rectangle {
+            x:16px;y:parent.height - 39px - root.film;width:parent.width - 32px;height:root.film;
+            for picture[i] in root.previews: Rectangle {
+                x:i*parent.width/7;y:1px;width:parent.width/7 - 4px;height:self.width;
+                clip:true;border-radius:7px;
+                Image {source:picture;image-fit:cover;}
+                TouchArea {clicked=>{root.open-row(0,false);}}
+            }
+        }
         list := Rectangle {
-            x: 9px; y: 105px + root.range-height; width: parent.width - 18px; height: parent.height - 168px - root.range-height;
+            x: 9px; y: 105px + root.range-height - root.spacer; width: parent.width - 18px; height: parent.height - 168px - root.range-height + root.spacer - root.film;
             clip: true;
             TouchArea {
                 visible: !root.failed;
@@ -273,11 +289,12 @@ export component Palette inherits Rectangle {
         }
         Rectangle {
             y: parent.height - 38px; height: 38px;
+            if root.purpose!="": Text {x:260px;width:parent.width - 280px;horizontal-alignment:right;vertical-alignment:center;color:Graphite.muted;text:root.purpose;overflow:elide;}
             arrows := Shortcut { x: 17px; key-name: "↑↓"; description: "선택"; }
-            enter := Shortcut { x: arrows.x + arrows.width + 10px; key-name: "Enter"; description: "열기"; }
+            enter := Shortcut { x: arrows.x + arrows.width + 10px; key-name: "Enter"; description: root.purpose!="" ? "선택" : "열기"; }
             if root.cursor < root.rows.length && root.rows[root.cursor].kind == 6: Shortcut { x: 258px; key-name: "Shift+Enter"; description: "태그 제외"; }
             Shortcut { x: enter.x + enter.width + 10px; key-name: "Esc"; description: "닫기"; }
-            Shortcut { x: parent.width - self.width - 17px; key-name: "Tab"; description: "범위 바꾸기"; }
+            if root.purpose=="": Shortcut { x: parent.width - self.width - 17px; key-name: "Tab"; description: "범위 바꾸기"; }
         }
     }
 }

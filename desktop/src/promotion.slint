@@ -62,7 +62,8 @@ export global Promotion {
     out property <bool> conflict: name!="" && duplicate(name,existing);
     pure callback duplicate(string,[string])->bool;
     callback show(string,string,[string],string);
-    callback begin(string,string,[string],string,string);
+    in property <string> replacing;
+    callback begin(string,string,[string],string,string,string);
     callback run(string,int);
     callback visible-range(int,int,bool);
     callback area(float,float,float,float);
@@ -412,7 +413,7 @@ export component PromotionDialog inherits Rectangle {
         border-width:1px;border-color:Graphite.strong;border-radius:Graphite.dialog-radius;background:Graphite.panel;
         private property <length> profile-width:min(220px,self.width*0.25);
         TouchArea {clicked=>{keys.focus();}scroll-event(_)=>{return accept;}}
-        Copy {x:24px;y:12px;height:40px;text:Promotion.proposing?"새 캐릭터 검토 · 등록":Promotion.editing?(Promotion.done?"캐릭터 저장 완료":"캐릭터 편집"):Promotion.done?"캐릭터 생성 완료":"새 캐릭터 만들기";font-size:Graphite.heading;color:Graphite.ink;font-weight:600;}
+        Copy {x:24px;y:12px;height:40px;text:Promotion.proposing?"새 캐릭터 검토 · 등록":Promotion.editing?(Promotion.done?"캐릭터 저장 완료":"캐릭터 편집"):Promotion.done?"캐릭터 생성 완료":Promotion.replacing!=""?Promotion.replacing+" → 새 캐릭터로 변경":"새 캐릭터 만들기";font-size:Graphite.heading;color:Graphite.ink;font-weight:600;}
         if Promotion.proposing && Organizer.target!="": Rectangle {
             x:210px;y:19px;width:min(240px,tag-txt.preferred-width + 18px);height:26px;
             border-radius:Graphite.mark-radius;background:Graphite.surface;border-width:1px;border-color:Graphite.strong;
@@ -439,7 +440,7 @@ export component PromotionDialog inherits Rectangle {
         if Promotion.done:Rectangle {
             x:24px;y:76px;width:parent.width - 48px;height:parent.height - 156px;
             Copy {x:0px;y:0px;height:30px;width:parent.width;text:Promotion.name+"    ·    "+Promotion.series-name+"    /    "+Promotion.group-name;color:Graphite.ink;font-weight:600;}
-            Copy {x:0px;y:34px;height:28px;text:(Promotion.extras?"미등록에서 "+Promotion.moved+"장 이동":"이미지 "+Promotion.moved+"장 연결")+"     ·     레퍼런스 "+Promotion.reference-count+"장";}
+            Copy {x:0px;y:34px;height:28px;text:(Promotion.extras?"기타에서 "+Promotion.moved+"장 이동":"이미지 "+Promotion.moved+"장 연결")+"     ·     레퍼런스 "+Promotion.reference-count+"장";}
             Copy {x:0px;y:64px;height:28px;text:Promotion.recognition?"✓  자동 인식 켜짐":"수동으로 시작";color:Promotion.recognition?Graphite.success:Graphite.secondary;}
             Copy {x:0px;y:96px;height:30px;text:Promotion.problem!=""?Promotion.problem:Promotion.notice;color:Promotion.problem!=""?Graphite.danger:Graphite.secondary;}
         }
@@ -452,7 +453,7 @@ export component PromotionDialog inherits Rectangle {
                 progress.shown?"처리 중…":Promotion.editing?(Promotion.removed>0 || Promotion.added>0?
                 "추가 "+Promotion.added+"장 · 연결 해제 "+Promotion.removed+"장 · 원본 유지":"고급 관리에서 태그 연결, 시리즈 이동, 폴더 전환 가능"):
                 Promotion.uncertain?"한국어 이름 확인 필요":Promotion.register?"생성 시 현재 폴더를 시리즈로 등록합니다.":
-                Promotion.extras?"선택한 "+Promotion.count+"장을 미등록에서 새 캐릭터로 이동합니다.":
+                Promotion.extras?"선택한 "+Promotion.count+"장을 기타에서 새 캐릭터로 이동합니다.":
                 Promotion.count==0?"나중에 캐릭터 설정에서 이미지를 추가할 수 있습니다.":"☆  대표 이미지 지정     ·     확대 화면에서 인물 영역 지정 및 연결 제외";
             color:(Promotion.proposing?Organizer.problem!="":Promotion.conflict || Promotion.problem!="")?Graphite.danger:Graphite.muted;
         }

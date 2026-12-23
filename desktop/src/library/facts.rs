@@ -15,7 +15,8 @@ pub struct Facts {
     pub works: Vec<(String, String, String, String)>,
     pub suggestion: Option<Suggestion>,
     pub folders: Vec<(String, String, String)>,
-    pub characters: Vec<(String, String, bool, bool)>,
+    pub characters: Vec<Person>,
+    pub class_series: String,
     pub artist_id: String,
     pub artist_name: String,
     pub handle: String,
@@ -175,53 +176,11 @@ pub fn facts(
                 .collect::<rusqlite::Result<_>>()
         })
         .map_err(|_| CATALOG_ERROR)?;
+    result.class_asset = id.to_owned();
     if !safe_only {
-        // Outside a series the inspector still shows the stored links. The
-        // series-specific projection below is only needed for estimates.
-        if !series.is_empty() {
-            #[cfg(feature = "home-account")]
-            if let Some(mut p) =
-                app_lib::library::character_triage::placements(&tx, &root, series, Some(id))
-                    .map_err(|_| CATALOG_ERROR)?
-                    .pop()
-            {
-                if filter != "confirmed" {
-                    p.focus_estimate(filter.strip_prefix("target:"));
-                }
-                result.class_state = p.state;
-                result.class_name = if p.count > 1 {
-                    format!("{} 외 {}명", p.name, p.count - 1)
-                } else {
-                    p.name
-                };
-                result.class_target = p.target;
-                result.class_hash = p.hash;
-                result.class_asset = p.asset;
-                result.can_clear = p.can_clear;
-            }
-        }
-        result.characters = tx
-            .prepare(
-                "WITH links(id,reference) AS (
-                SELECT target_id,0 FROM character_relations WHERE asset_id=?1
-                UNION ALL SELECT target_id,1 FROM character_references WHERE asset_id=?1
-                UNION ALL SELECT target_id,1 FROM character_learned_references WHERE asset_id=?1
-             )
-             SELECT t.id,CASE WHEN t.role='extras' THEN COALESCE(g.name,s.name,'기타')
-                    ELSE t.display_name END,t.role='extras',MAX(l.reference)
-             FROM links l JOIN character_targets t ON t.id=l.id
-             LEFT JOIN character_groups g ON g.id=t.extras_group_id
-             LEFT JOIN classification_entries s ON s.id=t.series_classification_id
-             WHERE (?2='' OR t.series_classification_id=?2) GROUP BY t.id
-             ORDER BY t.role='extras',t.display_name,t.id",
-            )
-            .and_then(|mut q| {
-                q.query_map([id, series], |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-                })?
-                .collect::<rusqlite::Result<_>>()
-            })
-            .map_err(|_| CATALOG_ERROR)?;
+        result.characters =
+            linked_people(&tx, &root, &[id.to_owned()], series, filter, &mut result)
+                .map_err(|_| CATALOG_ERROR)?;
     }
     result.works = linked_works(&tx, id).unwrap_or_default();
     let eligible = gallery_eligibility(safe_only);
@@ -261,4 +220,165 @@ pub fn facts(
         })
         .map_err(|_| CATALOG_ERROR)?;
     Ok(result)
+}
+
+#[derive(Default)]
+pub struct Person {
+    pub id: String,
+    pub name: String,
+    pub owner: String,
+    pub place: String,
+    pub extras: bool,
+    pub reference: bool,
+    pub estimates: i32,
+    pub cover: Option<super::Item>,
+}
+
+pub fn common_people(root: &Path, ids: &[String], series: &str) -> Result<Vec<Person>, String> {
+    let root = local_root(root)?;
+    let (conn, _guards) = open(&root)?;
+    let tx = conn.unchecked_transaction().map_err(|_| CATALOG_ERROR)?;
+    linked_people(&tx, &root, ids, series, "", &mut Facts::default())
+        .map_err(|_| CATALOG_ERROR.into())
+}
+
+// One placement projection per relevant series, even for a multi-selection.
+// Only offer a replacement if the source exists on every selected picture.
+fn linked_people(
+    db: &rusqlite::Connection,
+    root: &Path,
+    ids: &[String],
+    series: &str,
+    filter: &str,
+    facts: &mut Facts,
+) -> rusqlite::Result<Vec<Person>> {
+    use rusqlite::OptionalExtension;
+    use std::collections::{HashMap, HashSet};
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let json = serde_json::to_string(ids).unwrap();
+    let mut links: HashMap<String, HashSet<String>> = HashMap::new();
+    let mut refs = HashSet::new();
+    let mut guesses = HashMap::<String, i32>::new();
+    let mut q=db.prepare("WITH sel AS (SELECT value FROM json_each(?1))
+        SELECT target_id,asset_id,0 FROM character_relations WHERE asset_id IN sel
+        UNION ALL SELECT target_id,asset_id,1 FROM character_references WHERE asset_id IN sel
+        UNION ALL SELECT target_id,asset_id,1 FROM character_learned_references WHERE asset_id IN sel")?;
+    let mut rows = q.query([&json])?;
+    while let Some(row) = rows.next()? {
+        let target: String = row.get(0)?;
+        if row.get::<_, bool>(2)? {
+            refs.insert(target.clone());
+        }
+        links.entry(target).or_default().insert(row.get(1)?);
+    }
+    #[cfg(feature = "home-account")]
+    {
+        let mut owners=db.prepare("WITH RECURSIVE path(id) AS (
+            SELECT classification_id FROM asset_classifications WHERE asset_id IN (SELECT value FROM json_each(?1))
+            UNION SELECT e.parent_id FROM classification_entries e JOIN path p ON e.id=p.id
+            )
+            SELECT classification_id FROM character_series WHERE classification_id IN path OR classification_id=?2
+            ORDER BY classification_id=?2 DESC,classification_id")?;
+        let wanted: HashSet<_> = ids.iter().collect();
+        for owner in owners.query_map([&json, series], |r| r.get::<_, String>(0))? {
+            let owner = owner?;
+            let single = (ids.len() == 1).then_some(ids[0].as_str());
+            for mut p in app_lib::library::character_triage::placements(db, root, &owner, single)? {
+                if !wanted.contains(&p.asset) {
+                    continue;
+                }
+                if filter != "confirmed" {
+                    if p.state == "estimated" && !p.target.is_empty() {
+                        p.estimates.push((p.target.clone(), p.name.clone()));
+                    }
+                    p.focus_estimate(filter.strip_prefix("target:"));
+                    for (key, _) in &p.estimates {
+                        if links
+                            .entry(key.clone())
+                            .or_default()
+                            .insert(p.asset.clone())
+                        {
+                            *guesses.entry(key.clone()).or_default() += 1;
+                        }
+                    }
+                }
+                if ids.len() == 1
+                    && (facts.class_series.is_empty()
+                        || (series.is_empty()
+                            && facts.class_state != "estimated"
+                            && p.state == "estimated"))
+                {
+                    facts.class_series = owner.clone();
+                    facts.class_state = p.state;
+                    facts.class_name = p.name;
+                    facts.class_target = p.target;
+                    facts.class_hash = p.hash;
+                    facts.class_asset = p.asset;
+                    facts.can_clear = p.can_clear;
+                }
+            }
+        }
+    }
+    let mut details=db.prepare("SELECT t.display_name,t.role='extras',s.id,s.name,coalesce(g.name,''),coalesce(t.thumbnail_asset_id,
+            (SELECT asset_id FROM character_references WHERE target_id=t.id ORDER BY slot LIMIT 1),
+            (SELECT asset_id FROM character_relations WHERE target_id=t.id LIMIT 1))
+        FROM character_targets t JOIN classification_entries s ON s.id=t.series_classification_id
+        LEFT JOIN character_group_members m ON m.target_id=t.id
+        LEFT JOIN character_groups g ON g.id=coalesce(t.extras_group_id,m.group_id) WHERE t.id=?1")?;
+    let mut art = db.prepare(&format!(
+        "SELECT {} FROM assets asset WHERE asset.id=?1 AND {}",
+        super::item_columns(),
+        gallery_eligibility(false)
+    ))?;
+    let mut people = Vec::new();
+    for (id, set) in links {
+        if set.len() != ids.len() {
+            continue;
+        }
+        let Some((mut p, asset)) = details
+            .query_row([&id], |r| {
+                let extras = r.get::<_, bool>(1)?;
+                let group: String = r.get(4)?;
+                let title: String = r.get(3)?;
+                let name = if !extras {
+                    r.get(0)?
+                } else if group.is_empty() {
+                    title.clone()
+                } else {
+                    group.clone()
+                };
+                let place = if group.is_empty() || extras {
+                    title
+                } else {
+                    format!("{title} › {group}")
+                };
+                Ok((
+                    Person {
+                        id: id.clone(),
+                        name,
+                        owner: r.get(2)?,
+                        place,
+                        extras,
+                        reference: refs.contains(&id),
+                        estimates: guesses.get(&id).copied().unwrap_or_default(),
+                        cover: None,
+                    },
+                    r.get::<_, Option<String>>(5)?,
+                ))
+            })
+            .optional()?
+        else {
+            continue;
+        };
+        if let Some(cover) = asset {
+            p.cover = art
+                .query_row([cover], |r| super::read_item(root, r))
+                .optional()?;
+        }
+        people.push(p);
+    }
+    people.sort_by_key(|p| (p.extras, p.estimates == 0, p.name.clone(), p.id.clone()));
+    Ok(people)
 }

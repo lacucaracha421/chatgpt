@@ -123,6 +123,9 @@ fn view_settings(app: &Trial) -> Value {
         "sort": app.get_preferred_sort(),
         "duration": app.get_preferred_duration(),
         "info": app.get_preferred_info(),
+        "peopleLayout":true,
+        "lovedPeople":app.global::<super::SeriesHub>().get_loved().as_str(),
+        "assetStars":app.global::<super::InspectorData>().get_ratings().as_str(),
         "sidebarLibrary": library_key(app),
         "recentLibrary":app.get_library_location().as_str(),
         "metadataFolder": app.global::<super::PcTools>().get_recent_folder().as_str(),
@@ -178,6 +181,13 @@ fn load_view(app: &Trial, path: &Path) {
             .set_postponed_keys(slint::ModelRc::new(slint::VecModel::from(keys)));
     }
     if view["sidebarLibrary"].as_str() == Some(library_key(app).as_str()) {
+        if let Some(ids) = view["lovedPeople"].as_str() {
+            app.global::<super::SeriesHub>().set_loved(ids.into());
+        }
+        if let Some(scores) = view["assetStars"].as_str() {
+            app.global::<super::InspectorData>()
+                .set_ratings(scores.into());
+        }
         if let Some(folder) = view["metadataFolder"].as_str() {
             app.global::<super::PcTools>()
                 .set_recent_folder(folder.into());
@@ -279,7 +289,10 @@ fn load_view(app: &Trial, path: &Path) {
         app.set_preferred_duration(duration);
         app.set_duration_filter(duration);
     }
-    if let Some(open) = view["info"].as_bool() {
+    if let Some(open) = view["info"]
+        .as_bool()
+        .filter(|_| view["peopleLayout"] == true)
+    {
         app.set_preferred_info(open);
         app.set_info_open(open);
     }
@@ -373,6 +386,8 @@ pub fn restore(app: &Trial, library: bool) {
     let Ok(exe) = env::current_exe() else { return };
     let view = if library { view_path() } else { None };
     if let Some(path) = &view {
+        app.set_preferred_info(true);
+        app.set_info_open(true);
         load_view(app, path);
         let picks = path.with_file_name(format!("native-picks-{}.json", library_key(app)));
         app.set_pick_settings(picks.to_string_lossy().as_ref().into());

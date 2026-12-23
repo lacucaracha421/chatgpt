@@ -221,6 +221,7 @@ export component Toolbar inherits Rectangle {
     in property <string> folder;
     in property <bool> media-busy;
     in property <bool> hide-media;
+    in property <bool> people;
     in property <bool> custom-title;
     out property <length> title-space: input-visible ? 0px : max(0px, edge - filter-room);
     in property <bool> direct-only;
@@ -245,7 +246,7 @@ export component Toolbar inherits Rectangle {
     private property <int> filter-count: overview || private-mode ? 0 :
         (aspect-label != "" ? 1 : 0) + (sorting != "" ? 1 : 0) + (safe-only ? 1 : 0);
     // Bound the title, scope and search independently of the right-hand controls.
-    private property <length> edge: (hide-media ? options.x : media-box.x) - 9px;
+    private property <length> edge: (hide-media ? options.x - 34px : media-box.x) - 9px;
     private property <length> filter-room: filter-count == 0 ? 0px :
         min(filters.preferred-width + 8px, max(filter-count * 42px + 4px,
             edge - (input-visible ? 186px : title.x + 96px + scope-width)));
@@ -318,12 +319,16 @@ export component Toolbar inherits Rectangle {
     }
     media-box := MediaSwitch {
         visible: !root.overview && !root.hide-media;
-        x: options.x - 6px - self.width; y: 9px;
+        x: options.x - (root.library ? 40px : 6px) - self.width; y: 9px;
         available: root.available; loading: root.loading || root.media-busy; media: root.media;
         select-media(i) => { root.select-media(i); }
     }
+    if root.library && !root.overview: Action {
+        x:options.x - 34px;y:12px;width:30px;height:Graphite.tool-height;label:"통합 검색 Ctrl+Q";
+        icon-only:true;icon:"M2 7A5 5 0 1 0 12 7A5 5 0 1 0 2 7 M11 11L15 15";trigger=>{root.global-search();}
+    }
     options := Action {
-        visible: !root.overview;
+        visible: !root.overview && !root.people;
         x: root.width - 148px - self.width; y: 12px; width: root.narrow ? 28px : 60px; height: Graphite.tool-height;
         label: "필터"; active: root.menu-open; icon-only: root.narrow;
         icon: "M2 4H14 M2 8H14 M2 12H14 M6 2V6 M11 6V10 M5 10V14";

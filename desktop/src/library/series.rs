@@ -27,6 +27,8 @@ pub struct Series {
 
 #[derive(Clone, Default)]
 pub struct SeriesEntry {
+    pub owner_id: String,
+    pub owner_name: String,
     pub id: String,
     pub name: String,
     pub group_id: String,
@@ -236,6 +238,11 @@ pub(super) fn scope(q: &Query) -> Result<(String, &str), &'static str> {
                 .split_once(':')
                 .filter(|(_, id)| !id.is_empty())
                 .ok_or(CATALOG_ERROR)?;
+            if kind=="target" && !q.together.is_empty(){
+                let slot=11+q.tags.len()+usize::from(!q.tags.is_empty());
+                let sql=format!("{BASE} AND t.id IN (?2,:other) {} SELECT asset_id FROM shown GROUP BY asset_id HAVING count(DISTINCT target_id)=2",with_estimates(":placements"));
+                return Ok((sql.replace("?1","?8").replace("?2","?10").replace(":placements",&format!("?{slot}")).replace(":other",&format!("?{}",slot+1)),id));
+            }
             let key = match kind {
                 "target" => "t.id",
                 "group" => "coalesce(m.group_id,t.extras_group_id)",
@@ -634,4 +641,67 @@ fn group_covers(entries: &mut [SeriesEntry]) {
     for entry in entries.iter_mut().filter(|e| e.is_group) {
         entry.covers = mosaic.remove(&entry.id).unwrap_or_default();
     }
+}
+
+/// Read a single, bounded cover per character for the library or a parent
+/// folder. Never expose a restricted character through an ineligible cover.
+pub fn overview_people(root: &Path, folder: &str, safe: bool) -> Result<Series, String> {
+    let root = local_root(root)?;
+    let (db, _guards) = open(&root)?;
+    tune_reader(&db);
+    let read = || -> rusqlite::Result<Series> {
+        let db = db.unchecked_transaction()?;
+        let mut result = Series::default();
+        let mut names = db.prepare(
+            "WITH RECURSIVE branch(id) AS (
+                SELECT id FROM classification_entries WHERE ?1='' OR id=?1
+                UNION SELECT e.id FROM classification_entries e JOIN branch b ON e.parent_id=b.id
+             )
+             SELECT t.id,t.display_name,e.id,e.name,coalesce(t.description,'')
+             FROM character_targets t JOIN character_series s ON s.classification_id=t.series_classification_id
+             JOIN classification_entries e ON e.id=s.classification_id
+             WHERE e.id IN branch AND t.role!='extras' ORDER BY e.name,t.display_name,t.id")?;
+        let mut cover = db.prepare(&format!(
+            "WITH candidates(id,priority) AS (
+                SELECT thumbnail_asset_id,0 FROM character_targets WHERE id=?1
+                UNION ALL SELECT asset_id,1 FROM character_references WHERE target_id=?1
+                UNION ALL SELECT asset_id,2 FROM character_learned_references WHERE target_id=?1
+                UNION ALL SELECT asset_id,3 FROM character_relations WHERE target_id=?1
+             ), eligible AS (
+                SELECT asset.id, MIN(c.priority) priority FROM candidates c
+                CROSS JOIN assets asset ON asset.id=c.id
+                WHERE asset.media_kind='image' AND {} GROUP BY asset.id
+             ) SELECT {},COUNT(*) OVER () FROM eligible e CROSS JOIN assets asset ON asset.id=e.id
+             ORDER BY e.priority,asset.collected_at DESC,asset.id LIMIT 1",
+            super::listing_eligibility(safe),
+            item_columns()
+        ))?;
+        let mut rows = names.query([folder])?;
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            let art = cover
+                .query_row([&id], |r| Ok((read_item(&root, r)?, r.get(20)?)))
+                .optional()?;
+            if safe && art.is_none() {
+                continue;
+            }
+            let mut entry = SeriesEntry {
+                id,
+                name: row.get(1)?,
+                owner_id: row.get(2)?,
+                owner_name: row.get(3)?,
+                description: row.get(4)?,
+                ..Default::default()
+            };
+            if let Some((image, n)) = art {
+                entry.covers.push(image);
+                entry.count = n;
+            }
+            result.entries.push(entry);
+        }
+        super::tags::appearance(&db, &mut result.entries)?;
+        result.entries.sort_by_key(|e| std::cmp::Reverse(e.count));
+        Ok(result)
+    };
+    read().map_err(|_| CATALOG_ERROR.into())
 }

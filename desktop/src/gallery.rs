@@ -31,7 +31,7 @@ fn bind_shuffle(app: &Trial) -> Rc<Cell<u64>> {
     seed
 }
 
-fn current_query(
+pub(crate) fn current_query(
     app: &Trial,
     text: &str,
     favorite: bool,
@@ -47,6 +47,14 @@ fn current_query(
         area: app.get_area(),
         group_id: app.get_group_id().to_string(),
         search: text.trim().into(),
+        together: app.global::<crate::SeriesHub>().get_together().to_string(),
+        rated: inspect::minimum(text).map(|threshold| {
+            let book = app.global::<crate::InspectorData>().get_ratings();
+            inspect::scores(&book)
+                .into_iter()
+                .filter_map(|(id, n)| (n >= threshold).then_some(id))
+                .collect()
+        }),
         tags: app
             .get_tag_filters()
             .iter()
@@ -835,6 +843,9 @@ pub fn library_session(app: &Trial, root: PathBuf, interactive: bool) {
         }
         let mut query = current_query(&app, &text, favorite, oldest, shuffle_seed.get());
         if !requested.is_empty() {
+            if query.series_filter != requested.as_str() {
+                query.together.clear();
+            }
             query.series_filter = requested.to_string();
         }
         if !query.series_filter.is_empty() {

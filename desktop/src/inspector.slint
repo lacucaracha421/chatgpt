@@ -5,9 +5,18 @@ import { SeriesHub } from "series.slint";
 
 import { ViewerTranslationList } from "viewer_actions.slint";
 
-export struct CharacterLink {id:string, name:string, extras:bool, reference:bool}
+export struct CharacterLink {
+    id:string, name:string, extras:bool, reference:bool, owner:string,
+    place:string, estimates:int, cover:image,
+}
 export struct WorkLink {id:string, name:string, overview:string, summary:string}
 export global InspectorData {
+    in property <[CharacterLink]> common;
+    in-out property <string> ratings;
+    pure callback stars(string,string)->int;
+    callback rate(string,int);
+    callback show-person(string,string,bool);
+    callback collect([int]);
     callback open-source(int);
     callback open-reference(int);
     callback resolve(bool);
@@ -43,7 +52,7 @@ export struct PostImage { title: string, cover: image, active: bool }
 export struct Facts {
     characters:[CharacterLink], sole-character:bool,
     class-state: string, class-name: string, can-clear: bool,
-    class-target: string, class-hash: string, class-asset: string,
+    class-series:string, class-target: string, class-hash: string, class-asset: string,
     works: [WorkLink], candidate-id: string, candidate: string, similarity: string, runner: string, references:[PostImage],
     source: string, source-label: string, folders: string, artist-id: string,
     artist-name: string, handle: string, artist-count: int,
@@ -299,7 +308,15 @@ export component Inspector inherits Rectangle {
     in property <bool> embedded;
     in property <bool> library;
     in property <string> title;
+    in property <string> location;
+    in property <string> path-label;
+    in property <int> total;
+    in property <int> loaded;
+    in property <int> position;
+    in property <bool> shelf;
     in property <image> preview;
+    in property <string> asset-key;
+    callback walk(int);
     in property <Detail> detail;
     in property <Facts> facts;
     in property <bool> classification;
@@ -388,22 +405,42 @@ export component Inspector inherits Rectangle {
             icon: "M4 4L12 12 M4 12L12 4"; label: "정보 닫기"; icon-only: true;
             trigger => { root.close-panel(); }
         }
+        if root.selected && !root.masked && !root.viewing && !root.embedded && !root.multiple: Rectangle {
+            x:parent.width - 110px;y:11px;width:64px;height:44px;
+            for dir[i] in [-1,1]: Action {
+                x:i*32px;y:0px;width:30px;height:26px;label:i==0?"이전 그림":"다음 그림";
+                icon:i==0?"M10 3L5 8L10 13":"M6 3L11 8L6 13";icon-only:true;
+                enabled:!Metadata.editing && root.position+dir>=0 && root.position+dir<root.loaded;
+                trigger=>{root.walk(dir);} shortcut(e)=>{root.shortcut(e)}
+            }
+            Text {x:0px;y:26px;width:64px;height:16px;text:(root.position+1)+" / "+root.total;horizontal-alignment:center;
+                color:Graphite.muted;font-size:11px;overflow:elide;}
+        }
         heading := Text {
-            x: 16px; y: root.viewing ? 0px : parent.preview-height + 20px; width: parent.width - (root.embedded ? 32px : 68px);
+            x:16px; y:root.viewing ? 0px : parent.preview-height + 14px;
+            width:parent.width - (root.embedded ? 32px : root.selected && !root.viewing && !root.multiple ? 130px : 68px);
             height: root.viewing ? parent.height : parent.height - self.y - 8px;
             font-size: root.viewing ? Graphite.meta : Graphite.body;
             letter-spacing: root.viewing ? 0px : -0.7px;
             font-weight: root.viewing ? 500 : 670;
             text: root.multiple ? root.marked-indices.length + "개 선택"
-                : root.viewing || !root.selected ? "정보" : root.masked ? "비공개 에셋" : root.title;
+                : root.viewing || root.masked ? "정보" : !root.selected ? root.location : root.title;
             wrap: char-wrap; overflow: elide; vertical-alignment: center;
             color: root.viewing ? Graphite.muted : Graphite.ink;
         }
     }
     if !root.embedded: Rectangle { x: 0px; width: 1px; background: root.viewing ? Graphite.strong : Graphite.border; }
-    if (!root.selected && !root.multiple) || root.masked: Text {
-        text: root.masked ? "비공개" : "선택한 에셋 없음"; color: Graphite.muted;
-        vertical-alignment: center; horizontal-alignment: center;
+    if root.masked: Text {text:"비공개";color:Graphite.muted;horizontal-alignment:center;vertical-alignment:center;}
+    if !root.selected && !root.masked && !root.multiple: VerticalLayout {
+        x:16px;y:header.height+4px;width:parent.width - 32px;alignment:start;spacing:3px;
+        DataRow {name:"그림";value:SeriesHub.number(root.total)+"장";}
+        if root.shelf: DataRow {name:"인물";value:SeriesHub.number(SeriesHub.member-count)+"명";}
+        if root.shelf && !SeriesHub.cross && SeriesHub.at-root: DataRow {name:"그룹";value:SeriesHub.groups.length+"개";}
+        if root.path-label!="": DataRow {name:"위치";value:root.path-label;}
+        if root.shelf && SeriesHub.current.description!="": DataRow {name:"별명";value:SeriesHub.current.description;}
+        if root.shelf && SeriesHub.current.kind=="character" && SeriesHub.editable: Action {
+            label:"캐릭터 편집";height:32px;trigger=>{SeriesHub.revise(SeriesHub.current.id);}
+        }
     }
     if root.multiple: Rectangle {
         x: 16px; y: header.height; width: root.width - 32px; height: root.height - self.y;
@@ -412,17 +449,18 @@ export component Inspector inherits Rectangle {
             text: InspectorData.summary(root.marked-indices, root.masked-index);
             color: Graphite.secondary; font-size: Graphite.label; wrap: word-wrap;
         }
-        bulk := Rectangle {
-            y:summary.y+summary.height+8px;height:root.classification ? (root.current-person ? 111px : 76px) : 0px;
-            visible:root.classification;
-            Text {y:0px;height:22px;text:"선택한 "+root.marked-indices.length+"장 모두 적용";color:Graphite.secondary;font-size:Graphite.meta;}
-            if root.current-person:Action {
-                y:26px;height:30px;width:parent.width;label:SeriesHub.current.kind=="extras" ? "캐릭터 지정" : SeriesHub.current.name+" 변경";
-                busy:!root.class-editable;trigger=>{root.classify("character-correct",SeriesHub.current.id);}
+        bulk := VerticalLayout {
+            y:summary.y+summary.height+8px;height:root.classification ? self.preferred-height : 0px;
+            width:parent.width;visible:root.classification;spacing:4px;
+            Text {height:22px;text:"선택한 "+root.marked-indices.length+"장 모두 적용";color:Graphite.secondary;font-size:Graphite.meta;}
+            Text {height:24px;text:InspectorData.common.length>0?"공통 인물":"공통 인물 없음";font-weight:600;color:Graphite.ink;}
+            for common in InspectorData.common: Action {
+                height:30px;label:common.name+(common.estimates>0?" · 추정 "+common.estimates+"장":"")+" 변경";
+                busy:!root.class-editable;trigger=>{root.classify("character-correct",common.id);}
                 shortcut(e)=>{root.shortcut(e)}
             }
             HorizontalLayout {
-                y:root.current-person ? 61px : 26px;height:32px;spacing:6px;
+                height:32px;spacing:6px;
                 Action {label:"인물 추가";busy:!root.class-editable;trigger=>{root.classify("character","");}shortcut(e)=>{root.shortcut(e)}}
                 Action {label:"폴더 이동";busy:!root.class-editable;trigger=>{root.move-folder();}shortcut(e)=>{root.shortcut(e)}}
             }
@@ -501,31 +539,44 @@ export component Inspector inherits Rectangle {
                             busy:!root.class-editable;trigger=>{root.classify("character","");}shortcut(e)=>{root.shortcut(e)}
                         }
                     }
-                    if root.estimated: Rectangle {
-                        height:38px;
-                        Text {x:0px;width:parent.width - 114px;text:root.facts.class-name;color:Graphite.ink;overflow:elide;vertical-alignment:center;}
-                        Text {x:parent.width - 108px;width:40px;text:"추정";color:Graphite.ochre;font-size:Graphite.meta;vertical-alignment:center;}
-                        if root.classification: Action {x:parent.width - 64px;y:4px;width:64px;height:30px;label:"변경";
-                            busy:!root.class-editable;trigger=>{root.classify("character-correct",root.facts.class-target);}shortcut(e)=>{root.shortcut(e)}}
-                    }
                     for link in root.facts.characters: Rectangle {
-                        height:root.ready ? 38px : 0px;visible:root.ready;
-                        Text {
-                            x:0px;width:parent.width - (root.classification ? 100px : 0px);text:link.name+(link.reference?" · 레퍼런스":"");
-                            color:Graphite.ink;overflow:elide;vertical-alignment:center;
+                        height:root.ready ? 52px : 0px;visible:root.ready;
+                        Rectangle {
+                            x:0px;y:5px;width:40px;height:40px;border-radius:10px;background:Graphite.control;clip:true;
+                            if link.cover.width>0:Image {width:100%;height:100%;source:link.cover;image-fit:cover;}
+                            if link.cover.width==0:Text {text:link.extras?"#":"·";color:Graphite.secondary;horizontal-alignment:center;vertical-alignment:center;}
                         }
+                        Text {x:48px;y:4px;height:21px;width:parent.width - 143px;
+                            text:link.name;color:Graphite.ink;font-weight:600;overflow:elide;vertical-alignment:center;}
+                        Text {x:48px;y:25px;height:18px;width:parent.width - 136px;
+                            text:(link.estimates>0?"추정 · ":link.reference?"레퍼런스 · ":"")+link.place;
+                            color:link.estimates>0?Graphite.ochre:Graphite.muted;font-size:Graphite.meta;overflow:elide;}
+                        TouchArea {x:0px;width:parent.width - 94px;mouse-cursor:pointer;
+                            clicked=>{InspectorData.show-person(link.owner,link.id,link.extras);}}
                         if root.classification && (!link.reference || SeriesHub.editable): Action {
-                            x:parent.width - 94px;y:4px;width:94px;height:30px;
-                            label:link.reference?"편집":link.extras?"캐릭터 지정":"변경";
+                            x:parent.width - 92px;y:9px;width:62px;height:32px;
+                            label:link.reference?"편집":link.extras?"지정":"변경";
                             busy:!root.class-editable;trigger=>{root.classify(link.reference?"character-edit":"character-correct",link.id);}
                             shortcut(e)=>{root.shortcut(e)}
                         }
+                        Action {x:parent.width - 28px;y:9px;width:28px;height:32px;label:link.name+" 그림 모두 보기";
+                            icon-only:true;icon:"M6 3L11 8L6 13";trigger=>{InspectorData.show-person(link.owner,link.id,link.extras);}shortcut(e)=>{root.shortcut(e)}}
                     }
                     if !root.viewing: HorizontalLayout {
                         height:32px;spacing:6px;
                         if root.classification:Action {label:"폴더 이동";busy:!root.class-editable;trigger=>{root.move-folder();}shortcut(e)=>{root.shortcut(e)}}
-                        Action {label:"감상";trigger=>{root.open();}shortcut(e)=>{root.shortcut(e)}}
-                        Action {label:"좋아요";checkable:true;active:root.liked;trigger=>{root.toggle-like();}shortcut(e)=>{root.shortcut(e)}}
+                        if !root.classification:Action {label:"감상";trigger=>{root.open();}shortcut(e)=>{root.shortcut(e)}}
+                        if root.classification: HorizontalLayout {
+                            spacing:0px; preferred-width:130px;
+                            for i in 5:Action {
+                                label:(i+1)+"점";icon-only:true;width:24px;height:30px;
+                                Text {text:i<InspectorData.stars(InspectorData.ratings,root.asset-key)?"★":"☆";
+                                    color:i<InspectorData.stars(InspectorData.ratings,root.asset-key)?Graphite.ochre:Graphite.muted;
+                                    font-size:17px;horizontal-alignment:center;vertical-alignment:center;}
+                                trigger=>{InspectorData.rate(root.asset-key,i+1);}shortcut(e)=>{root.shortcut(e)}
+                            }
+                        }
+                        Action {label:"좋아요";icon-only:true;icon:"M8 14L2 8C-2 2 5 0 8 5C11 0 18 2 14 8Z";width:30px;checkable:true;active:root.liked;trigger=>{root.toggle-like();}shortcut(e)=>{root.shortcut(e)}}
                     }
                     Rectangle {height:1px;background:Graphite.border;}
                 }

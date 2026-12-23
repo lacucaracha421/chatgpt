@@ -51,6 +51,10 @@ pub(super) fn handles(op: &str) -> bool {
 
 pub(super) fn reset(ui: &AssetActions) {
     ui.set_safe_blocked(false);
+    ui.set_origin(Default::default());
+    ui.set_pending(false);
+    ui.set_crossing(false);
+    ui.set_remaining(Default::default());
     ui.set_character_stage(Default::default());
     ui.set_correcting(Default::default());
     ui.set_correcting_rows(Default::default());
@@ -106,6 +110,16 @@ impl Picker {
         if in_series {
             c.scope = folder.clone();
         }
+        if c.scope.is_empty() {
+            if let Some(link) = data["targets"]
+                .as_array()
+                .and_then(|a| a.iter().find(|v| !source.is_empty() && v["id"] == source))
+            {
+                c.scope = text(link, "seriesId").to_owned();
+                c.group = text(link, "groupId").to_owned();
+                c.series = c.scope.clone();
+            }
+        }
         if let Some(row) = folders.iter().find(|r| {
             r["id"]
                 == if c.scope.is_empty() {
@@ -117,7 +131,9 @@ impl Picker {
             if !c.scope.is_empty() {
                 ui.set_scope(text(row, "name").into());
             }
-            if op == "character" && (!in_series || hub.get_filter() != "excluded") {
+            if matches!(op.as_str(), "character" | "character-correct")
+                && (!in_series || hub.get_filter() != "excluded")
+            {
                 c.create_id = text(row, "id").into();
                 c.create_name = text(row, "name").into();
                 c.container = row["isContainer"] == true;
@@ -141,13 +157,23 @@ impl Picker {
                 .ok_or(STALE)?
                 .clone();
             if data["blocked"] == true || c.source["blocked"] == true {
-                return Err(
-                    "레퍼런스가 포함되어 있습니다. 캐릭터 정보에서 먼저 해제하거나 교체하십시오.",
-                );
+                if let Some(free) = data["free"].as_array() {
+                    let rows = ui.get_correcting_rows();
+                    let remaining: Vec<_> = free
+                        .iter()
+                        .filter_map(|i| rows.row_data(i.as_u64()? as usize))
+                        .collect();
+                    if !remaining.is_empty() && remaining.len() < rows.row_count() {
+                        ui.set_remaining(model(remaining));
+                        return Err("레퍼런스가 포함된 선택입니다.");
+                    }
+                }
+                return Err("캐릭터 편집에서 레퍼런스 해제 필요");
             }
             rows.retain(|r| r["id"] != source);
         }
         let source_label = display(&c.source);
+        ui.set_origin(source_label.as_str().into());
         if op == "character-remove" {
             ui.set_context(format!("{source_label}에서만 뺍니다. 오답으로 학습하지 않습니다.").into());
             ui.set_choice("연결 해제".into());
@@ -228,6 +254,9 @@ impl Picker {
             }
             if in_series && !current.id.is_empty() && row["id"] == current.id.as_str() {
                 label.push_str("   ·   현재");
+            }
+            if let Some(n) = row["matched"].as_u64().filter(|&n| n > 0) {
+                label.push_str(&format!("   ·   {n}장 연결됨"));
             }
             row["title"] = label.into();
             c.rows.push(row);
@@ -326,6 +355,12 @@ impl Picker {
         let series = self.chosen.iter()
             .map(|&i| text(&self.characters.rows[i], "seriesId"))
             .collect::<std::collections::HashSet<_>>();
+        let owner = if self.characters.source.is_null() {
+            &self.characters.series
+        } else {
+            text(&self.characters.source, "seriesId")
+        };
+        ui.set_crossing(!owner.is_empty() && series.iter().any(|&id| id != owner));
         ui.set_series_count(series.len() as i32);
         ui.set_choice(titles.join(", ").into());
     }
@@ -399,9 +434,22 @@ pub(super) fn submit(app: &Trial, db: &Library, state: Shared) {
         let group = c.group.clone();
         let ids = p.ids.clone();
         let name = ui.get_query();
+        let replacement = if ui.get_op() == "character-correct" {
+            json!({"name":display(&c.source),"source":target(&c.source),"assetIds":ids})
+        } else {
+            Value::Null
+        };
         drop(p);
         dismiss(app, &state);
-        crate::promotion::create(app, series, group, ids, name.to_string(), child);
+        crate::promotion::create(
+            app,
+            series,
+            group,
+            ids,
+            name.to_string(),
+            child,
+            replacement,
+        );
         return;
     }
     let mut data = json!({"assetIds":p.ids});
@@ -427,6 +475,13 @@ pub(super) fn submit(app: &Trial, db: &Library, state: Shared) {
         data["targets"] = json!(rows);
         "assign"
     };
+    let destination = p.chosen.first().filter(|_| p.chosen.len() == 1).map(|&i| {
+        let row = &c.rows[i];
+        (
+            text(row, "seriesId").to_owned(),
+            text(row, "seriesName").to_owned(),
+        )
+    });
     let count = p.ids.len();
     let generation = p.generation;
     drop(p);
@@ -451,7 +506,9 @@ pub(super) fn submit(app: &Trial, db: &Library, state: Shared) {
                     *row = target(&resolved);
                 }
             }
-            action(editor, op, &data)
+            action(editor, op, &data)?;
+            Ok(destination
+                .map(|(id, name)| (id, name, text(&data["targets"][0], "targetId").to_owned())))
         },
         move |app, result| {
             let ui = app.global::<AssetActions>();
@@ -461,6 +518,7 @@ pub(super) fn submit(app: &Trial, db: &Library, state: Shared) {
             ui.set_saving(false);
             ui.set_busy(false);
             if let Err(msg) = result {
+                ui.set_pending(false);
                 ui.set_confirming(false);
                 if app.get_private_mode() {
                     dismiss(&app, &state);
@@ -486,12 +544,45 @@ pub(super) fn submit(app: &Trial, db: &Library, state: Shared) {
                 _ => format!("이미지 {count}장에 캐릭터 지정 완료"),
             };
             notify(&app, &msg, vec![]);
+            if let Ok(Some((id, name, person))) = result {
+                ui.set_destination(json!([id, name, person]).to_string().into());
+            }
         },
     );
 }
 
 pub(super) fn attach(app: &Trial, state: Shared, db: Rc<Library>) {
     let ui = app.global::<AssetActions>();
+    ui.on_matches(|names, covers, people| {
+        model(
+            names
+                .iter()
+                .enumerate()
+                .map(|(i, name)| {
+                    let (detail, title) = name.rsplit_once("  ›  ").unwrap_or(("", name.as_str()));
+                    crate::MatchRow {
+                        name: title.into(),
+                        detail: detail.into(),
+                        count: -1,
+                        kind: 2,
+                        character: people,
+                        cover: covers.row_data(i).unwrap_or_default(),
+                    }
+                })
+                .collect(),
+        )
+    });
+    let weak = app.as_weak();
+    ui.on_visit_destination(move || {
+        let app = weak.unwrap();
+        let ui = app.global::<AssetActions>();
+        if let Ok([id, name, person]) = serde_json::from_str::<[String; 3]>(&ui.get_destination()) {
+            ui.set_message(Default::default());
+            app.global::<SeriesHub>()
+                .set_requested(format!("target:{person}").into());
+            app.invoke_visit(2, id.into(), name.into());
+        }
+    });
     let (weak, p, library) = (app.as_weak(), state.clone(), db.clone());
     ui.on_character_source(move |op, rows, source| {
         let app = weak.unwrap();
@@ -547,7 +638,24 @@ pub(super) fn attach(app: &Trial, state: Shared, db: Rc<Library>) {
         let p = p.clone();
         library.write(
             &app,
-            move |e| action(e, "choices", &data),
+            {
+                let root = library.root.clone();
+                move |e| {
+                    let mut result = action(e, "choices", &data)?;
+                    if result["blocked"] == true {
+                        if let Some(root) = root {
+                            let ids: Vec<String> = serde_json::from_value(data["assetIds"].clone())
+                                .map_err(|_| STALE)?;
+                            result["free"] = json!(crate::library::free_positions(
+                                &root,
+                                text(&data, "targetId"),
+                                &ids
+                            ));
+                        }
+                    }
+                    Ok(result)
+                }
+            },
             move |app, response| {
                 if p.borrow().generation != generation {
                     return;
@@ -631,12 +739,13 @@ pub(super) fn attach(app: &Trial, state: Shared, db: Rc<Library>) {
                     }
                     p.chosen = vec![idx];
                     p.present_character(&ui);
-                    if ui.get_op() == "character-correct" {
+                    if ui.get_op() == "character-correct" || ui.get_count() > 1 || ui.get_crossing()
+                    {
                         ui.set_confirming(true);
                         return;
                     }
                     drop(p);
-                    ui.invoke_submit();
+                    ui.set_pending(true);
                 }
             }
             _ => {}

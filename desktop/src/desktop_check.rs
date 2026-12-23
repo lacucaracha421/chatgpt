@@ -1865,8 +1865,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
         capture(app, &folder.join("multi-info.jpg"));
         key(Key::Escape);
         delay(230).await;
-        let bar_x = app.get_sidebar_width() + (app.get_grid_width() - 666.) / 2.;
-        click(app, bar_x + 448., 736., Left);
+        let bar_x = app.get_sidebar_width() + (app.get_grid_width() - 550.) / 2.;
+        click(app, bar_x + 333., 736., Left);
         assert_eq!((app.get_current(), app.get_viewer_total()), (0, 4));
         key(Key::RightArrow);
         assert_eq!(app.get_current(), 2);

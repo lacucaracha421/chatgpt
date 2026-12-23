@@ -41,6 +41,120 @@ fn sample(id: usize) -> library::Facts {
     }
 }
 
+fn links(data: Vec<library::Person>) -> ModelRc<crate::CharacterLink> {
+    ModelRc::new(VecModel::from(
+        data.into_iter()
+            .map(|p| crate::CharacterLink {
+                id: p.id.into(),
+                name: p.name.into(),
+                owner: p.owner.into(),
+                place: p.place.into(),
+                extras: p.extras,
+                reference: p.reference,
+                estimates: p.estimates,
+                ..Default::default()
+            })
+            .collect::<Vec<_>>(),
+    ))
+}
+
+fn bind_common(app: &Trial, root: Option<PathBuf>) {
+    let ui = app.global::<crate::InspectorData>();
+    ui.set_common(Default::default());
+    ui.on_stars(|ratings, id| {
+        scores(&ratings)
+            .get(id.as_str())
+            .copied()
+            .unwrap_or_default()
+    });
+    let weak = app.as_weak();
+    ui.on_rate(move |id, n| {
+        let app = weak.unwrap();
+        if id.is_empty()
+            || app.get_private_mode()
+            || app.get_facts().class_asset != id
+            || !(1..=5).contains(&n)
+        {
+            return;
+        }
+        let panel = app.global::<crate::InspectorData>();
+        let mut map = scores(&panel.get_ratings());
+        if map.get(id.as_str()) == Some(&n) {
+            map.remove(id.as_str());
+        } else {
+            map.insert(id.to_string(), n);
+        }
+        panel.set_ratings(serde_json::to_string(&map).unwrap().into());
+        if minimum(&app.get_query()).is_some() && app.get_current() < 0 {
+            app.invoke_reload_assets();
+        }
+    });
+    let weak = app.as_weak();
+    ui.on_show_person(move |owner, id, _extras| {
+        let app = weak.unwrap();
+        if app.get_private_mode() || app.get_safe_only() || app.get_loading() {
+            return;
+        }
+        if let Some(f) = app.get_folders().iter().find(|f| f.id == owner && f.series) {
+            app.global::<crate::SeriesHub>()
+                .set_requested(format!("target:{id}").into());
+            app.invoke_visit(2, f.id, f.name);
+        }
+    });
+    let weak = app.as_weak();
+    let serial = Arc::new(AtomicU64::new(0));
+    ui.on_collect(move |indices| {
+        let app = weak.unwrap();
+        let ticket = serial.fetch_add(1, Ordering::Relaxed) + 1;
+        app.global::<crate::InspectorData>()
+            .set_common(Default::default());
+        let Some(root) = root.clone() else { return };
+        if !(2..=200).contains(&indices.row_count())
+            || app.get_private_mode()
+            || app.get_safe_only()
+        {
+            return;
+        }
+        let rows = app.global::<crate::AssetActions>();
+        let ids = indices
+            .iter()
+            .map(|i| rows.invoke_asset_id(i).to_string())
+            .collect::<Vec<_>>();
+        let series = app.get_series_id().to_string();
+        let session = app.get_session();
+        let token = serial.clone();
+        let view = weak.clone();
+        Timer::single_shot(Duration::from_millis(85), move || {
+            if token.load(Ordering::Relaxed) != ticket {
+                return;
+            }
+            std::thread::spawn(move || {
+                let Ok(data) = library::common_people(&root, &ids, &series) else {
+                    return;
+                };
+                let _ = view.upgrade_in_event_loop(move |app| {
+                    if token.load(Ordering::Relaxed) != ticket
+                        || app.get_session() != session
+                        || app.get_private_mode()
+                        || app.get_safe_only()
+                    {
+                        return;
+                    }
+                    let marked = app.get_marked_indices();
+                    let actions = app.global::<crate::AssetActions>();
+                    if marked
+                        .iter()
+                        .map(|i| actions.invoke_asset_id(i).to_string())
+                        .eq(ids)
+                    {
+                        app.global::<crate::InspectorData>().set_common(links(data));
+                    }
+                });
+            });
+        });
+    });
+}
+
 fn present(data: library::Facts) -> Facts {
     let label = data
         .source
@@ -80,18 +194,9 @@ fn present(data: library::Facts) -> Facts {
         ModelRc::from(Rc::new(VecModel::from(values)))
     };
     Facts {
-        sole_character: data.characters.iter().filter(|v| !v.2).count() == 1,
-        characters: ModelRc::new(VecModel::from(
-            data.characters
-                .into_iter()
-                .map(|(id, name, extras, reference)| crate::CharacterLink {
-                    id: id.into(),
-                    name: if extras { "미등록".into() } else { name.into() },
-                    extras,
-                    reference,
-                })
-                .collect::<Vec<_>>(),
-        )),
+        sole_character: data.characters.iter().filter(|v| !v.extras).count() == 1,
+        class_series: data.class_series.into(),
+        characters: links(data.characters),
         works: ModelRc::new(VecModel::from(
             data.works
                 .into_iter()
@@ -193,6 +298,7 @@ pub fn bind(
     app.set_facts_owner(-1);
     app.set_facts_failed(false);
     app.set_copied(false);
+    bind_common(app, root.clone());
     let page = items.clone();
     app.global::<crate::InspectorData>()
         .on_summary(move |marked, masked| selection_summary(&page, marked, masked));
@@ -316,10 +422,22 @@ pub fn bind(
                             .collect::<Vec<_>>();
                         (s.artist, s.label, s.score, s.runner, images, covers)
                     });
-                let _ = tx.send((result, related, suggestion));
+                let mut art = Vec::new();
+                if let Ok(data) = &mut result {
+                    for (i, person) in data.characters.iter_mut().enumerate().take(12) {
+                        if let Some(item) = person.cover.take() {
+                            if let Ok(rgb) =
+                                crate::loader::decode(None, &Images::catalog(vec![item]), 0, false)
+                            {
+                                art.push((i, rgb));
+                            }
+                        }
+                    }
+                }
+                let _ = tx.send((result, related, suggestion, art));
             });
             slint::spawn_local(async move {
-                let Ok((result, related, suggestion)) = rx.await else {
+                let Ok((result, related, suggestion, art)) = rx.await else {
                     return;
                 };
                 let Some(app) = weak.upgrade() else {
@@ -337,6 +455,12 @@ pub fn bind(
                                 .collect::<Vec<_>>(),
                         )));
                         let mut facts = present(data);
+                        for (i, pixels) in art {
+                            if let Some(mut person) = facts.characters.row_data(i) {
+                                person.cover = slint::Image::from_rgb8(pixels);
+                                facts.characters.set_row_data(i, person);
+                            }
+                        }
                         if let Some((artist, label, score, runner, images, covers)) = suggestion {
                             facts.candidate_id = artist.into();
                             facts.candidate = label.into();
@@ -443,4 +567,23 @@ pub fn system_copy(source: &str) -> bool {
             == Some(source)
     })
     .unwrap_or(false)
+}
+
+pub fn scores(book: &str) -> std::collections::BTreeMap<String, i32> {
+    serde_json::from_str(book).unwrap_or_default()
+}
+
+pub fn minimum(term: &str) -> Option<i32> {
+    let term = term.replace(' ', "").to_lowercase();
+    let n = term.trim_end_matches("이상");
+    let input = n
+        .strip_prefix("별점")
+        .or_else(|| n.strip_prefix("평점"))
+        .or_else(|| n.strip_prefix("rating"))
+        .or_else(|| n.ends_with('점').then_some(n))?;
+    input
+        .trim_end_matches('점')
+        .parse::<i32>()
+        .ok()
+        .filter(|k| (1..=5).contains(k))
 }

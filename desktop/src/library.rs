@@ -66,6 +66,8 @@ pub struct Query {
     pub folder_id: String,
     pub series_filter: String,
     pub series_snapshot: SeriesSnapshot,
+    pub rated: Option<Vec<String>>,
+    pub together: String,
     pub direct_only: bool,
     pub media_filter: i32,
     pub duration_filter: i32,
@@ -505,7 +507,7 @@ mod tags;
 pub(crate) use tags::editing_vocabulary;
 pub use tags::{tags, vocabulary, Tag};
 mod facts;
-pub use facts::{facts, Facts};
+pub use facts::{common_people, facts, Facts, Person};
 #[path = "asset_trash.rs"]
 pub mod asset_trash;
 mod series;
@@ -514,7 +516,8 @@ pub use series::series_group_counts;
 #[path = "similarity_review.rs"]
 pub mod similarity_review;
 pub use series::{
-    series, series_places, PlaceKind, Series, SeriesEntry, SeriesPlace, SeriesSnapshot,
+    overview_people, series, series_places, PlaceKind, Series, SeriesEntry, SeriesPlace,
+    SeriesSnapshot,
 };
 mod indices;
 pub use indices::{artist_groups, groups, sidebar_counts};
@@ -864,6 +867,9 @@ fn query(
             ("1", "1".to_owned(), target)
         }
     };
+    if limit <= 12 && id.is_none() && q.after.is_none() {
+        count_page = true;
+    }
     let mut tag_scope = String::new();
     for (index, (_, excluded)) in q.tags.iter().enumerate() {
         tag_scope.push_str(if *excluded { " AND NOT (" } else { " AND (" });
@@ -909,7 +915,13 @@ fn query(
     let saved = search
         .strip_prefix("저장일 ")
         .filter(|v| chrono::NaiveDate::parse_from_str(v, "%Y-%m-%d").is_ok());
-    let term = if saved.is_some() {
+    let rated = q
+        .rated
+        .as_ref()
+        .map(|ids| serde_json::to_string(ids).unwrap());
+    let term = if rated.is_some() {
+        "asset.id IN (SELECT value FROM json_each(?2))"
+    } else if saved.is_some() {
         "date(asset.collected_at,'localtime')=?2"
     } else {
         "?2='' OR instr(lower(asset.title), lower(?2))
@@ -935,7 +947,7 @@ fn query(
     let mut statement = conn.prepare(&sql).map_err(listing_error)?;
     let args = params![
         id,
-        saved.unwrap_or(search),
+        rated.as_deref().or(saved).unwrap_or(search),
         q.favorite,
         (limit + usize::from(limit >= PAGE_SIZE)) as i64,
         &q.after,
@@ -963,6 +975,9 @@ fn query(
     if !matches!(q.series_filter.as_str(), "" | "all" | "needs_review") {
         projection = series::projected(&classes, &q.series_filter);
         bound.push(&projection);
+        if !q.together.is_empty() && q.series_filter.starts_with("target:") {
+            bound.push(&q.together);
+        }
     }
     let mut matched = None;
     let rows = statement
@@ -1021,4 +1036,26 @@ fn query(
         more,
         matching,
     })
+}
+
+pub fn preview_matches(root: &Path, q: &Query) -> Result<Page, String> {
+    query(root, q, None, 7, None)
+}
+
+pub fn free_positions(root: &Path, target: &str, ids: &[String]) -> Option<Vec<usize>> {
+    let root = local_root(root).ok()?;
+    let (conn, _guards) = open(&root).ok()?;
+    let mut q=conn.prepare("SELECT asset_id FROM character_references WHERE target_id=?1
+                         UNION SELECT asset_id FROM character_learned_references WHERE target_id=?1").ok()?;
+    let protected = q
+        .query_map([target], |r| r.get::<_, String>(0))
+        .ok()?
+        .collect::<Result<std::collections::HashSet<_>, _>>()
+        .ok()?;
+    Some(
+        ids.iter()
+            .enumerate()
+            .filter_map(|(i, id)| (!protected.contains(id)).then_some(i))
+            .collect(),
+    )
 }

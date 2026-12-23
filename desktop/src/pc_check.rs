@@ -680,7 +680,7 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         (session, closing)
     };
     // Two clicks before the first callback runs must show the last folder.
-    for y in [283., 317.] {
+    for y in [243., 277.] {
         super::desktop_check::click(app, 76., y, slint::platform::PointerEventButton::Left);
     }
     wait_for(app, "rapid folder change", || !app.get_loading()).await;
@@ -992,7 +992,7 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     delay(230).await;
     app.invoke_select_page();
     let actions = app.global::<super::AssetActions>();
-    super::desktop_check::drag_folder(app, (280., 155.), (40., 204.), false).await;
+    super::desktop_check::drag_folder(app, (280., 155.), (40., 164.), false).await;
     assert_eq!(actions.get_op(), "album-add");
     wait_for(app, "album picker", || !actions.get_busy()).await;
     assert!(
@@ -1101,7 +1101,7 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     assert_eq!(app.get_total(), 2);
     wait_for(app, "folder targets", || app.get_folders_ready()).await;
     let manager = app.global::<super::Management>();
-    super::desktop_check::click(app, 76., 283., slint::platform::PointerEventButton::Right);
+    super::desktop_check::click(app, 76., 243., slint::platform::PointerEventButton::Right);
     delay(60).await;
     assert_eq!(manager.get_op(), "menu");
     capture(app, &folder.join("folder-menu.jpg"));
@@ -1117,7 +1117,7 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         .iter()
         .position(|f| f.id == second)
         .unwrap();
-    super::desktop_check::drag_folder(app, (280., 155.), (76., 283. + row as f32 * 34.), false)
+    super::desktop_check::drag_folder(app, (280., 155.), (76., 243. + row as f32 * 34.), false)
         .await;
     assert!(transfer.get_open() && transfer.get_count() == 2);
     assert_eq!(transfer.get_key(), second);
@@ -1993,7 +1993,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     capture(app, &folder.join("series-scrolled.jpg"));
     app.invoke_scroll_to(0.);
     assert_eq!(app.get_grid_height(), expanded);
-    click(775., 26.);
+    click(835., 26.);
     assert_eq!(hub.get_dialog(), "series-organize");
     capture(app, &folder.join("series-organize.jpg"));
     let group_ready = || {
@@ -2244,7 +2244,12 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     let card_x = |id: &str| {
         app.get_sidebar_width()
             + 16.
-            + 82. * hub.get_cards().iter().position(|r| r.id == id).unwrap() as f32
+            + 82.
+                * hub
+                    .get_deck()
+                    .iter()
+                    .position(|i| hub.get_cards().row_data(i as usize).unwrap().id == id)
+                    .unwrap() as f32
     };
     let x1 = card_x(first.id.as_str());
     let x2 = card_x(next.id.as_str());
@@ -2254,7 +2259,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     async fn carry(app: &Trial, start: f32, x: f32, y: f32, path: &std::path::Path) {
         let button = slint::platform::PointerEventButton::Left;
         let window = app.window();
-        let position = slint::LogicalPosition::new(start, 142.);
+        let position = slint::LogicalPosition::new(start, if y > 90. { 184. } else { 142. });
         window.dispatch_event(WindowEvent::PointerMoved { position });
         window.dispatch_event(WindowEvent::PointerPressed { position, button });
         delay(310).await;
@@ -2280,8 +2285,8 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     carry(
         app,
         card_x(next.id.as_str()) + 40.,
-        card_x(group.id.as_str()) + 60.,
-        142.,
+        app.get_sidebar_width() + 64.,
+        113.,
         &folder.join("group-drop-in.jpg"),
     )
     .await;
@@ -2459,7 +2464,45 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         .characters
         .iter()
         .any(|link| link.id == next.id && !link.reference));
+    delay(260).await;
     capture(app, &folder.join("series-actions.jpg"));
+    let inspector = app.global::<crate::InspectorData>();
+    let rated = app.get_facts().class_asset;
+    inspector.invoke_rate(rated.clone(), 4);
+    app.invoke_open_find();
+    commit(app, "별점 4점 이상");
+    wait_for(app, "scoped rating preview", || {
+        app.get_find_previews().row_count() == 1
+    })
+    .await;
+    assert_eq!(app.get_find_rows().row_data(0).unwrap().count, 1);
+    capture(app, &folder.join("find-score.jpg"));
+    press(app, Key::Escape);
+    inspector.invoke_rate(rated, 4);
+    actions.invoke_begin("folder-move".into(), rows());
+    wait_for(app, "folder destination palette", || {
+        !actions.get_busy() && actions.get_names().row_count() > 0
+    })
+    .await;
+    capture(app, &folder.join("move-palette.jpg"));
+    press(app, Key::Escape);
+    assert!(actions.get_op().is_empty());
+    assert_eq!(app.get_facts_index(), 0);
+    actions.invoke_character_source("character-correct".into(), rows(), next.id.clone());
+    wait_for(app, "replacement list", || !actions.get_busy()).await;
+    assert!(!actions.get_safe_blocked(), "{}", actions.get_problem());
+    capture(app, &folder.join("replace-picker.jpg"));
+    let target = actions
+        .get_names()
+        .iter()
+        .position(|s| s.contains("이 시리즈로 지정"))
+        .unwrap();
+    actions.invoke_character_command("quick".into(), target as i32);
+    assert!(actions.get_confirming());
+    capture(app, &folder.join("replace-confirm.jpg"));
+    press(app, Key::Escape);
+    assert!(!actions.get_confirming());
+    actions.invoke_cancel();
     actions.invoke_character_source("character-extras".into(), rows(), next.id.clone());
     wait_for(app, "extras destination", || !actions.get_busy()).await;
     assert!(!actions.get_safe_blocked(), "{}", actions.get_problem());
@@ -2705,6 +2748,31 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     assert_eq!(app.get_series_id(), id);
     assert_eq!(hub.get_current().id, first.id);
     assert_eq!(app.get_total(), hub.get_current().count);
+    app.set_preferred_info(true);
+    app.set_info_open(true);
+    app.invoke_visit(5, "0".into(), Default::default());
+    wait_for(app, "people in all assets", || {
+        arrived()
+            && hub.get_cross()
+            && hub
+                .get_cards()
+                .iter()
+                .any(|c| c.id == first.id && c.owner_id == id)
+    })
+    .await;
+    delay(260).await;
+    assert!(hub.get_group_name().is_empty());
+    capture(app, &folder.join("all-assets.jpg"));
+    hub.set_directory(true);
+    capture(app, &folder.join("all-people.jpg"));
+    hub.invoke_select("character".into(), first.id.clone());
+    wait_for(app, "open character from all assets", arrived).await;
+    assert_eq!(app.get_series_id(), id);
+    assert_eq!(hub.get_current().id, first.id);
+    delay(260).await;
+    capture(app, &folder.join("character-location.jpg"));
+    app.set_preferred_info(false);
+    app.set_info_open(false);
     println!("Ctrl+Q character paths, exact galleries, group, Back and Extras passed");
     println!(
         "Series creation, groups, references, exclusions, judgment history and discovery passed"

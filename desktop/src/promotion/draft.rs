@@ -14,6 +14,7 @@ pub(super) fn list<'a>(row: &'a Value, key: &str) -> &'a [Value] {
 
 #[derive(Default)]
 pub(super) struct Draft {
+    pub replacement: Value,
     pub series: String,
     pub source: String,
     pub edit_id: String,
@@ -319,7 +320,7 @@ impl Draft {
             .ok_or("그룹 다시 선택 필요")?;
         let new_group = ui.get_new_group();
         Ok(
-            json!({"seriesId":self.series,"targetId":self.source,"expectedFingerprint":self.fingerprint,
+            json!({"seriesId":self.series,"targetId":self.source,"expectedFingerprint":self.fingerprint,"replaceFrom":self.replacement,
             "before":before,"editId":self.edit_id,"clearedRegions":cleared,"enabled":ui.get_recognize(),"description":ui.get_description().as_str(),
             "displayName":name.trim(),"assetIds":self.ids,"thumbnailAssetId":self.ids.get(ui.get_cover() as usize),
             "referenceAssetIds":refs,"regions":regions,"tag":(!self.tag.is_empty()).then_some(&self.tag),
