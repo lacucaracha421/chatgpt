@@ -1,6 +1,6 @@
 import { BusyDelay } from "busy.slint";
 import { Graphite, Studio, SegmentTrack } from "graphite.slint";
-import { Action, ScrollRail, StudioSelect, SearchFrame } from "controls.slint";
+import { Action, ScrollRail, StudioSelect } from "controls.slint";
 
 export struct AvRow { id:string, title:string, sub:string, info:string, art:image, marked:bool }
 export struct AvField { key:string, label:string, value:string, overridden:bool, reset:bool }
@@ -453,16 +453,8 @@ export component PerformerView inherits FocusScope {
     if Av.grid: Rectangle {
         visible:!root.page;
         y:0px; height:parent.height;
-        SearchFrame {
-            x:116px; y:12px; studio:true; width:min(330px,parent.width - (root.single-line ? 540px : 156px));
-            editing:lookup.has-focus;
-            if lookup.text=="": Caption {x:34px; width:parent.width - 44px; text:"배우 이름 검색";}
-            lookup := TextInput {
-                x:34px; width:parent.width - 48px; text <=> Av.query; single-line:true; color:Graphite.ink;
-                font-size:Graphite.body; vertical-alignment:center; accessible-label:"배우 이름 검색";
-                edited=>{Av.filter();people.reset();}
-            }
-        }
+        private property <string> filter-text: Av.query;
+        changed filter-text => { people.reset(); }
         Rectangle {
             x:parent.width - 404px; y:root.single-line ? 12px : 58px; width:376px; height:36px;
             Rectangle {

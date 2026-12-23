@@ -308,8 +308,10 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         capture(app, &folder.join("works.jpg"));
-        click(app, 385., 26., Left);
+        held(Key::Control, &|| type_text("q"));
+        assert!(app.get_find_open());
         type_text("정원");
+        key(Key::Return);
         wait("filter shelf", || app.get_work_total() == 1).await;
         assert_eq!(app.get_work_rows().row_data(0).unwrap().title, "하늘 정원");
         key(Key::Escape);
@@ -937,12 +939,14 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert!(
             app.get_comics_open() && comics.get_selected() < 0 && comics.get_offset() == offset
         );
-        click(app, app.get_workspace_rail() + 190., 26., Left);
-        window.dispatch_event(WindowEvent::KeyPressed { text: "별".into() });
+        held(Key::Control, &|| type_text("q"));
+        assert!(app.get_find_open());
+        type_text("별");
         wait("manga suggestions", || {
             comics.get_suggestions().row_count() > 0
         })
         .await;
+        capture(app, &folder.join("find-manga.jpg"));
         key(Key::DownArrow);
         key(Key::Return);
         wait("manga search", || {
@@ -2623,6 +2627,52 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     })
     .await;
     capture(app, &folder.join("archive.jpg"));
+    let search = |tabs, query: &str| {
+        let window = app.window();
+        window.dispatch_event(WindowEvent::KeyPressed {
+            text: Key::Control.into(),
+        });
+        window.dispatch_event(WindowEvent::KeyPressed { text: "q".into() });
+        window.dispatch_event(WindowEvent::KeyReleased { text: "q".into() });
+        window.dispatch_event(WindowEvent::KeyReleased {
+            text: Key::Control.into(),
+        });
+        assert!(app.get_find_open());
+        for _ in 0..tabs {
+            press(app, Key::Tab);
+        }
+        window.dispatch_event(WindowEvent::KeyPressed { text: query.into() });
+        window.dispatch_event(WindowEvent::KeyReleased { text: query.into() });
+        if tabs == 0 {
+            capture(app, &folder.join("find-archive.jpg"));
+        }
+        press(app, Key::Return);
+        assert!(!app.get_find_open());
+    };
+    search(1, "제주");
+    assert_eq!(ui.get_nav().row_count(), 1);
+    assert_eq!(ui.get_nav().row_data(0).unwrap().name, "제주");
+    press(app, Key::Escape);
+    search(2, "제주");
+    wait("archive child folder filter", || {
+        ui.get_filtered_folders() == 0
+    })
+    .await;
+    press(app, Key::Escape);
+    wait("clear archive child filter", || {
+        ui.get_filtered_folders() == 1
+    })
+    .await;
+    search(0, "정원");
+    wait("archive file search", || {
+        !ui.get_busy() && ui.get_total() == 1
+    })
+    .await;
+    press(app, Key::Escape);
+    wait("restore archive listing", || {
+        !ui.get_busy() && ui.get_tiles().row_count() >= 8
+    })
+    .await;
     assert!(ui.get_tiles().row_data(0).unwrap().folder);
     let first_file = ui.get_slots().row_data(1).unwrap().top;
     ui.set_folder_mode(0);
@@ -2685,15 +2735,15 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     let toggle = |x, y| click(app, x, y, PointerEventButton::Left);
     assert_eq!(ui.get_nav().row_count(), 5);
     assert_eq!(ui.get_nav().row_data(4).unwrap().name, "제주");
-    toggle(22., app.get_sidebar_content_top() + 90.);
+    toggle(22., app.get_sidebar_content_top() + 50.);
     assert_eq!(ui.get_nav().row_count(), 3);
-    toggle(22., app.get_sidebar_content_top() + 90.);
+    toggle(22., app.get_sidebar_content_top() + 50.);
     assert_eq!(ui.get_nav().row_count(), 5);
     assert_eq!(ui.get_heading(), heading);
     assert_eq!(ui.get_cursor(), 5);
     delay(90).await;
     capture(app, &folder.join("archive-tree.jpg"));
-    toggle(90., app.get_sidebar_content_top() + 158.);
+    toggle(90., app.get_sidebar_content_top() + 118.);
     wait("nested archive", || !ui.get_busy() && ui.get_total() == 1).await;
     assert!(ui.get_crumbs().row_count() >= 3);
     ui.invoke_request("favorite".into(), 0, Default::default());

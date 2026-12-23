@@ -20,7 +20,6 @@ export component GroupIndex inherits Rectangle {
     callback visible-range(int, int);
 
     private property <bool> artists: area == 1;
-    private property <string> placeholder: artists ? "작가 찾기" : "앨범 찾기";
     // Keep the overview and filtered searches flat. The sidebar uses the same
     // source indices as the overview even when an album hides its descendants.
     private property <bool> nested: !artists && query == "";
@@ -114,17 +113,10 @@ export component GroupIndex inherits Rectangle {
             }
         }
         if !root.artists && Management.editable: Action {
-            x: parent.width - 58px; width: 26px; height: 26px;
+            x: parent.width - 28px; width: 26px; height: 26px;
             label: "새 앨범"; icon-only: true; icon: "M2 8H14M8 2V14";
             trigger => {root.folded = false; Management.open(true,"","","","",false,false,self.absolute-position.x,self.absolute-position.y + self.height + 4px);}
             shortcut(e) => {root.handle-key(e)}
-        }
-        Action {
-            x: parent.width - 28px; width: 26px; height: 26px;
-            label: root.placeholder; icon-only: true;
-            icon: "M11.5 6.5 A5 5 0 1 0 1.5 6.5 A5 5 0 1 0 11.5 6.5 M10 10 L14.5 14.5";
-            trigger => { root.focus-search(); }
-            shortcut(event) => { root.handle-key(event) }
         }
     }
     list := Rectangle {

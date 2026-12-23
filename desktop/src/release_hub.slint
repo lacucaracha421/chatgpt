@@ -203,16 +203,16 @@ export component ReleasePage inherits Rectangle {
         ReleaseHub.stride=stride;
         ReleaseHub.filter();
     }
+    public function filter-titles(value:string) {ReleaseHub.query=value;update();}
     function update(){
         scroll=0px;cursor=-1;detail=-1;
-        ReleaseHub.query=field.text;
         layout-page();
     }
     public function close(){
         if !ReleaseHub.opened {return;}
         ReleaseHub.opened=false;
         ReleaseHub.request("close","");
-        field.text="";ReleaseHub.query="";
+        ReleaseHub.query="";
         detail=-1;cursor=-1;scroll=0px;
     }
     public function show(books:bool){open-page(books,"");}
@@ -226,7 +226,7 @@ export component ReleasePage inherits Rectangle {
     }
     public function back(){
         if detail>=0 {detail=-1;}
-        else if field.text!="" {field.text="";update();}
+        else if ReleaseHub.query!="" {filter-titles("");}
         else {close();}
         focus-page();
     }
@@ -241,7 +241,6 @@ export component ReleasePage inherits Rectangle {
         if e.text==Key.F8 {privacy();return accept;}
         if e.text==Key.Escape {dismiss();return accept;}
         if detail>=0 {return accept;}
-        if e.modifiers.control && (e.text=="f" || e.text=="F") {field.focus();return accept;}
         if e.text==Key.Return {pick(cursor>=0 ? cursor : first);return accept;}
         if e.text==Key.PageDown || e.text==Key.PageUp {
             scroll=clamp(offset+(e.text==Key.PageDown ? list.height : -list.height),0px,limit);
@@ -275,25 +274,6 @@ export component ReleasePage inherits Rectangle {
         x:ReleaseHub.books ? 104px : 160px;y:12px;width:90px;height:28px;label:"일정 목록";
         icon:"M2 4H3 M5 4H14 M2 8H3 M5 8H14 M2 12H3 M5 12H14";
         trigger=>{root.close();root.dates();}shortcut(e)=>{root.key(e)}
-    }
-    search := Rectangle {
-        x:parent.width - self.width - 134px;y:10px;width:clamp(root.width*0.27,180px,340px);height:32px;
-        background:Graphite.surface;border-radius:Graphite.control-radius;
-        border-width:1px;border-color:field.has-focus ? Graphite.focus : Graphite.border;
-        Path {x:10px;width:16px;height:16px;viewbox-width:16;viewbox-height:16;stroke:Graphite.muted;stroke-width:1.4px;fill:transparent;
-            commands:"M11 6.5 A4.5 4.5 0 1 0 2 6.5 A4.5 4.5 0 1 0 11 6.5 M10 10L14.5 14.5";}
-        if field.text=="": Copy {x:34px;text:"작품 제목 검색";color:Graphite.muted;}
-        field := TextInput {
-            x:34px;width:parent.width - 64px;single-line:true;accessible-label:"작품 제목 검색";color:Graphite.ink;
-            vertical-alignment:center;font-size:Graphite.label;selection-background-color:Graphite.accent;selection-foreground-color:Graphite.on-accent;
-            edited=>{root.update();}
-            accepted=>{root.focus-page();}
-            key-pressed(e)=>{if e.text==Key.Escape || e.text==Key.F8 {return root.key(e);}return reject;}
-        }
-        if field.text!="": Action {
-            x:parent.width - 30px;width:28px;height:28px;icon-only:true;label:"검색 지우기";icon:"M4 4L12 12 M4 12L12 4";
-            trigger=>{field.text="";root.update();field.focus();}shortcut(e)=>{root.key(e)}
-        }
     }
     for value[i] in ["창 최소화",root.expanded ? "이전 크기로" : "창 최대화","창 닫기"]: Action {
         x:parent.width - 108px + i*36px; y:12px; width:36px; height:Graphite.tool-height;

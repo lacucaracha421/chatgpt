@@ -55,7 +55,7 @@ Use the approved mockup for the design of the requested screen. Use the running 
 | Screen content | Match the arrangement, relative sizes, spacing, image proportions and interaction of the main elements. Carry these through to the local sidebar, detail views and related windows. Adopting a few controls alone leaves the layout unfinished. |
 | Existing workflows | Trace how users reach each action before and after the change. Consolidate duplicate entry points only when their behavior and scope match. Keep distinct actions, shortcuts, editing, links and return paths accessible even when the mockup omits them. |
 
-For Collections, retain the existing book spines and case interaction while matching the approved shelf and detail layout. For Archive, keep folder search scoped to the tree.
+For Collections, retain the existing book spines and case interaction while matching the approved shelf and detail layout. For Archive, keep file and tag search, tree filtering and child folder filtering as distinct scopes in the same palette.
 
 During [review](#review), compare captures at the same window size, scale and equivalent content state. Switch between the affected tabs and Home or Assets to catch shifting controls. Check the changed paths with representative data and verify that opening a detail and returning preserves the user's place. Distinguish a difference caused by test data from a layout mismatch.
 
@@ -74,12 +74,12 @@ Use the Assets workspace as the reference for density and alignment. Review the 
 
 ## Toolbar
 
-Place the title, count and current scope on the left. Align related controls on the right in the order **filter or layout → view options → contextual search → add**. Omit actions that do not apply. Keep window controls and global status separate. Reserve enough room to drag the window. A source switch can take the title position when its sidebar is collapsed.
+Place the title, count and current scope on the left. Align related controls on the right in the order **filter or layout → view options → add**. Omit actions that do not apply. Keep window controls and global status separate. Reserve enough room to drag the window. A source switch can take the title position when its sidebar is collapsed.
 
 - Aim for at most three functional groups. Keep common actions visible. Put secondary options in the existing menu. Preserve focus and predictable tab order when the window narrows.
 - Use the shared segmented control for choices that change the current view, such as media type, time range and note kind. Use a selected icon button for each spatial layout. Use the sidebar for independent destinations.
 - Keep the grid symbol for grid layout and use sliders for view options. Where layout shortcuts are visible, omit the duplicate picker from the adjacent menu. Restore that picker in the menu whenever the toolbar cannot fit the shortcuts. Keep size, rating and sort controls available.
-- Place the area shortcuts directly below the logo on every tab. Omit global search from both the expanded and collapsed sidebar. Ctrl+Q opens global search unless a modal owns input or Manga provides its contextual editor. Put search for the current content near the trailing edge. An inline field can narrow when the window shrinks. Keep its scope, clear action and keyboard behavior intact.
+- Place the area shortcuts directly below the logo on every tab. Use Ctrl+Q for browsing searches across the native PC workspace. Put scope choices, text entry and suggestions in the same [palette](../../desktop/src/palette.slint). Omit search fields and magnifying-glass shortcuts from toolbars, sidebars and lists, including those in approved mockups. Preserve the active filter and its clear action. Keep editing and assignment controls in the dialogs that own those actions.
 - Keep the title and controls on a single row. Let a long name truncate before hiding essential actions. Keep action labels intact when an error message wraps. Counts should identify what is being counted.
 
 ## Local measurements

@@ -2,7 +2,7 @@ import { BusyDelay } from "busy.slint";
 import { Av } from "performers.slint";
 import { BookRun, VolumeTile, MangaRows } from "book_shelf.slint";
 import { Studio, Graphite, SegmentTrack } from "graphite.slint";
-import { ContextPanel, ContextCommand, Action, ScrollRail, WindowActions, SearchFrame, StudioSelect } from "controls.slint";
+import { ContextPanel, ContextCommand, Action, ScrollRail, WindowActions, StudioSelect } from "controls.slint";
 
 export struct WorkTile { id:string, score:float, title: string, kind: string, subtitle: string, cover: image, spine: image, projected: image, straight: image }
 export struct WorkSection { label:string, count:int, start:int }
@@ -246,6 +246,7 @@ export component WorkShelf inherits Rectangle {
     callback regroup();
     callback focus-grid();
     in-out property <string> query;
+    public function filter-titles(value: string) { query = value; apply-query(); }
     function apply-query() { regroup(); reset(); }
     function clear-query() { query = ""; apply-query(); focus-grid(); }
     callback search();
@@ -407,7 +408,7 @@ export component WorkShelf inherits Rectangle {
             return accept;
         }
         if text == Key.Escape && status-index != 0 && query == "" && !showcase { clear-status(); return accept; }
-        if text == "/" && filter-box.visible { field.focus(); return accept; }
+        if text == "/" && !showcase { search(); return accept; }
         if text == Key.Escape && query != "" && pulled < 0 && !showcase { clear-query(); return accept; }
         if text == Key.Escape { if pulled >= 0 {stow();} else if showcase {exhibit();} else {dismiss();} return accept; }
         if bookcase && pulled >= 0 && (text == Key.Return || text == Key.Space) {
@@ -540,39 +541,11 @@ export component WorkShelf inherits Rectangle {
             trigger => { root.menu-open = !root.menu-open; }
             shortcut(e) => { root.shortcut(e) }
         }
-        filter-box := SearchFrame {
-            x: 108px; y: 12px; studio:true;
-            width:max(0px,min(330px,root.switch-left - root.other-room - self.x - 16px));
-            visible: !root.compact && !root.showcase && self.width >= 120px;
-            editing: field.has-focus;
-            if root.query == "": Text {
-                x: 34px; width: parent.width - 60px; vertical-alignment: center; overflow: elide;
-                text: root.category == 4 ? "제목 · 품번 · 배우" : "제목 · 원제 · 제작자";
-                color: Graphite.muted; font-size: Graphite.label;
-            }
-            field := TextInput {
-                x: 34px; width: parent.width - 68px; single-line: true;
-                text <=> root.query; color: Graphite.ink; font-size: Graphite.label;
-                vertical-alignment: center; accessible-label: "현재 분류 검색";
-                edited => { root.apply-query(); }
-                accepted => { root.focus-grid(); }
-                key-pressed(e) => { if e.text == Key.Escape { root.clear-query(); return accept; } reject }
-            }
-            if root.query == "": Text {
-                x: parent.width - 22px; text: "/"; vertical-alignment: center;
-                color: Graphite.muted; font-size: Graphite.meta;
-            }
-            if root.query != "": Action {
-                x: parent.width - 31px; width: 27px; height: 26px;
-                icon: "M4 4L12 12M12 4L4 12"; icon-only: true; label: "검색어 지우기";
-                trigger => { root.clear-query(); }
-            }
-        }
-        if !filter-box.visible || (!root.wide && root.status-index != 0): Action {
-            x: root.width - 144px; width: 28px; height: Graphite.tool-height;
-            label: root.status-index != 0 || root.query != "" ? "필터 초기화" : "작품 검색 Ctrl+F"; icon-only: true; icon: "M11 11L15 15M12 7A5 5 0 1 1 2 7A5 5 0 1 1 12 7";
-            active: (root.query != "" || root.status-index != 0) && !root.showcase;
-            trigger => { if self.active { root.clear-filter(); root.apply-query(); } else { root.search(); } } shortcut(e) => { root.shortcut(e) }
+        if !root.showcase && (root.query != "" || (!root.wide && root.status-index != 0)): Action {
+            x:root.width - 144px; width:28px; height:Graphite.tool-height;
+            label:"필터 초기화"; icon-only:true; icon:"M4 4L12 12M12 4L4 12";
+            trigger => { root.clear-filter(); root.apply-query(); }
+            shortcut(e) => { root.shortcut(e) }
         }
         Rectangle { x: root.width - 118px; width: 1px; height: 16px; background: Graphite.border; }
         WindowActions {

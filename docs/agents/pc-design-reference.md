@@ -26,7 +26,7 @@ Typography (user-approved 2026-09-28, replaces the 2026-09-06 SUIT + Barlow pair
 
 Graphite uses the left sidebar for destinations and the [title row](graphite-workspace.md#toolbar) for contextual actions. The horizontal Top Deck and cream selection belong to retained screens. Keep the received-file count on 전송 and the review indicator on 더보기.
 
-- Keep 더보기 in the bottom tool row. Leave global search out of the sidebar on every tab. Dismiss 더보기 on outside click or Escape. Keep the current destinations in `layout/WorkspaceNavigation.tsx` and `layout/navigationEntries.tsx`.
+- Keep 더보기 in the bottom tool row. Keep all search controls out of the sidebar on every tab. Dismiss 더보기 on outside click or Escape. Keep the current destinations in `layout/WorkspaceNavigation.tsx` and `layout/navigationEntries.tsx`.
 - In Graphite the left column combines area shortcuts and the active index. The CSS name `workspace-rail` survives in the older horizontal layout.
 - Switching areas preserves the owning screen state where the code supports it rather than resetting for visual neatness.
 
@@ -50,7 +50,7 @@ Graphite uses the left sidebar for destinations and the [title row](graphite-wor
 
 ## 4. View settings
 
-The Asset toolbar holds the title, search and 보기. Sort and tile size are inside 보기, alongside the supported layout/filter/privacy controls; no retired tile-caption option should return.
+The Asset toolbar holds the title and 보기. Sort and tile size are inside 보기, alongside the supported layout/filter/privacy controls; no retired tile-caption option should return.
 
 - The menu is anchored to its toolbar button, non-modal and internally scrollable when height is limited.
 - Opening/closing the menu preserves gallery geometry, scroll, selection and loaded data. Setting changes apply immediately through the existing preference owner; closing is never cancel.
@@ -66,12 +66,12 @@ The Asset toolbar holds the title, search and 보기. Sort and tile size are ins
 
 ## 5. Search
 
-Search is not the dominant daily action, so it has no persistent input.
+Use the Ctrl+Q palette for every browsing search on native PC. Keep search inputs and launchers out of the page layout.
 
-- Ctrl+Q opens the 찾기 palette, including from a text field. Modal dialogs take precedence, as does the active Manga search editor when available. Keep the palette's scope chips and recent history. Rank names from the active area first, including current-type Works in Collections. Empty queries can show attention actions and recent items.
-- An applied query stays visible as a query badge in the view header with a direct `검색 해제` (the palette offers it too). Dismissing the palette never clears an applied query.
-- Online Catalog keeps its own search surface with suggestions/autocomplete and language/scope semantics.
-- Assets have no general text-search query contract. Do not fake one or add a new index/search engine for symmetry.
+- Ctrl+Q opens the 찾기 palette, including from a text field. Modal dialogs take precedence. Offer current-view scopes in the palette and let 전체 검색 or another Ctrl+Q open global search. Keep the palette's scope chips and recent history. Rank names from the active area first, including current-type Works in Collections. Empty queries can show attention actions and recent items.
+- Show the applied query when reopening its scope. Enter applies a draft. Clearing the text and pressing Enter removes that filter. Escape dismisses the palette without applying the draft.
+- Keep Manga autocomplete and source-specific behavior in the palette. Archive offers 파일명 · 태그, 연결 폴더 and 하위 폴더 in that order.
+- Reuse the existing Asset search, scope and eligibility rules.
 
 ## 6. Asset browser
 

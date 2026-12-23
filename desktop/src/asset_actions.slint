@@ -499,11 +499,6 @@ component AssetModal inherits Rectangle {
             background:Graphite.control;clip:true;border-radius:8px;
             Image {width:100%;height:100%;source:root.preview;image-fit:contain;}
         }
-        if root.docked && !AssetActions.confirming: Action {
-            x:parent.width - 60px;y:14px;width:38px;height:32px;label:"통합 검색 Ctrl+Q";icon-only:true;
-            icon:"M2 7A5 5 0 1 0 12 7A5 5 0 1 0 2 7 M11 11L15 15";
-            trigger=>{root.search();}shortcut(e)=>{root.handle(e)}
-        }
         if root.docked && !AssetActions.confirming && AssetActions.op=="character-correct" && !AssetActions.safe-blocked && !AssetActions.busy: Action {
             x:16px;y:parent.height - 52px;height:34px;width:104px;
             label:root.estimate ? "이 인물 아님" : "연결 해제";

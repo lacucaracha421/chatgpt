@@ -1,6 +1,6 @@
 import { BusyDelay } from "busy.slint";
 import { Graphite, Studio, SegmentTrack } from "graphite.slint";
-import { ContextPanel, ContextCommand, Action, MediaSwitch, ScrollRail, WindowActions, SearchFrame } from "controls.slint";
+import { ContextPanel, ContextCommand, Action, MediaSwitch, ScrollRail, WindowActions } from "controls.slint";
 import { IndexScroll } from "folder_index.slint";
 import { VideoControls, PlayerRange } from "viewer_controls.slint";
 
@@ -124,42 +124,25 @@ export component ArchiveIndex inherits Rectangle {
     callback focus-page();
     private property <length> offset;
     private property <length> tag-extra: Archive.has-tags && Archive.tag-start >= 0 ? 34px : 0px;
-    private property <length> start-gap: Archive.nav-filter != "" ? 74px : 6px;
+    private property <length> start-gap: 34px - (Archive.nav-filter == "" ? 68px : 0px);
     private property <length> content-h: Archive.nav.length * 34px + root.start-gap + tag-extra;
     private property <length> limit: max(0px, content-h - self.height);
-    private property <int> first: max(0, floor((min(offset, limit) - 72px) / 34px));
+    private property <int> first: max(0, floor((min(offset, limit) - 32px) / 34px));
     private property <string> filter-text: Archive.nav-filter;
-    changed filter-text => { if nav-search.text != filter-text { nav-search.text = filter-text; } }
+    changed filter-text => { offset = 0px; }
     clip:true;
     TouchArea { scroll-event(e) => { root.offset = clamp(root.offset - e.delta-y, 0px, root.limit); return accept; } }
     // Keep all four actions reachable even at the shared sidebar's minimum width.
     private property <length> tool-step: self.width < 224px ? 28px : 32px;
     private property <length> tools-left: self.width - 10px - tool-step * 4;
     Copy {
-        x: 16px; y: 40px - min(root.offset, root.limit); height: 30px; width: root.tools-left - 16px;
+        x: 16px; y: 0px - min(root.offset, root.limit); height: 30px; width: root.tools-left - 16px;
         text: self.width < 54px ? "폴더" : "연결 폴더"; color: Graphite.muted; font-size: Graphite.caption; font-weight: 600;
     }
-    Action { x:root.tools-left + 2 * root.tool-step; y:40px - min(root.offset, root.limit); width:root.tool-step; height:30px; label:"모두 접기"; icon-only:true; icon:"M3 4H13M5 9L8 6L11 9M5 13L8 10L11 13";
+    Action { x:root.tools-left + 2 * root.tool-step; y:0px - min(root.offset, root.limit); width:root.tool-step; height:30px; label:"모두 접기"; icon-only:true; icon:"M3 4H13M5 9L8 6L11 9M5 13L8 10L11 13";
         busy:Archive.busy; trigger=>{ Archive.request("collapse-all", -1, ""); root.focus-page(); } }
-    Action { x:root.tools-left + 3 * root.tool-step; y:40px - min(root.offset, root.limit); width:root.tool-step; height:30px; label:"폴더 연결"; icon-only:true; icon:"M8 2V14M2 8H14";
+    Action { x:root.tools-left + 3 * root.tool-step; y:0px - min(root.offset, root.limit); width:root.tool-step; height:30px; label:"폴더 연결"; icon-only:true; icon:"M8 2V14M2 8H14";
         busy:Archive.busy; trigger=>{ Archive.request("connect", -1, ""); root.focus-page(); } }
-    Rectangle {
-        x:8px; y:0px - min(root.offset, root.limit); width:parent.width - 16px; height:36px;
-        border-radius:8px; background:Studio.up;
-        border-width:1px; border-color:nav-search.has-focus ? Graphite.focus : Graphite.border;
-        Path { x:8px; width:13px; height:13px; viewbox-width:16; viewbox-height:16; stroke:Graphite.muted; stroke-width:1.4px; fill:transparent;
-            commands:"M11 6.5 A4.5 4.5 0 1 0 2 6.5 A4.5 4.5 0 1 0 11 6.5 M10 10L14.5 14.5"; }
-        if nav-search.text == "": Copy { x:26px; text:"폴더 찾기"; font-size:Graphite.meta; color:Graphite.muted; }
-        nav-search := TextInput {
-            x:26px; width:parent.width - 48px; single-line:true; accessible-label:"폴더 찾기";
-            color:Graphite.ink; vertical-alignment:center; font-size:Graphite.meta;
-            edited => { Archive.filter-nav(self.text); root.offset = 0px; }
-        }
-        if nav-search.text != "": Action {
-            x:parent.width - 24px; width:22px; height:24px; icon-only:true; label:"검색 지우기"; icon:"M4 4L12 12 M4 12L12 4";
-            trigger => { nav-search.text = ""; Archive.filter-nav(""); root.offset = 0px; root.focus-page(); }
-        }
-    }
     if Archive.has-tags && Archive.tag-start >= 0: Rectangle {
         x:8px; y:Archive.tag-start * 34px + root.start-gap - min(root.offset, root.limit);
         height:30px; width:parent.width - 16px; border-radius:Graphite.control-radius;
@@ -179,7 +162,7 @@ export component ArchiveIndex inherits Rectangle {
         private property <bool> shortcut: Archive.nav-filter == "" && idx < 2;
         private property <length> header-shift: root.start-gap + (is-tag-row ? 34px : 0px);
         x:shortcut ? root.tools-left + idx * root.tool-step : 8px;
-        y:(shortcut ? 39px : idx * 34px + header-shift) - min(root.offset, root.limit);
+        y:(shortcut ? 0px : idx * 34px + header-shift) - min(root.offset, root.limit);
         height:32px; width:shortcut ? root.tool-step : parent.width - 16px; border-radius:Graphite.control-radius;
         background:entry.active ? Graphite.selected : hit.has-hover ? Graphite.hover : transparent;
         icon := Path {
@@ -280,7 +263,6 @@ export component ArchivePage inherits Rectangle {
     private property <{top:length, height:length}> range: { top:offset, height:grid.height };
     changed range => { if Archive.opened { Archive.range(offset, grid.height); } }
     changed revision => {
-        search.text = Archive.search;
         menu = ""; dialog = "";
         split-list-scroll = 0px; split-grid-scroll = 0px;
         if Archive.split-view && Archive.folder-count > 0 {
@@ -324,7 +306,7 @@ export component ArchivePage inherits Rectangle {
         Archive.drawer-open = false; Archive.inspected = -1;
         Archive.tag-anchor-x = -1px; Archive.tag-anchor-y = -1px;
         Archive.tag-filtered = false; Archive.tag-matches = [];
-        menu = ""; dialog = ""; search.text = ""; draft.text = "";
+        menu = ""; dialog = ""; draft.text = "";
     }
     public function back() -> bool {
         if Archive.viewer-menu != "" { Archive.viewer-menu = ""; return true; }
@@ -341,7 +323,9 @@ export component ArchivePage inherits Rectangle {
         if Archive.drawer-open { Archive.drawer-open = false; return true; }
         if Archive.busy { return true; }
         if Archive.marked > 0 { Archive.request("clear", -1, ""); return true; }
-        if search.has-focus || search.text != "" { search.text = ""; Archive.request("search", -1, ""); focus-page(); return true; }
+        if Archive.folder-filter != "" { Archive.filter-folders(""); return true; }
+        if Archive.nav-filter != "" { Archive.filter-nav(""); return true; }
+        if Archive.search != "" { Archive.request("search", -1, ""); focus-page(); return true; }
         if Archive.history { Archive.request("back", -1, ""); return true; }
         return false;
     }
@@ -363,7 +347,7 @@ export component ArchivePage inherits Rectangle {
             return accept;
         }
         if e.modifiers.control && (e.text == "q" || e.text == "Q") { global-find(); return accept; }
-        if e.modifiers.control && (e.text == "f" || e.text == "F") { search.focus(); return accept; }
+        if e.modifiers.control && (e.text == "f" || e.text == "F") { global-find(); return accept; }
         if e.modifiers.control && (e.text == "a" || e.text == "A") { Archive.request("all", -1, ""); return accept; }
         if e.text == Key.F5 { Archive.request(Archive.folder ? "scan" : "load", -1, ""); return accept; }
         if e.text == Key.Backspace { dismiss(); return accept; }
@@ -394,11 +378,11 @@ export component ArchivePage inherits Rectangle {
     TouchArea { clicked => { root.focus-page(); } }
     WindowMoveArea { x:0px; y:0px; width:parent.width - 110px; height:Studio.bar; }
 
-    // ---- Row 1: Studio Topbar (Back + Clickable Breadcrumb + Search + Drawer + View Settings + Window Controls) ----
+    // ---- Row 1: Studio Topbar (Back + Clickable Breadcrumb + Drawer + View Settings + Window Controls) ----
     Action { visible:!Archive.overview || (Archive.history && !root.quick-view); x:8px; y:16px; width:28px; height:Graphite.tool-height; label:"이전 위치"; enabled:Archive.history || Archive.deep; icon-only:true; icon:"M13 8H3M8 3L3 8L8 13";
         trigger => { Archive.request(Archive.history ? "back" : "up", -1, ""); } }
     if Archive.crumbs.length == 0: Copy {
-        x:Archive.overview && (!Archive.history || root.quick-view) ? 28px : 46px; y:0px; height:Studio.bar; width:box.x - self.x - 8px;
+        x:Archive.overview && (!Archive.history || root.quick-view) ? 28px : 46px; y:0px; height:Studio.bar; width:root.header-end - self.x - 8px;
         text:Archive.heading == "" ? "서고" : Archive.heading;
         font-size:19px; font-weight:700; color:Graphite.ink;
     }
@@ -406,7 +390,7 @@ export component ArchivePage inherits Rectangle {
         x:104px; height:Studio.bar; y:0px; width:44px; text:Archive.total; color:Studio.low; font-size:13px;
     }
     if Archive.crumbs.length > 0: HorizontalLayout {
-        x:48px; y:14px; height:32px; width:max(0px, box.x - 60px); spacing:2px; alignment:start;
+        x:48px; y:14px; height:32px; width:max(0px, root.header-end - 60px); spacing:2px; alignment:start;
         for c[ci] in Archive.crumbs: HorizontalLayout {
             spacing:2px;
             alignment:start;
@@ -475,21 +459,7 @@ export component ArchivePage inherits Rectangle {
             }
         }
     }
-    box := SearchFrame {
-        private property <length> end:parent.width - (root.quick-view ? 478px : 220px);
-        x:Archive.overview ? 148px : end - self.width; y:12px; studio:true;
-        width:Archive.overview ? min(330px,end - 148px) : clamp(end * 0.46, 168px, 330px); editing:search.has-focus;
-        if search.text == "": Copy { x:32px; text:"파일명 · 태그 검색"; color:Graphite.muted; font-size:Graphite.meta; }
-        search := TextInput {
-            x:32px; width:parent.width - 60px; single-line:true; accessible-label:"서고 검색"; color:Graphite.ink; vertical-alignment:center; font-size:Graphite.label;
-            accepted => { Archive.request("search", -1, self.text); root.focus-page(); }
-            key-pressed(e) => { if e.text == Key.Escape || e.text == Key.F8 { return root.key(e); } return reject; }
-        }
-        if search.text != "": Action {
-            x:parent.width - 26px; width:24px; height:26px; icon-only:true; label:"검색 지우기"; icon:"M4 4L12 12 M4 12L12 4";
-            trigger => { search.text = ""; Archive.request("search", -1, ""); root.focus-page(); }
-        }
-    }
+    private property <length> header-end: self.width - (quick-view ? 478px : 220px);
     Action {
         x:parent.width - 144px; y:12px; width:28px; height:Graphite.tool-height; icon-only:true; checkable:true;
         active:Archive.drawer-open; label:"파일 정보";
@@ -627,7 +597,7 @@ export component ArchivePage inherits Rectangle {
         clip:true;
         TouchArea { scroll-event(e) => { Archive.scroll = clamp(root.offset - e.delta-y, 0px, root.limit); return accept; } }
 
-        // Smart Folder Band Header (Collapse + Inline Folder Filter + Mode Switch)
+        // Smart Folder Band Header (Collapse + Mode Switch)
         if Archive.folder-count > 0 && (!Archive.overview || Archive.folder-count > 4): Rectangle {
             x:0px; y:-root.offset; width:parent.width; height:32px;
             Action {
@@ -635,22 +605,6 @@ export component ArchivePage inherits Rectangle {
                 label:"폴더 " + Archive.folder-count;
                 icon:Archive.folder-mode == 2 ? "M6 4L10 8L6 12" : "M4 6L8 10L12 6";
                 trigger => { Archive.folder-mode = Archive.folder-mode == 2 ? 0 : 2; }
-            }
-            if Archive.folder-count > 4 && Archive.folder-mode != 2: Rectangle {
-                x:98px; y:4px; width:152px; height:24px;
-                border-radius:Graphite.control-radius; background:Graphite.surface;
-                border-width:1px; border-color:f-filter.has-focus ? Graphite.focus : Graphite.border;
-                if f-filter.text == "": Copy { x:8px; text:"폴더 거르기"; font-size:Graphite.caption; color:Graphite.muted; }
-                f-filter := TextInput {
-                    x:8px; width:parent.width - 28px; single-line:true; accessible-label:"하위 폴더 거르기";
-                    color:Graphite.ink; font-size:Graphite.caption; vertical-alignment:center;
-                    text:Archive.folder-filter;
-                    edited => { Archive.filter-folders(self.text); }
-                }
-                if f-filter.text != "": Action {
-                    x:parent.width - 20px; width:18px; height:20px; icon-only:true; label:"지우기"; icon:"M4 4L12 12 M4 12L12 4";
-                    trigger => { f-filter.text = ""; Archive.filter-folders(""); }
-                }
             }
             SegmentTrack {
                 x:parent.width - 156px; y:3px; framed:true; width:156px; height:26px;

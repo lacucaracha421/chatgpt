@@ -398,10 +398,6 @@ export component Trial inherits Window {
         shelf.reset();
         keys.focus();
     }
-    function search-works() {
-        open-find();
-        if find-open {palette.works();}
-    }
     out property <bool> home-open;
     out property <bool> board-open;
     private property <int> board-from;
@@ -838,7 +834,43 @@ export component Trial inherits Window {
     callback prepare-find(bool);
     callback find(string, int);
     callback accept-find(int,bool);
-    public function open-find() {
+    private property <bool> archive-search: Archive.opened && !board-open;
+    private property <bool> manga-search: comics-open && Comics.selected < 0 && !board-open && !ReleaseHub.opened;
+    private property <bool> cast-search: Av.shown && Av.grid && Av.person == "" && Av.modal == "";
+    private property <bool> shelf-search: works-open && !shelf.showcase && !Av.shown && !favorite-page && !work-dialog;
+    function search-page() {
+        if private-mode || find-open || drop-open || catalog-error {return;}
+        if !board-open && !archive-search && !manga-search && !cast-search && !shelf-search && !ReleaseHub.opened {
+            open-find();
+            return;
+        }
+        if board-open && !NoteUI.browsing {open-find();return;}
+        shelf.close-menu();
+        menu-index=-1;
+        options-open=false;
+        cancel-peek();
+        find-open=true;
+        palette.begin-page();
+    }
+    function apply-page-search(i:int, value:string) {
+        dismiss-find();
+        if board-open {NoteUI.query=value;NoteUI.refresh();}
+        else if ReleaseHub.opened {editions.filter-titles(value);}
+        else if archive-search {
+            if i==1 {Archive.filter-nav(value);sidebar.collapsed=false;}
+            else if i==2 {
+                if Archive.folder-mode==2 {Archive.folder-mode=0;}
+                Archive.scroll=0px;
+                Archive.filter-folders(value);
+            }
+            else {Archive.request("search",-1,value);}
+        }
+        else if manga-search {comics-view.filter-titles(value);}
+        else if cast-search {Av.query=value;Av.filter();}
+        else if shelf-search {shelf.filter-titles(value);}
+    }
+    public function open-find() {open-global("");}
+    function open-global(value:string) {
         if !leave-favorites() {return;}
         editions.close();
         if board-open {board-navigate(3); return;}
@@ -850,7 +882,7 @@ export component Trial inherits Window {
         calendar.close-picker();
         find-open = true;
         prepare-find(true);
-        palette.begin();
+        palette.begin-with(value);
     }
     function dismiss-find() {
         if (!find-open) {return;}
@@ -1508,9 +1540,9 @@ export component Trial inherits Window {
         if AssetActions.op != "" {AssetActions.cancel();return;}
         if confirm-sync || memo-failed {dismiss-memo-prompt(); return;}
         if Board.confirm {Board.confirm = false;return;}
+        if find-open {dismiss-find();return;}
         if board-open { if !private-mode {Board.back();} return; }
-        if (find-open) { dismiss-find(); }
-        else if SeriesHub.directory {SeriesHub.directory=false;keys.focus();}
+        if SeriesHub.directory {SeriesHub.directory=false;keys.focus();}
         else if Av.shown {Av.back();keys.focus();}
         else if (work-dialog) {
             if mouse && work-view.model-open && !work-view.enlarged {
@@ -1613,14 +1645,18 @@ export component Trial inherits Window {
             if (root.catalog-error) { return reject; }
             if (event.text == Key.F8) { root.toggle-privacy(); return accept; }
             if Av.shown && !root.find-open {
-                if event.text == Key.Escape { root.navigate-back(); }
+                if root.cast-search && event.modifiers.control && (event.text=="q" || event.text=="Q" || event.text=="f" || event.text=="F") {root.search-page();}
+                if event.text == Key.Escape {
+                    if root.cast-search && Av.query!="" {Av.query="";Av.filter();}
+                    else {root.navigate-back();}
+                }
                 return accept;
             }
             if root.confirm-sync || root.memo-failed {
                 if event.text == Key.Escape { root.dismiss-memo-prompt(); }
                 return accept;
             }
-            if root.board-open {
+            if root.board-open && !root.find-open {
                 if root.private-mode {return accept;}
                 if event.text == Key.Escape {root.navigate-back(); return accept;}
                 if Vault.page!="" {return Vault.key(event);}
@@ -1633,7 +1669,7 @@ export component Trial inherits Window {
                     if Board.ledger-id != "" && !Finance.editing {Finance.show(Finance.records ? 1 : 2,"","");}
                     else if NoteUI.browsing {NoteUI.create("text");}
                 }
-                if event.modifiers.control && (event.text == "q" || event.text == "Q") {root.open-find();}
+                if event.modifiers.control && (event.text == "q" || event.text == "Q") {root.search-page();}
                 if event.modifiers.alt && Board.ledger-id != "" && !Finance.editing {
                     if event.text == Key.LeftArrow { Finance.shift(-1); }
                     if event.text == Key.RightArrow { Finance.shift(1); }
@@ -1645,7 +1681,10 @@ export component Trial inherits Window {
                 return accept;
             }
             if root.work-dialog {return work-view.key(event.text);}
-            if ReleaseHub.opened {return editions.key(event);}
+            if ReleaseHub.opened {
+                if ReleaseHub.detail<0 && event.modifiers.control && (event.text=="q" || event.text=="Q" || event.text=="f" || event.text=="F") {root.search-page();return accept;}
+                return editions.key(event);
+            }
             if root.album-open {return album.key(event);}
             if Comics.pick-reader {
                 if event.text==Key.Escape {root.navigate-back();return accept;}
@@ -1666,7 +1705,7 @@ export component Trial inherits Window {
                 return archive-page.key(event);
             }
             if (event.modifiers.control && (event.text == "q" || event.text == "Q")) {
-                root.open-find();
+                root.search-page();
                 return accept;
             }
             if event.modifiers.control && event.text == "," {root.show-settings();return accept;}
@@ -1680,7 +1719,7 @@ export component Trial inherits Window {
             }
             if root.works-open {
                 if root.private-mode {return accept;}
-                if event.modifiers.control && (event.text == "f" || event.text == "F") {root.search-works(); return accept;}
+                if event.modifiers.control && (event.text == "f" || event.text == "F") {root.search-page(); return accept;}
                 return shelf.key(event.text);
             }
             if root.home-open {
@@ -1812,7 +1851,7 @@ export component Trial inherits Window {
     function nav-key(e: KeyEvent) -> EventResult {
         if e.text == Key.F8 {toggle-privacy();return accept;}
         if e.text == Key.Escape {navigate-back();return accept;}
-        if e.modifiers.control && (e.text == "q" || e.text == "Q") {open-find();return accept;}
+        if e.modifiers.control && (e.text == "q" || e.text == "Q") {search-page();return accept;}
         return reject;
     }
     sidebar := Sidebar {
@@ -2745,7 +2784,7 @@ export component Trial inherits Window {
         dismiss=>{root.navigate-back();}
         focus-grid=>{keys.focus();}
         privacy=>{root.toggle-privacy();}
-        search-all=>{root.open-find();}
+        search-all=>{root.search-page();}
     }
     if root.comics-open && !root.private-mode && !Comics.board && Comics.selected >= 0 && Comics.selected < Comics.rows.length: MangaPopup {
         dismiss=>{root.navigate-back();keys.focus();}
@@ -2797,7 +2836,7 @@ export component Trial inherits Window {
         preview-book(index,volume) => {root.preview-book(index,volume);}
         pick-book(index,volume) => {root.chosen-volume = volume; root.show-work(index,"");}
         filter(i) => {root.choose-works(i);}
-        search => {root.search-works();}
+        search => {root.search-page();}
         dismiss => {root.navigate-back();}
         privacy => {root.toggle-privacy();}
         retry => {root.show-works();}
@@ -2822,7 +2861,7 @@ export component Trial inherits Window {
         focus-page => {keys.focus();}
         minimize => {root.minimized=true;} maximize => {root.maximized=!root.maximized;} quit => {root.close();}
         dismiss => {root.navigate-back();} privacy => {root.toggle-privacy();}
-        global-find => {root.open-find();}
+        global-find => {root.search-page();}
         pause => {root.paused = !root.paused;}
         mute => {root.sound-on = !root.sound-on;}
     }
@@ -3003,6 +3042,18 @@ export component Trial inherits Window {
     palette := Palette {
         x: 0px; y: 0px; width: root.width; height: root.height;
         visible: root.find-open;
+        page-scopes: root.board-open ? ["메모"] : ReleaseHub.opened ? ["작품 제목"] :
+            root.archive-search ? ["파일명 · 태그", "연결 폴더", "하위 폴더"] :
+            root.manga-search ? [Comics.split ? "북마크" : Comics.board ? "제목 · 작성자" : Comics.source==2 ? "제목 · 작가" : "제목 · 태그"] :
+            root.cast-search ? ["배우 이름"] : [root.work-category==4 ? "제목 · 품번 · 배우" : "제목 · 원제 · 제작자"];
+        page-values: root.board-open ? [NoteUI.query] : ReleaseHub.opened ? [ReleaseHub.query] :
+            root.archive-search ? [Archive.search, Archive.nav-filter, Archive.folder-filter] :
+            root.manga-search ? [Comics.text] : root.cast-search ? [Av.query] : [shelf.query];
+        suggest-titles: root.manga-search;
+        suggestions: Comics.suggestions;
+        suggest(q) => {Comics.suggest(q);}
+        apply-page(i,q) => {root.apply-page-search(i,q);}
+        widen(q) => {root.dismiss-find();root.open-global(q);}
         context:root.grid-visible && !root.overview-open;
         context-name:root.in-series && !SeriesHub.at-root ? SeriesHub.current.name :
             root.indexed ? root.group-name : root.folder-name!="" ? root.folder-name : "현재 위치";

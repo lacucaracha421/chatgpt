@@ -881,7 +881,7 @@ fn bind_catalog(
             let _ = weak.upgrade_in_event_loop(move |app| {
                 let ui = app.global::<Comics>();
                 if ticket.load(Ordering::Relaxed) || ui.get_catalog_revision() != revision
-                    || ui.get_text() != term || ui.get_selected() >= 0
+                    || !app.get_find_open() || ui.get_selected() >= 0
                 {
                     return;
                 }

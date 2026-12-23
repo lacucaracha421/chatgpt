@@ -1,6 +1,6 @@
 import { BusyDelay } from "busy.slint";
 import { Graphite, Studio } from "graphite.slint";
-import { Action, ScrollRail, WindowActions, StudioSelect, SearchFrame } from "controls.slint";
+import { Action, ScrollRail, WindowActions, StudioSelect } from "controls.slint";
 
 export struct ComicTile { resume-page:int, gallery:string, local-id:string, group:string, work-id:string, title:string, original:string, language:string, artist:string, pages:int, meta:string, cover:image, missing:bool, marked:bool, related:bool, versions:int, gone:bool }
 export struct ComicLink { chosen:bool, pinned:bool, extra:bool, more:bool, label:string, filter:string, namespace:string, raw:string, count:int, heading:bool, section:string, px:length, py:length, span:length }
@@ -1017,16 +1017,10 @@ export component MangaBrowser inherits Rectangle {
         }
         root.focus-grid();
     }
-    private property <int> hint:-1;
-    private property <bool> suggesting: field.has-focus && Comics.selected < 0 && Comics.suggestions.length > 0;
-    lookup := Timer {
-        running:false;interval:145ms;
-        triggered=>{self.running=false;if field.has-focus && Comics.selected < 0 {Comics.suggest(Comics.text);}}
-    }
-    function pick(i:int) {
-        Comics.text=Comics.suggestions[i].filter;
-        if Comics.source == 0 {Comics.sort=3;}
-        root.focus-grid();Comics.load(0);
+    public function filter-titles(value: string) {
+        Comics.text = value;
+        if Comics.source == 0 { Comics.sort = value == "" && Comics.filter == "" ? 1 : 3; }
+        Comics.load(0);
     }
     public function back() -> bool {
         if Comics.recovery-open {
@@ -1038,14 +1032,12 @@ export component MangaBrowser inherits Rectangle {
         if Comics.cleanup-open {if !Comics.local-busy {Comics.cleanup-open=false;}return true;}
         if Comics.folder-menu {Comics.folder-menu=false;return true;}
         if Comics.board-menu {Comics.board-menu=false;return true;}
-        if suggesting {Comics.suggest("");return true;}
         if Comics.page >= 0 {
             Comics.read(-1);
             if Comics.board {Comics.inspect(-1);if Comics.dirty {Comics.load(Comics.list-page);}}
             return true;
         }
         if Comics.selected >= 0 {Comics.inspect(-1);if Comics.dirty {Comics.load(Comics.list-page);}return true;}
-        if field.has-focus {focus-grid();return true;}
         if Comics.filter != "" && Comics.source==2 {Comics.select-folder("");return true;}
         if Comics.filter != "" {Comics.narrow("","");return true;}
         if Comics.text != "" {Comics.text="";if Comics.source == 0 && Comics.filter == "" {Comics.sort=1;}Comics.load(0);return true;}
@@ -1062,14 +1054,7 @@ export component MangaBrowser inherits Rectangle {
             if !Comics.board && Comics.pages > 0 && e.text == Key.Return {Comics.read(0);}
             return accept;
         }
-        if e.modifiers.control && (e.text == "f" || e.text == "F") {field.focus();field.select-all();return accept;}
-        if field.has-focus {
-            if suggesting && e.text == Key.DownArrow {hint=min(Comics.suggestions.length - 1,hint+1);return accept;}
-            if suggesting && e.text == Key.UpArrow {hint=max(-1,hint - 1);return accept;}
-            if suggesting && hint >= 0 && hint < Comics.suggestions.length && e.text == Key.Return {pick(hint);return accept;}
-            if e.text == Key.Return {if Comics.source == 0 {Comics.sort=Comics.text == "" && Comics.filter == "" ? 1 : 3;} Comics.load(0);focus-grid();return accept;}
-            return reject;
-        }
+        if e.modifiers.control && (e.text == "f" || e.text == "F") {search-all();return accept;}
         if Comics.rows.length == 0 || Comics.loading {return reject;}
         if Comics.split {
             if e.text==Key.Tab {right-active=!right-active;return accept;}
@@ -1122,18 +1107,6 @@ export component MangaBrowser inherits Rectangle {
                 enabled:!Comics.loading && !Comics.saving;
                 trigger=>{Comics.reveal-hidden=!Comics.reveal-hidden; Comics.load(0);root.focus-grid();}
             }
-        }
-        search := SearchFrame {
-            x:100px; y:12px; studio:true; editing:field.has-focus;
-            width:min(470px,root.inline-tools ? root.tools-end - 480px : parent.width - (root.can-update ? 472px : Comics.editable && Comics.source==2 ? 372px : 250px));
-            if Comics.text == "": Text {x:34px; text:Comics.split ? "북마크 검색" : Comics.board ? "제목 또는 작성자 검색" : Comics.source == 2 ? "제목 또는 작가 검색" : "제목 · 태그";font-size:Graphite.label;color:Graphite.muted;vertical-alignment:center;}
-            field := TextInput {
-                x:34px; width:parent.width - 68px; text <=> Comics.text; single-line:true; font-size:Graphite.label; color:Graphite.ink;
-                vertical-alignment:center; accessible-label:"망가 검색";
-                edited=>{root.hint=-1;Comics.suggest("");lookup.running=true;lookup.restart();}
-                key-pressed(e)=>{root.key(e)}
-            }
-            if Comics.text != "": Action {x:parent.width - 31px; width:27px;height:26px; icon:"M4 4L12 12M12 4L4 12";icon-only:true;label:"검색어 지우기";trigger=>{Comics.text="";if Comics.source == 0 && Comics.filter == "" {Comics.sort=1;}Comics.load(0);root.focus-grid();}}
         }
         if Comics.source==2 && Comics.editable: Action {
             x:parent.width - 244px;width:120px;height:Graphite.tool-height;label:"북마크 복구";
@@ -1462,18 +1435,7 @@ export component MangaBrowser inherits Rectangle {
             }
         }
     }
-    if root.suggesting: Rectangle {
-        x:search.x;y:45px;width:search.width;height:min(340px,Comics.suggestions.length * 33px + 8px);
-        background:Graphite.surface;border-radius:Graphite.control-radius;border-width:1px;border-color:Graphite.border-hover;
-        for entry[i] in Comics.suggestions: Action {
-            x:4px;y:4px + i * 33px;width:parent.width - 8px;height:32px;
-            label:entry.label;icon-only:true;active:root.hint == i;
-            Text {x:10px;width:parent.width - 84px;overflow:elide;color:Graphite.ink;font-size:Graphite.label;text:entry.label;vertical-alignment:center;}
-            Text {x:parent.width - 72px;width:62px;horizontal-alignment:right;vertical-alignment:center;text:entry.count;color:Graphite.muted;font-size:Graphite.meta;}
-            trigger=>{root.pick(i);}
-        }
-    }
-    if root.can-update && Comics.notice=="" && Comics.selected<0 && !root.suggesting
+    if root.can-update && Comics.notice=="" && Comics.selected<0
         && (Comics.show-result || refresh.highlighted): Rectangle {
         x:refresh.highlighted ? refresh.x + refresh.width - self.width : (parent.width - self.width)/2;
         y:refresh.highlighted ? 45px : parent.height - (root.paged ? 108px : 62px);

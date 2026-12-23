@@ -37,12 +37,12 @@ Graphite uses a collapsible left sidebar. Place the five main destinations (홈,
 - **Manga** keeps [sources and bookmark choices](docs/agents/manga-index-contract.md#sources-and-bookmarks) accessible from the toolbar when its index is hidden. Keep the source selection, list position and active search intact during the move.
 - **Tablet** uses bottom navigation and the shared section controls. For screens with a collapsible section bar, reveal it by tapping the title or pulling down. Earlier PC section bar timing and shortcut layouts belong to the [retained prototype](docs/prototypes/section-bar-20261001/README.md).
 - 본문 위에는 얇은 위치/창 영역만 남기고 예전의 전체 수평 toolbar를 중복하지 않는다.
-- Keep global search out of the sidebar. Show contextual search only where supported.
-- The Asset toolbar holds the title, search and 보기; sort and tile size belong inside 보기. Opening this menu preserves gallery geometry, scroll and selection. The information panel is a separate docked surface (§7).
+- Use the Ctrl+Q palette for browsing searches throughout the native PC app. Keep both sidebars, toolbars and content lists free of persistent search fields and search launchers.
+- The Asset toolbar holds the title and 보기; sort and tile size belong inside 보기. Opening this menu preserves gallery geometry, scroll and selection. The information panel is a separate docked surface (§7).
 - 화면별 정렬·필터·관리 기능은 그 문맥에 가장 가까운 인덱스나 임시 surface에 둔다. 빈 toolbar를 유지하기 위해 기능을 복제하지 않는다.
 - 창 제어는 한 곳에만 둔다. 입력·메뉴·슬라이더가 native drag region으로 오인되지 않아야 한다.
 - Keep titles free of decorative marks. Anchor 더보기 to its own trigger. Close it on outside click or Escape.
-- Ctrl+Q opens **Find** unless a modal owns input or the active Manga surface provides its own search editor. Preserve search scopes, recent history and ranking by current area. See [PC search](docs/agents/pc-design-reference.md#5-search).
+- Ctrl+Q opens **Find** unless a modal owns input. Put current-view search and global search in this palette. Preserve search scopes, recent history and ranking by current area. See [PC search](docs/agents/pc-design-reference.md#5-search).
 
 <a id="home-accepted-2026-10-02"></a>
 <a id="home-amended-2026-10-22"></a>

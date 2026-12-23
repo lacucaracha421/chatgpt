@@ -229,8 +229,8 @@ window saves its size in `gallery-window-size.txt` beside the executable.
 In the full PC build, open 망가 in the sidebar or use Ctrl+Q. The catalog
 starts with 주간 인기 in Korean. Somi opens with 추천순 and 1주.
 Switch between daily, weekly and monthly
-popularity, latest posts and views. Ctrl+F focuses the search box. Press
-Enter to submit a title or a desktop catalog expression. The search box
+popularity, latest posts and views. Ctrl+Q or Ctrl+F opens the search palette. Press
+Enter to submit a title or a desktop catalog expression. The palette
 uses the imported suggestion list and Korean tag translations. Choose a
 suggestion by click or with Up, Down and Enter. A frequent tag or artist
 adds a separate filter. Select it again to clear it. Manga lists show
@@ -564,6 +564,10 @@ uses a sample clip. External archive folders are not connected.
 
 ### Archive
 
+Press Ctrl+Q for 파일명 · 태그. Use Tab or click a scope to filter the
+sidebar tree (연결 폴더) or the current folder cards (하위 폴더).
+Press Enter to apply the text or Escape to discard the draft.
+
 Use a chevron to expand or collapse a connected folder without changing
 the current listing. Click its name to open it. The sidebar remembers
 expanded branches during the session.
@@ -632,8 +636,8 @@ Escape to put it back. Each type remembers its own spine size for the
 session. In 보기, adjust the row size from 5 to 12, group
 games by device or year, films by decade or director, and AV by performer.
 Use the group shortcuts above the shelf to jump to the first work in a
-group. Press / in a wide window to filter the current category or Ctrl+F
-to open work search. Use 보기 for sorting.
+group. Press Ctrl+Q, Ctrl+F or / to filter the current category in the
+search palette. Use 보기 for sorting.
 In the viewer, use the face buttons below a rotatable cover to
 see the front, spine or back, or drag the cover to turn it freely.
 Opening manga from the shelf shows the volume strip by default. Use
@@ -704,9 +708,9 @@ The sidebar shows counts by type and opens 발매 캘린더 without leaving
 the shelf. Select 쇼케이스 in the sidebar (in 보기 when collapsed) to see
 only exhibited works of the current type in their saved order. The wall
 shows 3 by 3 or 4 by 4 covers per page. Back returns from a work to the wall
-and then to the original filtered list. When collapsed, the type filters move to the toolbar. Ctrl+F
-opens work search and Ctrl+Q searches all destinations. A work in the
-search results opens its details. In Home, choose a release in the day
+and then to the original filtered list. When collapsed, the type filters move to the toolbar. Press Ctrl+Q
+for shelf search, then choose 전체 검색 to search all destinations. A work
+in the global search results opens its details. In Home, choose a release in the day
 panel and then 작품 정보 to see that work.
 
 In a normal `--library` session, opening Collections starts one background
@@ -909,7 +913,10 @@ original desktop app can publish its own locally stored order again.
   counts and separate groups for direct and source-based assignments.
   Choose 계정 분리 or 지정 해제 and confirm the selected row. Splitting a
   member keeps it separate in merge suggestions and preserves original credits.
-- Ctrl+Q opens search across Assets, folders, artists, albums, tags, saved
+- Ctrl+Q opens the search palette. If it opens on the current view, press
+  Ctrl+Q again or choose 전체 검색 for global search. Enter applies a local
+  query. Clear the text and press Enter to remove that query.
+- Global search includes Assets, folders, artists, albums, tags, saved
   dates, releases, collections, available note titles and menu destinations.
   Use Tab to change scope, arrows to choose a result and Enter to open it.
   Choose the asset search row to search all eligible pages.
@@ -925,8 +932,7 @@ original desktop app can publish its own locally stored order again.
   opens at the group level. 전체 shows up to six matching buckets among the
   first 15 results. Use 폴더·캐릭터 and add the group name to narrow a long
   list. The general rating filter hides destinations without eligible images.
-- Ctrl+F focuses the sidebar filter on an overview and the asset search in
-  a gallery. Album galleries include children by default.
+- Ctrl+F opens the same palette for the current overview or gallery. Album galleries include children by default.
   Choose 이 앨범만 for direct membership. 정리함 lists images without a
   folder assignment. Selecting a folder there opens that folder in Assets.
   Workspaces beyond Home, Assets and Collections remain unavailable.

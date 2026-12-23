@@ -635,25 +635,9 @@ export component NoteBoard inherits Rectangle {
     if NoteUI.browsing: Rectangle {
         x:16px; y:0px; height:Graphite.title-height; width:parent.width - 132px;
         Text {
-            x:0px; width:max(0px,parent.width - 542px); overflow:elide;
+            x:0px; width:max(0px,parent.width - 372px); overflow:elide;
             text:(NoteUI.query != "" ? "검색 결과" : NoteUI.scopes[NoteUI.scope-id].title) + "  " + NoteUI.tiles.length;
             color:Graphite.ink; font-size:Graphite.heading; font-weight:600; vertical-alignment:center;
-        }
-        search := Rectangle {
-            x:parent.width - 534px; width:158px; height:30px; background:Graphite.surface;
-            border-radius:Graphite.control-radius; border-width:1px;
-            border-color:field.has-focus ? Graphite.border-hover : Graphite.border;
-            TouchArea {mouse-cursor:text;clicked => {field.focus();}}
-            if NoteUI.query == "" && !field.has-focus: Text {
-                x:12px; text:"메모 검색"; font-size:Graphite.label; color:Graphite.muted; vertical-alignment:center;
-            }
-            field := TextInput {
-                x:10px; width:parent.width - 20px; single-line:true; text <=> NoteUI.query;
-                accessible-label:"메모 검색"; font-size:Graphite.label; color:Graphite.ink; vertical-alignment:center;
-                selection-background-color:Graphite.accent; selection-foreground-color:Graphite.on-accent;
-                edited => {NoteUI.refresh();}
-                key-pressed(e) => {NoteUI.key(e)}
-            }
         }
         for kind[i] in ["전체","메모","구독"]: NoteButton {
             x:parent.width - 364px + i * 48px; width:45px; label:kind; active:i == NoteUI.kind;
