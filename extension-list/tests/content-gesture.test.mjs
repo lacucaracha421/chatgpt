@@ -190,6 +190,22 @@ function fixture(menuController = {}, url = 'https://example.test/') {
   return { w, contextCollector: () => contextCollector, pointer, advance, fireNextTimer, mounts, requests, pings, close: () => w.close(), timers: () => timers.size };
 }
 
+test('only desktop mouse input switches to the PC arc, including when a tablet has a mouse', async () => {
+  for (const [input, platform, pc] of [['mouse', 'Windows', true], ['touch', 'Windows', false], ['mouse', 'Android', false]]) {
+    const f = fixture();
+    try {
+      Object.defineProperty(f.w.navigator, 'userAgentData', { value: { platform } });
+      const desktop = [];
+      f.w.LakomicsPcArc = { mount(options) { desktop.push(options); return f.w.LakomicsArcCollector.mount(options); } };
+      f.pointer('pointerdown', input);
+      if (input === 'mouse') f.pointer('pointermove', input, 60);
+      await f.advance(510);
+      assert.equal(f.mounts.length, 1);
+      assert.equal(desktop.length, Number(pc), platform + ' ' + input);
+    } finally { f.close(); }
+  }
+});
+
 test('short clicks and early drag releases never request or open a collector later', async () => {
   for (const input of ['mouse', 'touch']) {
     const f = fixture();

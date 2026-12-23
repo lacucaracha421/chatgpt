@@ -152,10 +152,33 @@ route; extension installation alone does not deploy it.
 
 ## Edge menu
 
-Version 3.0.0.44 uses a semicircle attached to the selected screen edge. Image
+The collector uses a semicircle attached to the selected screen edge. Image
 dragging on desktop requires a held press of at least 250 ms and movement of
 12 px. Touch requires a stationary 500 ms long press. Releasing early, scrolling,
 losing window focus, or cancelling the pointer cancels the pending opening. Releasing the opening finger never selects a folder or saves an image.
+
+### Desktop mouse and keyboard
+
+The Graphite menu uses the saved folder order, pins and visibility settings.
+The first ring shows up to seven folders. Hover over a branch for 200 ms to
+open its children. The next two rings each show up to six folders. Deeper
+branches start another fan. Turn an overflowing ring with the wheel or drag
+along its curve. Drag a folder radially outward at least 36 px and release
+on the check mark to save directly, including to a parent folder. A click
+selects the folder and makes the center a Save button.
+
+With no selection, the upper half offers image translation where supported.
+The lower half offers a local download at the root or Back inside a folder.
+Even with a selection, dragging the center toward the attached screen edge
+translates the image. Inside a folder, either vertical center drag or wheel
+direction goes back one level. At the root, a downward center drag, three
+downward wheel notches or T starts a supported local download.
+The mouse Back button steps back or dismisses the root. Backspace steps back,
+Escape dismisses, Right opens a branch and Ctrl+Enter saves the selection.
+
+### Touch and tablet picker
+
+Touch openings and tablets, including Android with a mouse, keep the original picker.
 The menu uses the approved dark One UI-inspired treatment: graphite surfaces,
 blue selection, rounded separated sectors and a radial gap around the center.
 Selected sectors retain their blue face while hovered; neutral hover/press colors

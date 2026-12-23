@@ -768,7 +768,15 @@
       const temporary = temporaryIntent(candidate);
       const translatableImage = Boolean(contextController?.translateImage) && contextController.allowed?.() !== false && session.candidate?.type === "image"
         && session.candidate.element?.tagName === "IMG" && Boolean(candidate.mediaUrl) && !candidate.mediaUrl.startsWith("http:");
-      picker = globalThis.LakomicsArcCollector.mount({
+      // Keep the touch picker on tablets even when a mouse or keyboard opens it.
+      const tablet = android || navigator.userAgentData?.platform === "Android"
+        || /iPad|iPhone|Tablet|Mobile/i.test(navigator.userAgent)
+        || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+        || window.matchMedia?.("(pointer: coarse)")?.matches;
+      const collector = session.input === "touch" || tablet
+        ? globalThis.LakomicsArcCollector
+        : globalThis.LakomicsPcArc ?? globalThis.LakomicsArcCollector;
+      picker = collector.mount({
         entries: state.classifications.entries,
         profile: state.profile,
         arcLayout: state.arcLayout,

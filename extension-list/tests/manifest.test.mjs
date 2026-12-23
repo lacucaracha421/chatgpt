@@ -21,6 +21,7 @@ test('collection uses the arc menu and keeps the list editor out of content page
   for (const entry of collectors) {
     assert.ok(entry.js.indexOf('src/arc-collector.js') < entry.js.indexOf('src/content.js'));
     assert.ok(entry.js.includes('src/arc-collector.js'));
+    assert.ok(entry.js.slice(0, entry.js.indexOf('src/content.js')).includes('src/pc-arc.js'));
     assert.equal(entry.js.includes('src/list-collector.js'), false);
   }
   assert.equal(scripts.some(path=>/gesture|radial/i.test(path)), false);
