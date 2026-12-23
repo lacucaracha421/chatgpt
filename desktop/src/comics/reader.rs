@@ -307,6 +307,26 @@ fn publish(app: &Trial, data: &RefCell<State>) {
             });
         }
     }
+    if valid && !ui.get_pick_reader() && !ui.get_board() && !ui.get_split() {
+        let media = media.clone();
+        state.progress.retain(|(key, _)| key != &media);
+        if start > 0 {
+            state.progress.push_front((media, start));
+        } else {
+            state.set_resume(&media, 0);
+        }
+        if state.progress.len() > 16 {
+            if let Some((old, _)) = state.progress.pop_back() {
+                state.set_resume(&old, 0);
+            }
+        }
+        let top = ui.get_offset();
+        let strip = ui.get_strip_height();
+        state.refresh_progress(&ui);
+        if top < -strip {
+            ui.set_offset(top + strip - ui.get_strip_height());
+        }
+    }
     drop(state);
     ui.set_reading(false);
     #[cfg(feature = "home-account")]

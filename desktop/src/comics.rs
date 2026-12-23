@@ -62,6 +62,8 @@ struct State {
     previews: Ticket,
     book: Option<reader::Book>,
     recent: Rc<RefCell<VecDeque<(Media, Image)>>>,
+    // Exact editions only. This strip belongs to the open workspace, not library history.
+    progress: VecDeque<(Media, i32)>,
     refresh_local_covers: bool,
     refresh_catalog_covers: bool,
     versions: Vec<Card>,
@@ -72,6 +74,33 @@ struct State {
     suggesting: Ticket,
 }
 impl State {
+    fn set_resume(&self, media: &Media, page: i32) -> Option<usize> {
+        let i = self.cards.iter().position(|c| &c.media == media)?;
+        let mut tile = self.tiles.row_data(i)?;
+        if page >= tile.pages {
+            return None;
+        }
+        if tile.resume_page != page {
+            tile.resume_page = page;
+            self.tiles.set_row_data(i, tile);
+        }
+        Some(i)
+    }
+
+    fn refresh_progress(&self, ui: &Comics<'_>) {
+        let mut indices = Vec::with_capacity(4);
+        for (media, page) in &self.progress {
+            if let Some(i) = self.set_resume(media, *page) {
+                if indices.len() < 4 {
+                    indices.push(i as i32);
+                }
+            }
+        }
+        if !ui.get_continuing().iter().eq(indices.iter().copied()) {
+            ui.set_continuing(ModelRc::new(VecModel::from(indices)));
+        }
+    }
+
     fn close_detail(&mut self) {
         self.detail.store(true, Ordering::Relaxed);
         self.previews.store(true, Ordering::Relaxed);
@@ -316,6 +345,8 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         state.pending.store(true, Ordering::Relaxed);
         state.index.store(true, Ordering::Relaxed);
         state.clear();
+        state.progress.clear();
+        ui.set_continuing(Default::default());
         ui.set_pick_reader(false);
         if app.get_private_mode() {
             state.recent.borrow_mut().clear();
@@ -555,6 +586,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
                 let login = matches!(result, Err(ref msg) if msg=="SOMI_LOGIN_REQUIRED");
                 if login {
                     data.borrow_mut().clear();
+                    ui.set_continuing(Default::default());
                     ui.set_rows(Default::default());
                     ui.set_more(false);
                     ui.set_list_pages(0);
@@ -619,7 +651,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
                 .collect::<Vec<_>>();
             if continuing && !tiles.is_empty() && !s.cards.is_empty() {
                 if !split {
-                    ui.set_previous_offset(ui.get_offset());
+                    ui.set_previous_offset(ui.get_offset() + ui.get_strip_height());
                     ui.set_previous(ui.get_rows());
                 }
                 // Keep only exact media matches. In particular a Somi cover
@@ -654,6 +686,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
                 ui.set_offset(0.);
             }
             ui.set_rows(ModelRc::from(s.tiles.clone()));
+            s.refresh_progress(&ui);
             ui.set_list_page(page as i32 + 1);
             let pages = result.total.map(page_count).unwrap_or_else(|| {
                 if count < comics::SIZE {
@@ -1009,6 +1042,7 @@ fn bind_catalog(
         }
         s.tiles.set_row_data(i, item);
         s.cards[i] = card;
+        s.refresh_progress(&ui);
         s.reader.store(true, Ordering::Relaxed);
         s.book = Default::default();
         ui.set_edition(index);

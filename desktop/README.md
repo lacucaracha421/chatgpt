@@ -79,7 +79,7 @@ within `--pc-check`. They use an isolated catalog with generated works and media
 Set `LAKOMICS_CHECK_MANGA_EDITS=1` for a focused `--pc-check` with a
 generated offline catalog. It checks hidden categories, blocked tags and
 access to temporarily revealed editions, saved representatives and sidebar
-pins, local folders, covers, import and cleanup without changing a user
+pins, local folders, covers, session resume, import and cleanup without changing a user
 library. With `LAKOMICS_CHECK_MANGA_EDITS=setup`, the same check uses a
 generated VCK source and a fresh destination to exercise initial catalog
 installation, Japanese checkpoint reset and remote cache cleanup.
@@ -233,7 +233,11 @@ asset and collection scrollbars.
 The installed catalog, grouping rules, preferred editions, language and
 visibility predicates come from the desktop library. A single click on a
 catalog or local title opens a centered popup above the current grid.
-Scroll inside it to see longer tag lists, editions and publication data.
+The cover stays visible while the details on the right scroll through tags,
+editions and publication data. After reading past the first page, select
+the resume card above the grid or the page number in the popup to continue.
+The grid shows up to four recent editions present on the current results
+page. These shortcuts clear when leaving Manga or entering privacy mode.
 Escape, the close button or a click outside returns to the same position.
 Choose 중복 후보 검토 in an editable catalog to compare two editions,
 confirm a link, exclude a false match or separate a confirmed pair.

@@ -2,7 +2,7 @@ import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
 import { Action, ScrollRail } from "controls.slint";
 
-export struct ComicTile { gallery:string, local-id:string, group:string, work-id:string, title:string, original:string, language:string, artist:string, pages:int, meta:string, cover:image, missing:bool, marked:bool, related:bool, versions:int, gone:bool }
+export struct ComicTile { resume-page:int, gallery:string, local-id:string, group:string, work-id:string, title:string, original:string, language:string, artist:string, pages:int, meta:string, cover:image, missing:bool, marked:bool, related:bool, versions:int, gone:bool }
 export struct ComicLink { chosen:bool, pinned:bool, extra:bool, more:bool, label:string, filter:string, namespace:string, raw:string, count:int, heading:bool, section:string, px:length, py:length, span:length }
 export struct ReviewTitle { name:string, original:string, creators:string, details:string, ids:string }
 export struct ReviewPair { a:ReviewTitle, b:ReviewTitle, left:string, right:string, ticket:string, state:string, status:string, reason:string, allowed:bool }
@@ -23,6 +23,8 @@ export global Comics {
     in-out property <[ReviewPair]> review-rows;
     callback review(string,int);
     in-out property <[ComicTile]> rows;
+    in property <[int]> continuing;
+    out property <length> strip-height: !split && !board && continuing.length>0 && rows.length>0 ? 156px : 0px;
     in-out property <[ComicTile]> choices;
     in-out property <[ComicLink]> suggestions;
     in-out property <int> pages;
@@ -629,19 +631,26 @@ component MangaDetail inherits Rectangle {
     private property <int> edition:Comics.edition;
     changed edition=>{extra=false;}
     TouchArea {scroll-event(e)=>{return accept;}}
-    scroll := Flickable {
-        x:24px; y:24px; width:parent.width - 48px; height:parent.height - 48px;
-        content-width:self.width; content-height:max(self.height,root.body-height);
-        face := Rectangle {
-            x:0px;y:0px;width:152px;height:212px;background:Graphite.surface;border-radius:Graphite.control-radius;clip:true;
-            Image {width:parent.width;height:parent.height;source:root.item.cover;image-fit:cover;}
+    private property <length> cover-width: min(self.width * 0.365, self.height * 0.72);
+    Rectangle {
+        x:0px; y:0px; width:root.cover-width; height:parent.height;
+        background:Graphite.bg; clip:true; border-radius:Graphite.dialog-radius;
+        Image { width:100%; height:100%; source:root.item.cover; image-fit:contain; }
+        if root.item.cover.width == 0: Text {
+            text:root.item.missing ? "표지 없음" : root.item.title;
+            color:Graphite.muted; horizontal-alignment:center; vertical-alignment:center;
+            wrap:char-wrap; overflow:elide;
         }
+    }
+    scroll := Flickable {
+        x:root.cover-width + 24px; y:26px; width:parent.width - self.x - 24px; height:parent.height - 52px;
+        content-width:self.width; content-height:max(self.height,root.body-height);
         identity := Rectangle {
-            x:172px;y:0px;width:scroll.width - self.x - 32px;height:max(face.height,heading.height + 108px);
+            x:0px;y:0px;width:scroll.width - 28px;height:max(150px,heading.height + 108px);
             heading := Text {
                 x:0px;y:0px;width:parent.width;height:min(68px,self.preferred-height);
                 text:root.item.title;horizontal-alignment:left;vertical-alignment:top;
-                font-size:Graphite.heading;font-weight:600;color:Graphite.ink;wrap:char-wrap;overflow:elide;
+                font-size:22px;font-weight:700;color:Graphite.ink;wrap:char-wrap;overflow:elide;
             }
             Text {
                 x:0px;y:heading.height + 6px;width:parent.width;height:20px;horizontal-alignment:left;
@@ -650,13 +659,18 @@ component MangaDetail inherits Rectangle {
             }
             Text {x:0px;y:heading.height + 28px;width:parent.width;height:20px;text:Comics.dated;color:Graphite.muted;font-size:Graphite.meta;horizontal-alignment:left;overflow:elide;}
             Action {
-                y:parent.height - 36px;x:0px;width:106px;height:36px;label:"읽기";icon-only:true;
+                y:parent.height - 36px;x:0px;width:112px;height:36px;label:root.item.resume-page>0 ? "처음부터" : "읽기";icon-only:true;
                 background:self.highlighted ? Graphite.accent-hover : Graphite.accent;enabled:Comics.pages > 0;
-                Text {text:"읽기";font-size:Graphite.label;font-weight:600;color:Graphite.on-accent;horizontal-alignment:center;vertical-alignment:center;}
+                Text {text:parent.label;font-size:Graphite.label;font-weight:600;color:Graphite.on-accent;horizontal-alignment:center;vertical-alignment:center;}
                 trigger=>{root.focus-grid();Comics.read(0);}
             }
+            if root.item.resume-page>0 && root.item.resume-page<Comics.pages: Action {
+                x:120px;y:parent.height - 36px;width:132px;height:36px;
+                label:(root.item.resume-page+1) + "쪽부터 읽기";
+                trigger=>{root.focus-grid();Comics.read(root.item.resume-page);}
+            }
             if Comics.catalog && Comics.editable: Action {
-                x:114px;y:parent.height - 36px;width:36px;height:36px;
+                x:root.item.resume-page>0 ? 260px : 120px;y:parent.height - 36px;width:36px;height:36px;
                 label:root.item.marked ? "북마크 해제" : "북마크";icon-only:true;checkable:true;
                 busy:Comics.saving;accessible-checked:root.item.marked;
                 Path {width:16px;height:16px;viewbox-width:16;viewbox-height:16;stroke:root.item.marked ? Graphite.ochre : Graphite.secondary;
@@ -769,8 +783,8 @@ export component MangaPopup inherits Rectangle {
     background:#08080b99;
     TouchArea {clicked=>{root.dismiss();} scroll-event(e)=>{return accept;}}
     MangaDetail {
-        width:min(740px,parent.width - 72px);
-        height:min(Comics.catalog ? (Comics.rows[Comics.selected].versions > 1 ? 642px : 494px) : 260px,parent.height - 72px);
+        width:min(924px,parent.width - 60px);
+        height:min(Comics.catalog ? (Comics.rows[Comics.selected].versions > 1 ? 594px : 478px) : 418px,parent.height - 64px);
         x:(parent.width - self.width)/2;y:(parent.height - self.height)/2;
         item:Comics.rows[Comics.selected];
         dismiss=>{root.dismiss();}
@@ -906,6 +920,41 @@ component BookmarkPane inherits Rectangle {
     }
 }
 
+// Only cards from the active query and edition can be resumed here.
+component ReadingStrip inherits Rectangle {
+    callback resume(int, int);
+    property <int> capacity: clamp(floor(self.width / 214px),1,4);
+    property <length> step: min(332px,self.width / capacity);
+    for i in min(Comics.continuing.length,capacity): Action {
+        private property <int> index: Comics.continuing[i];
+        private property <ComicTile> item: Comics.rows[index];
+        x:i * root.step; y:0px; width:root.step - 12px; height:root.height;
+        label:item.title + " " + (item.resume-page + 1) + "쪽부터 이어 읽기";
+        icon-only:true; enabled: !Comics.loading && !Comics.failed && item.resume-page > 0 && item.resume-page < item.pages;
+        background:self.highlighted ? Graphite.hover : Graphite.panel;
+        trigger=>{root.resume(self.index, self.item.resume-page);}
+        Rectangle {
+            x:0px; width:parent.height * 0.72; height:parent.height;
+            clip:true; border-radius:Graphite.frame-radius; background:Graphite.surface;
+            Image { width:100%; height:100%; source:Comics.rows[Comics.continuing[i]].cover; image-fit:cover; }
+        }
+        Rectangle {
+            x:parent.height * 0.72 + 14px; width:parent.width - self.x - 14px;
+            Text { y:13px; height:38px; text:Comics.rows[Comics.continuing[i]].title; wrap:char-wrap; overflow:elide;
+                color:Graphite.ink; font-size:Graphite.body; font-weight:650; }
+            Text { y:53px; height:18px; text:Comics.rows[Comics.continuing[i]].artist; overflow:elide;
+                color:Graphite.muted; font-size:Graphite.meta; }
+            Text { y:parent.height - 44px; height:22px; text:"▶  " + (Comics.rows[Comics.continuing[i]].resume-page + 1) + "쪽부터";
+                color:Graphite.ink; font-size:Graphite.label; font-weight:600; }
+            Rectangle {
+                y:parent.height - 14px; height:3px; background:Graphite.strong;
+                Rectangle { x:0px; height:3px; background:Graphite.accent;
+                    width:parent.width * (Comics.rows[Comics.continuing[i]].resume-page + 1) / max(1,Comics.rows[Comics.continuing[i]].pages); }
+            }
+        }
+    }
+}
+
 export component MangaBrowser inherits Rectangle {
     progress := BusyDelay { active: Comics.loading; }
     private property <bool> can-update: Comics.catalog && Comics.editable;
@@ -916,13 +965,14 @@ export component MangaBrowser inherits Rectangle {
     in property <bool> expanded;
     callback minimize(); callback maximize(); callback quit(); callback dismiss(); callback privacy(); callback search-all(); callback focus-grid();
     background:Graphite.bg; clip:true;
-    private property <int> columns:max(1,floor((self.width - 28px) / 168px));
+    private property <int> columns:max(1,floor((self.width - 28px) / 164px));
     private property <length> pitch:(self.width - 28px)/columns;
-    private property <length> card-width:pitch - 20px;
+    private property <length> card-width:pitch - 16px;
     private property <length> art:card-width * 208 / 148;
-    private property <length> stride:art + (Comics.board ? 114px : 94px);
-    private property <int> first:max(0,floor(-Comics.offset / stride) - 1) * columns;
-    private property <int> last:Comics.split ? 0 : min(Comics.rows.length,(ceil((grid.height - Comics.offset)/stride) + 1)*columns);
+    private property <length> stride:art + (Comics.board ? 108px : 86px);
+    private property <length> strip: Comics.strip-height;
+    private property <int> first:max(0,floor((-Comics.offset - strip) / stride) - 1) * columns;
+    private property <int> last:Comics.split ? 0 : min(Comics.rows.length,(ceil((grid.height - Comics.offset - strip)/stride) + 1)*columns);
     private property <int> cursor:-1;
     private property <{a:int,b:int,c:int,d:int,r:int,shown:bool}> window-range:{
         a:Comics.split ? catalog-pane.first : first,b:Comics.split ? catalog-pane.last : last,
@@ -1038,7 +1088,7 @@ export component MangaBrowser inherits Rectangle {
         else if e.text == Key.Home {cursor=0;}
         else if e.text == Key.End {cursor=Comics.rows.length - 1;}
         else {return reject;}
-        let top=floor(cursor / columns)*stride;
+        let top=strip + floor(cursor / columns)*stride;
         if top < -Comics.offset {Comics.offset=-top;}
         else if top + stride > grid.height - Comics.offset {Comics.offset=grid.height - top - stride;}
         return accept;
@@ -1047,7 +1097,7 @@ export component MangaBrowser inherits Rectangle {
     Rectangle {
         y:0px;height:Graphite.title-height;
         WindowMoveArea {width:parent.width - 116px;}
-        Text {x:20px;width:102px;text:Comics.source >= 3 ? "북마크" : Comics.source == 1 ? "소미" : Comics.source == 2 ? "로컬" : "카탈로그";font-weight:650;font-size:Graphite.heading;color:Graphite.ink;vertical-alignment:center;}
+        Text {x:20px;width:102px;text:Comics.source >= 3 ? "북마크" : Comics.source == 1 ? "소미" : Comics.source == 2 ? "로컬" : "카탈로그";font-weight:650;font-size:20px;color:Graphite.ink;vertical-alignment:center;}
         search := Rectangle {
             x:112px; width:min(470px,parent.width - (root.can-update ? 472px : Comics.editable && Comics.source==2 ? 372px : 250px));height:32px;background:Graphite.surface;border-radius:Graphite.control-radius;
             border-color:field.has-focus ? Graphite.border-hover : Graphite.border;border-width:1px;
@@ -1209,12 +1259,23 @@ export component MangaBrowser inherits Rectangle {
         visible:!Comics.split;
         y:import-info.y + import-info.height; height:parent.height - self.y - (root.paged ? 48px : 0px);
         content-width:self.width;content-y <=> Comics.offset;
-        content-height:max(self.height,ceil(Comics.rows.length / root.columns)*root.stride + 24px);
+        content-height:max(self.height,root.strip + ceil(Comics.rows.length / root.columns)*root.stride + 24px);
+        if root.strip > 0px: ReadingStrip {
+            x:24px; y:16px; width:parent.width - 36px; height:root.strip - 24px;
+            resume(index, page) => {
+                if !Comics.loading && !Comics.failed && index >= 0 && index < Comics.rows.length {
+                    root.cursor=index;
+                    root.focus-grid();
+                    Comics.inspect(index);
+                    Comics.read(page);
+                }
+            }
+        }
         for n in max(0,root.last - root.first): Rectangle {
             private property <int> idx:root.first + n;
             private property <ComicTile> item:Comics.rows[idx];
-            x:24px + mod(idx,root.columns)*root.pitch; y:20px + floor(idx / root.columns)*root.stride;
-            width:root.card-width; height:root.stride - 22px;
+            x:24px + mod(idx,root.columns)*root.pitch; y:root.strip + 20px + floor(idx / root.columns)*root.stride;
+            width:root.card-width; height:root.stride - 16px;
             ComicFace {
                 item:parent.item;art:root.art;selected:root.cursor == parent.idx;
                 hovered:hit.has-hover;reduced-motion:root.reduced-motion;
@@ -1249,7 +1310,7 @@ export component MangaBrowser inherits Rectangle {
         for n in max(0,end - start): ComicFace {
             x:24px + mod(parent.start + n,root.columns)*root.pitch;
             y:Comics.previous-offset + 20px + floor((parent.start + n)/root.columns)*root.stride;
-            width:root.card-width;height:root.stride - 22px;
+            width:root.card-width;height:root.stride - 16px;
             art:root.art;item:Comics.previous[parent.start + n];reduced-motion:true;
         }
         opacity:root.fading ? 0 : 1;
@@ -1260,7 +1321,7 @@ export component MangaBrowser inherits Rectangle {
         x:parent.width - self.width;y:grid.y;height:grid.height;
         visible:!Comics.split && root.limit > 0px && !Comics.failed;enabled:!Comics.loading;
         reduced-motion:root.reduced-motion;offset:-Comics.offset;limit:root.limit;
-        hint:min(1 + max(0,floor(-Comics.offset/root.stride))*root.columns,Comics.rows.length) + " / " + Comics.rows.length;
+        hint:min(1 + max(0,floor((-Comics.offset - root.strip)/root.stride))*root.columns,Comics.rows.length) + " / " + Comics.rows.length;
         jump(y)=>{root.scroll-to(y);}
         wheel(delta)=>{root.scroll-to(delta - Comics.offset);}
     }

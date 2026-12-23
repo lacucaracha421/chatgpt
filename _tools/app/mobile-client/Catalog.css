@@ -122,6 +122,33 @@
 
 .catalog-detail-cover .catalog-cover-image img{object-fit:contain}
 
+/* Keep the selected cover beside the reading actions and editions on a wide tablet. */
+@media (min-width: 900px) and (orientation: landscape) {
+  .catalog-detail:has(.catalog-detail-cover) {
+    display: grid;
+    grid-template-columns: minmax(0, 34fr) minmax(0, 66fr);
+    align-content: start;
+    align-items: start;
+    column-gap: var(--space-6);
+  }
+  .catalog-detail-intro { display: contents; }
+  .catalog-detail-cover {
+    grid-column: 1;
+    grid-row: 1 / span 8;
+    width: min(100%, 51dvh);
+    justify-self: center;
+    position: sticky;
+    top: 0;
+  }
+  .catalog-detail-identity,
+  .catalog-detail:has(.catalog-detail-cover) > :is(.catalog-primary-actions, .catalog-bookmark-state, .catalog-reader-error, .catalog-editions, .catalog-tags, .hint, .inline-error) {
+    grid-column: 2;
+    min-width: 0;
+    width: 100%;
+  }
+  .catalog-detail-identity h2 { font-size: clamp(22px, 2.3vw, 28px); font-weight: 700; }
+}
+
 .catalog-settings-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
 .catalog-settings-heading p{margin:0}
 .catalog-settings-footer{position:sticky;bottom:-24px;background:var(--color-surface);padding:12px 0;margin-top:12px;border-top:1px solid var(--color-border)}

@@ -908,8 +908,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
         capture(app, &folder.join("catalog-detail.jpg"));
         click(
             app,
-            app.get_view_width() / 2. - 226.,
-            app.get_view_height() / 2. + 165.,
+            app.get_view_width() / 2. + 19.,
+            app.get_view_height() / 2. + 145.,
             Left,
         );
         wait("chosen edition cover", || {

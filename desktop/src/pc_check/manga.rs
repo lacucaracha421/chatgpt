@@ -236,7 +236,13 @@ pub(super) async fn run(app: &Trial, folder: &Path) {
     let tag = ui.get_tags().iter().find(|t| t.raw == "sky").unwrap();
     assert!(ui.invoke_blocked(ui.get_blocked_tags(), tag.filter));
     capture(app, &folder.join("manga-blocked.jpg"));
-    crate::desktop_check::click(app, 403., 426., slint::platform::PointerEventButton::Right);
+    // The artist chip now sits in the scroll pane beside the fixed cover.
+    crate::desktop_check::click(
+        app,
+        app.get_view_width() / 2. + 8.,
+        app.get_view_height() / 2. - 26.,
+        slint::platform::PointerEventButton::Right,
+    );
     wait_for(app, "unblock credit", || !ui.get_policy_busy()).await;
     assert_eq!(
         ui.get_blocked_tags().row_count(),
@@ -418,6 +424,29 @@ async fn local(app: &Trial, folder: &Path, main: &rusqlite::Connection) {
     ui.invoke_select_folder(Default::default());
     wait_for(app, "all local titles", || !ui.get_loading()).await;
     assert_eq!(ui.get_rows().row_count(), 2);
+    let night = ui.get_rows().iter().position(|t| t.pages == 2).unwrap() as i32;
+    ui.invoke_inspect(night);
+    ui.invoke_read(1);
+    wait_for(app, "local reading position", || {
+        !ui.get_reading() && ui.get_continuing().row_data(0) == Some(night)
+    })
+    .await;
+    press(app, Key::Escape);
+    press(app, Key::Escape);
+    delay(180).await;
+    capture(app, &folder.join("local-continue.jpg"));
+    crate::desktop_check::click(
+        app,
+        app.get_sidebar_width() + 74.,
+        165.,
+        slint::platform::PointerEventButton::Left,
+    );
+    wait_for(app, "continue exact local book", || {
+        ui.get_selected() == night && ui.get_page() == 1 && !ui.get_reading()
+    })
+    .await;
+    press(app, Key::Escape);
+    press(app, Key::Escape);
     println!("Local title, author, page count, folder, Korean initials and original gallery destination passed");
     let original = books.join("night");
     let moved = folder.join("relocated-night");
