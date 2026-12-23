@@ -1816,7 +1816,6 @@ export component Trial inherits Window {
         return reject;
     }
     sidebar := Sidebar {
-        asset-tools:root.library && root.grid-visible && !root.overview-open;
         shortcut(e) => {root.nav-key(e)}
         x: 0px; y: 0px; height: root.height; counts: root.private-mode ? [] : root.sidebar-counts;
         active: root.folder-id == "" && !root.favorite && root.query == "" && root.tag-filters.length == 0; available: !root.private-mode; loading: root.loading;
@@ -1956,7 +1955,7 @@ export component Trial inherits Window {
             }
             privacy => {root.toggle-privacy();} dismiss => {root.navigate-back();}
         }
-        search => { root.open-find(); } all => { root.reset(); } toggled => { keys.focus(); }
+        all => { root.reset(); } toggled => { keys.focus(); }
         group-index := GroupIndex {
             visible: !Archive.opened && !root.comics-open && !root.works-open && !root.home-open && root.indexed && !root.private-mode && !sidebar.collapsed;
             x: 0px; y: 0px; width: sidebar.width - 1px; height: sidebar.content-height;

@@ -26,7 +26,7 @@ Typography (user-approved 2026-09-28, replaces the 2026-09-06 SUIT + Barlow pair
 
 Graphite uses the left sidebar for destinations and the [title row](graphite-workspace.md#toolbar) for contextual actions. The horizontal Top Deck and cream selection belong to retained screens. Keep the received-file count on 전송 and the review indicator on 더보기.
 
-- Use the sidebar for 통합 검색 and 더보기. Dismiss 더보기 on outside click or Escape. Keep the current destinations in `layout/WorkspaceNavigation.tsx` and `layout/navigationEntries.tsx`.
+- Keep 더보기 in the bottom tool row. Leave global search out of the sidebar on every tab. Dismiss 더보기 on outside click or Escape. Keep the current destinations in `layout/WorkspaceNavigation.tsx` and `layout/navigationEntries.tsx`.
 - In Graphite the left column combines area shortcuts and the active index. The CSS name `workspace-rail` survives in the older horizontal layout.
 - Switching areas preserves the owning screen state where the code supports it rather than resetting for visual neatness.
 
@@ -68,7 +68,7 @@ The Asset toolbar holds the title, search and 보기. Sort and tile size are ins
 
 Search is not the dominant daily action, so it has no persistent input.
 
-- Use 통합 검색 in the sidebar for the 찾기 palette. Ctrl+Q works from a text field, respects modal dialogs and opens the active Manga surface search first when available. Keep the palette's scope chips and recent history. Rank names from the active area first, including current-type Works in Collections. Empty queries can show attention actions and recent items.
+- Ctrl+Q opens the 찾기 palette, including from a text field. Modal dialogs take precedence, as does the active Manga search editor when available. Keep the palette's scope chips and recent history. Rank names from the active area first, including current-type Works in Collections. Empty queries can show attention actions and recent items.
 - An applied query stays visible as a query badge in the view header with a direct `검색 해제` (the palette offers it too). Dismissing the palette never clears an applied query.
 - Online Catalog keeps its own search surface with suggestions/autocomplete and language/scope semantics.
 - Assets have no general text-search query contract. Do not fake one or add a new index/search engine for symmetry.

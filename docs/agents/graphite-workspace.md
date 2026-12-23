@@ -24,7 +24,7 @@ Use the **expanded PC left sidebar** as the reference for controls throughout th
 
 Highlight the current item once per navigation group. In **망가 → 북마크 → 소미**, the area shortcut, destination row and source filter answer different questions. Keep each selection visible. Within one folder tree, highlight the selected folder and use indentation and disclosure controls to show its ancestors. Preserve the separate check treatment for selected media.
 
-The area shortcuts at the top use a stacked icon and caption (46 px high, selected weight 650). The sidebar search and compact Asset destinations are 30 px high. All keep the same control corners. Use the [workspace rules](../../_tools/app/src/styles/graphite.css) and [Manga source list](../../_tools/app/src/manga/mangaGraphite.css) as working examples.
+The area shortcuts at the top use a stacked icon and caption (46 px high, selected weight 650). Compact Asset destinations are 30 px high. All keep the same control corners. Use the [workspace rules](../../_tools/app/src/styles/graphite.css) and [Manga source list](../../_tools/app/src/manga/mangaGraphite.css) as working examples.
 
 ### Corners by role
 
@@ -51,11 +51,11 @@ Use the approved mockup for the design of the requested screen. Use the running 
 
 | Area | Implementation and review |
 | --- | --- |
-| Shared workspace | Reuse the existing [PC sidebar](../../desktop/src/sidebar.slint) and window controls. Keep the Lakomics logo, global search, tab order, selection treatment, saved width and collapse behavior consistent with Home and Assets. A standalone mockup may show only the tabs in its brief. |
+| Shared workspace | Reuse the existing [PC sidebar](../../desktop/src/sidebar.slint) and window controls. Keep the Lakomics logo, tab order, selection treatment, saved width and collapse behavior consistent with Home and Assets. A standalone mockup may show only the tabs in its brief. |
 | Screen content | Match the arrangement, relative sizes, spacing, image proportions and interaction of the main elements. Carry these through to the local sidebar, detail views and related windows. Adopting a few controls alone leaves the layout unfinished. |
 | Existing workflows | Trace how users reach each action before and after the change. Consolidate duplicate entry points only when their behavior and scope match. Keep distinct actions, shortcuts, editing, links and return paths accessible even when the mockup omits them. |
 
-For Collections, retain the existing book spines and case interaction while matching the approved shelf and detail layout. For Archive, keep folder search scoped to the tree and global search in the shared workspace.
+For Collections, retain the existing book spines and case interaction while matching the approved shelf and detail layout. For Archive, keep folder search scoped to the tree.
 
 During [review](#review), compare captures at the same window size, scale and equivalent content state. Switch between the affected tabs and Home or Assets to catch shifting controls. Check the changed paths with representative data and verify that opening a detail and returning preserves the user's place. Distinguish a difference caused by test data from a layout mismatch.
 
@@ -79,7 +79,7 @@ Place the title, count and current scope on the left. Align related controls on 
 - Aim for at most three functional groups. Keep common actions visible. Put secondary options in the existing menu. Preserve focus and predictable tab order when the window narrows.
 - Use the shared segmented control for choices that change the current view, such as media type, time range and note kind. Use a selected icon button for each spatial layout. Use the sidebar for independent destinations.
 - Keep the grid symbol for grid layout and use sliders for view options. Where layout shortcuts are visible, omit the duplicate picker from the adjacent menu. Restore that picker in the menu whenever the toolbar cannot fit the shortcuts. Keep size, rating and sort controls available.
-- Keep global search in the sidebar. Ctrl+Q opens it unless a modal owns input or Manga provides its contextual editor. Put search for the current content near the trailing edge. An inline field can narrow when the window shrinks. Keep its scope, clear action and keyboard behavior intact.
+- Place the area shortcuts directly below the logo on every tab. Omit global search from both the expanded and collapsed sidebar. Ctrl+Q opens global search unless a modal owns input or Manga provides its contextual editor. Put search for the current content near the trailing edge. An inline field can narrow when the window shrinks. Keep its scope, clear action and keyboard behavior intact.
 - Keep the title and controls on a single row. Let a long name truncate before hiding essential actions. Keep action labels intact when an error message wraps. Counts should identify what is being counted.
 
 ## Local measurements

@@ -259,7 +259,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert!(app.get_home_open());
         wait("startup Home", || app.get_home_previews().row_count() == 9).await;
         capture(app, &folder.join("startup.jpg"));
-        click(app, 65., 114., Left);
+        click(app, 65., 74., Left);
         assert!(!app.get_home_open());
         wait("tiles", || app.get_thumb_decodes() >= 83).await;
         if std::env::var_os("LAKOMICS_COMPARE_PC").is_some() {
@@ -286,20 +286,20 @@ pub fn run(app: &Trial, folder: PathBuf) {
         });
         app.set_folders(std::rc::Rc::new(slint::VecModel::from(nested.to_vec())).into());
         delay(40).await;
-        click(app, 20., 283., Left);
-        click(app, 44., 317., Left);
-        click(app, 44., 385., Left);
+        click(app, 20., app.get_sidebar_content_top() + 46., Left);
+        click(app, 44., app.get_sidebar_content_top() + 80., Left);
+        click(app, 44., app.get_sidebar_content_top() + 148., Left);
         delay(40).await;
         capture(app, &folder.join("folder-branches.jpg"));
         let tree = app.global::<crate::IndexTree>();
         assert!(tree.get_opened_folders().iter().any(|id| id == "weather"));
         window_state::check_branches(app, &folder.join("folder-view.json"));
-        click(app, 96., 385., Left);
+        click(app, 96., app.get_sidebar_content_top() + 148., Left);
         assert_eq!(app.get_folder_id(), "sky");
         app.set_folders(original);
         app.invoke_navigate(0);
         wait("return from nested folder", || app.get_total() == 1008).await;
-        click(app, 102., 114., Left);
+        click(app, 102., 74., Left);
         wait("collection covers", || {
             app.get_works_open()
                 && !app.get_works_loading()
@@ -841,7 +841,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         println!(
             "Collection grouping, releases, turn, zoom, focus, selection, Back and masking passed"
         );
-        click(app, 145., 114., Left);
+        click(app, 145., 74., Left);
         let comics = app.global::<super::Comics>();
         wait("manga catalog", || {
             app.get_comics_open()
@@ -1182,7 +1182,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         key(Key::Escape);
         assert!(!app.get_comics_open());
         println!("Manga grid, detail, bookmarks, local pages and privacy passed");
-        click(app, 26., 114., Left);
+        click(app, 26., 74., Left);
         wait("Home preview grid", || {
             app.get_home_open() && app.get_home_previews().row_count() == 9
         })
@@ -1227,9 +1227,9 @@ pub fn run(app: &Trial, folder: PathBuf) {
         key(Key::Escape);
         assert!(app.get_home_open() && !app.get_release_open());
         // Switch to Assets and back without giving a new Home read time to complete.
-        click(app, 65., 114., Left);
+        click(app, 65., 74., Left);
         assert!(!app.get_home_open());
-        click(app, 26., 114., Left);
+        click(app, 26., 74., Left);
         assert!(app.get_home_open() && !app.get_home_loading());
         assert_eq!(app.get_month_view().releases.row_count(), 2);
         assert_eq!(app.get_home_previews().row_count(), 9);
@@ -1237,7 +1237,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             position: LogicalPosition::new(1230., 772.),
         });
         capture(app, &folder.join("home-return.jpg"));
-        click(app, 72., 392., Left);
+        click(app, 72., app.get_sidebar_content_top() + 235., Left);
         window.dispatch_event(WindowEvent::KeyPressed {
             text: "읽을 책".into(),
         });
@@ -1297,7 +1297,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         app.set_notes_origin("https://sync.example.invalid".into());
         delay(50).await;
         capture(app, &folder.join("memo-tools.jpg"));
-        click(app, 96., 348., Left);
+        click(app, 96., app.get_sidebar_content_top() + 191., Left);
         assert!(app.get_confirm_sync());
         delay(50).await;
         capture(app, &folder.join("memo-sync.jpg"));
@@ -1315,13 +1315,13 @@ pub fn run(app: &Trial, folder: PathBuf) {
         check_packs(app, &folder).await;
         #[cfg(feature="home-account")]
         check_album(app, &folder).await;
-        click(app, 72., 265., Left);
+        click(app, 72., app.get_sidebar_content_top() + 108., Left);
         wait("album", || app.get_cards_open()).await;
         delay(45).await;
         capture(app, &folder.join("album.jpg"));
         key(Key::Escape);
         assert!(!app.get_cards_open());
-        click(app, 72., 233., Left);
+        click(app, 72., app.get_sidebar_content_top() + 76., Left);
         assert!(app.get_release_open() && releases.get_books());
         // Turning off new-volume alerts hides the work even with a recent unread notice.
         assert!(releases.get_cards().iter().all(|r| r.id != "muted"));
@@ -1458,7 +1458,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             assert!(app.get_pick_mode() == -1 && app.get_frame_number() == 0);
         }
         println!("Calendar covers, drafts, album, new books and picks passed");
-        click(app, 72., 201., Left);
+        click(app, 72., app.get_sidebar_content_top() + 44., Left);
         assert!(app.get_release_open());
         wait("calendar covers", || {
             releases.get_cards().row_count() > 0
@@ -1572,7 +1572,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             app.get_home_open() && app.get_month_view().date == "2026-10-30"
         })
         .await;
-        click(app, 72., 201., Left);
+        click(app, 72., app.get_sidebar_content_top() + 44., Left);
         assert!(releases.get_cards().row_count() > 0);
         key(Key::F8);
         delay(125).await;
@@ -1905,7 +1905,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert!(app.get_offset() + app.get_unobscured_height() >= app.get_total_height() - 1.);
         delay(60).await;
         capture(app, &folder.join("last-row-selected.jpg"));
-        click(app, 80., 283., Left);
+        click(app, 80., app.get_sidebar_content_top() + 46., Left);
         assert_eq!(app.get_marked_count(), 0);
         println!(
             "Multi-select, focused navigation, selected viewer, masking and folder reset passed"
@@ -1948,7 +1948,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert!((app.get_offset() - anchor - 60.).abs() < 1.);
         app.invoke_scroll_to(0.);
         assert_eq!(app.get_grid_height(), expanded);
-        drag_folder(app, (80., 351.), (80., 308.), false).await;
+        let top = app.get_sidebar_content_top();
+        drag_folder(app, (80., top + 114.), (80., top + 71.), false).await;
         assert_eq!(app.get_folders().row_data(1).unwrap().id, "water");
         capture(app, &folder.join("folder-order.jpg"));
         drag_folder(app, (290., 155.), (474., 155.), true).await;
@@ -1972,14 +1973,14 @@ pub fn run(app: &Trial, folder: PathBuf) {
         click(app, 251., 72., Left);
         assert_eq!(app.get_folder_id(), "landscape");
         delay(60).await;
-        click(app, 20., 283., Left);
+        click(app, 20., app.get_sidebar_content_top() + 46., Left);
         assert_eq!(app.get_folder_id(), "landscape");
-        click(app, 80., 317., Left);
+        click(app, 80., app.get_sidebar_content_top() + 80., Left);
         assert_eq!(app.get_folder_id(), "sky");
-        click(app, 20., 283., Left);
-        click(app, 38., 172., Left);
+        click(app, 20., app.get_sidebar_content_top() + 46., Left);
+        click(app, 38., app.get_sidebar_content_top() - 65., Left);
         assert_eq!(app.get_total(), 1008);
-        click(app, 146., 172., Left);
+        click(app, 146., app.get_sidebar_content_top() - 65., Left);
         let covers_ready = || app.get_places().iter().all(|g| g.covers.row_count() == 3);
         assert!(app.get_overview_open() && app.get_places_count() == 7);
         assert_eq!(
@@ -2018,16 +2019,16 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert!(app.get_private_mode() && app.get_places().row_count() == 0);
         key(Key::F8);
         assert_eq!(app.get_places().row_count(), 7);
-        click(app, 48., 205., Left);
+        click(app, 48., app.get_sidebar_content_top() - 32., Left);
         assert_eq!(app.get_places_count(), 3);
         wait("album covers", covers_ready).await;
         capture(app, &folder.join("albums.jpg"));
-        click(app, 20., 289., Left);
+        click(app, 20., app.get_sidebar_content_top() + 52., Left);
         assert_eq!(tree.get_closed_albums().row_count(), 1);
         window_state::check_branches(app, &folder.join("album-view.json"));
         delay(50).await;
         capture(app, &folder.join("albums-folded.jpg"));
-        click(app, 100., 323., Left);
+        click(app, 100., app.get_sidebar_content_top() + 86., Left);
         assert_eq!(app.get_group_name(), "푸른 색감");
         key(Key::Escape);
         assert!(app.get_overview_open());
@@ -2037,7 +2038,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert!(app.get_direct_only() && app.get_total() == 336);
         click(app, 228., 26., Left);
         assert!(app.get_overview_open());
-        click(app, 143., 202., Left);
+        click(app, 143., app.get_sidebar_content_top() - 35., Left);
         assert_eq!(app.get_total(), 112);
         wait("unfiled thumbnails", || {
             app.get_previews().row_data(0).unwrap().size().width > 0
@@ -2074,7 +2075,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         app.set_columns(6);
         app.set_justified(false);
         delay(50).await;
-        click(app, 38., 172., Left);
+        click(app, 38., app.get_sidebar_content_top() - 65., Left);
         assert_eq!(app.get_total(), 1008);
         println!(
             "Artist selection, filtered return, masking, album scopes and unfiled gallery passed"
@@ -2262,7 +2263,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         capture(app, &folder.join("find.jpg"));
         key(Key::Return);
         assert_eq!(app.get_group_id(), "Lune");
-        click(app, 90., 70., Left);
+        held(Key::Control, &|| type_text("q"));
         assert!(app.get_find_open());
         type_text("ㅎㅅ");
         key(Key::Return);
@@ -2282,7 +2283,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         key(Key::F8);
         wait("asset grid after search", || app.get_grid_settled()).await;
         assert_eq!(app.get_find_rows().row_count(), 0);
-        click(app, 38., 172., Left);
+        click(app, 38., app.get_sidebar_content_top() - 65., Left);
         println!("Inspector jump, palette results, early Enter, scope and privacy passed");
         click(app, 180., 26., Left);
         assert!(app.get_collapsed());
@@ -2602,7 +2603,7 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     db::update_item_playback(&conn, &video_id, Some(3200), false).unwrap();
     crate::archive::attach(app, lib, std::rc::Rc::new(|| None));
     let ui = app.global::<crate::Archive>();
-    click(app, 180., 114., PointerEventButton::Left);
+    click(app, 180., 74., PointerEventButton::Left);
     wait("archive folders and covers", || {
         ui.get_opened()
             && ui.get_tiles().row_count() >= 8
@@ -2812,7 +2813,7 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     assert!(app.get_private_mode() && ui.get_tiles().row_count() == 0 && ui.get_current() == -1);
     press(app, Key::F8);
     wait("archive restore", || !ui.get_busy() && ui.get_total() > 1).await;
-    click(app, 65., 114., PointerEventButton::Left);
+    click(app, 65., 74., PointerEventButton::Left);
     assert!(!ui.get_opened() && !app.get_comics_open() && !app.get_works_open());
     assert!(media.join("여행/제주/산책.jpg").exists());
     println!("Archive folders, favorites, tags, viewer, back and privacy passed");
@@ -2827,7 +2828,12 @@ async fn check_links(
     crate::link_vault::check_format();
     let links = app.global::<crate::LinkVault>();
     let board = app.global::<crate::Board>();
-    click(app, 72., 297., PointerEventButton::Left);
+    click(
+        app,
+        72.,
+        app.get_sidebar_content_top() + 140.,
+        PointerEventButton::Left,
+    );
     wait("open links", || {
         links.get_opened() && board.get_ready() && !board.get_busy()
     })
@@ -2850,7 +2856,12 @@ async fn check_links(
     board.invoke_back();
     assert!(!links.get_opened() && app.get_home_open());
     delay(70).await;
-    click(app, 72., 297., PointerEventButton::Left);
+    click(
+        app,
+        72.,
+        app.get_sidebar_content_top() + 140.,
+        PointerEventButton::Left,
+    );
     wait("restore links", || {
         links.get_opened() && board.get_ready() && !board.get_busy()
     })
@@ -2883,7 +2894,12 @@ async fn check_packs(app: &Trial, folder: &std::path::Path) {
     let before = app.get_allow_asset_edit();
     app.set_allow_asset_edit(true);
     packs::check_session(app, folder);
-    click(app, 72., 265., PointerEventButton::Left);
+    click(
+        app,
+        72.,
+        app.get_sidebar_content_top() + 108.,
+        PointerEventButton::Left,
+    );
     wait("pack origin", || app.get_album_open()).await;
     app.set_album_origin("https://example.invalid".into());
     let packs = app.global::<crate::Packs>();
@@ -3014,7 +3030,12 @@ async fn check_album(app: &Trial, folder: &std::path::Path) {
     let before = app.get_allow_asset_edit();
     app.set_library(true);
     crate::home_album::check_session(app);
-    click(app, 72., 265., PointerEventButton::Left);
+    click(
+        app,
+        72.,
+        app.get_sidebar_content_top() + 108.,
+        PointerEventButton::Left,
+    );
     wait("album approval", || app.get_album_open()).await;
     app.set_album_origin("https://example.invalid".into());
     app.invoke_album_request(0);

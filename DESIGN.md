@@ -30,19 +30,19 @@ Lakomics는 Windows와 Linux PC, Android tablet에서 장시간 사용하는 개
 
 ## 3. PC shell
 
-Graphite uses a collapsible left sidebar. Place 통합 검색 and the five main destinations (홈, 에셋, 컬렉션, 망가 and 서고) above the active index. Keep 메모, 전송, status and 더보기 in the bottom tool row. Use the [Graphite toolbar](docs/agents/graphite-workspace.md#toolbar) for contextual actions. Preserve the active view and selection when the sidebar closes.
+Graphite uses a collapsible left sidebar. Place the five main destinations (홈, 에셋, 컬렉션, 망가 and 서고) above the active index. Keep 메모, 전송, status and 더보기 in the bottom tool row. Use the [Graphite toolbar](docs/agents/graphite-workspace.md#toolbar) for contextual actions. Preserve the active view and selection when the sidebar closes.
 
 - **Assets and Archive** use their respective classification and Album trees or linked external folders. Keep external folders separate from managed Assets.
 - **Collections** put types under 분류 and shortcuts under 둘러보기. The [character index](docs/agents/lakomics-works-handoff-v2.md#collection-browsing-and-showcase) supplies filters, series and upcoming birthdays. Keep 보기 controls near the content. The [Work viewer](docs/agents/works-viewer-design.md#viewer-background) defaults to 아트워크 when available.
 - **Manga** keeps [sources and bookmark choices](docs/agents/manga-index-contract.md#sources-and-bookmarks) accessible from the toolbar when its index is hidden. Keep the source selection, list position and active search intact during the move.
 - **Tablet** uses bottom navigation and the shared section controls. For screens with a collapsible section bar, reveal it by tapping the title or pulling down. Earlier PC section bar timing and shortcut layouts belong to the [retained prototype](docs/prototypes/section-bar-20261001/README.md).
 - 본문 위에는 얇은 위치/창 영역만 남기고 예전의 전체 수평 toolbar를 중복하지 않는다.
-- Keep the sidebar's global search distinct from the active view's search. Show contextual search only where supported.
+- Keep global search out of the sidebar. Show contextual search only where supported.
 - The Asset toolbar holds the title, search and 보기; sort and tile size belong inside 보기. Opening this menu preserves gallery geometry, scroll and selection. The information panel is a separate docked surface (§7).
 - 화면별 정렬·필터·관리 기능은 그 문맥에 가장 가까운 인덱스나 임시 surface에 둔다. 빈 toolbar를 유지하기 위해 기능을 복제하지 않는다.
 - 창 제어는 한 곳에만 둔다. 입력·메뉴·슬라이더가 native drag region으로 오인되지 않아야 한다.
 - Keep titles free of decorative marks. Anchor 더보기 to its own trigger. Close it on outside click or Escape.
-- **Find** opens from 통합 검색. Ctrl+Q also opens Find unless a modal owns input or the active Manga surface provides its own search editor. Preserve search scopes, recent history and ranking by current area. See [PC search](docs/agents/pc-design-reference.md#5-search).
+- Ctrl+Q opens **Find** unless a modal owns input or the active Manga surface provides its own search editor. Preserve search scopes, recent history and ranking by current area. See [PC search](docs/agents/pc-design-reference.md#5-search).
 
 <a id="home-accepted-2026-10-02"></a>
 <a id="home-amended-2026-10-22"></a>
