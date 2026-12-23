@@ -1,4 +1,4 @@
-# Merging existing characters after a name conflict
+# Character folders in Assets: merging, assignment and navigation
 
 **Status (2026-12-23)** — Interactive prototype reviewed. Collect feedback from normal use before deciding what to implement. No characters were merged.
 
@@ -36,6 +36,22 @@ The [background selection logic](../../_tools/app/src-tauri/src/library/characte
 | Automatic recognition | Apply the existing eligibility checks after combining the evidence. Changing the surviving record alone should not change the evidence retained. |
 
 Suggested additional preview line for this case: **수동 분류 · 자동 보강 후보 4/5장**. Show a change in recognition mode when expected. Avoid an extra confirmation step for routine merges.
+
+## Moving selected assets between character folders
+
+**Reported issue.** Creating 페르히타 from two selected images in 리버스 → 중국 left both images in 중국. The December 23 audit found two manual assignments on each image, one to 외형 · 흑발·붉은 리본과 붉은 눈 and one to 페르히타. Both images appeared to show one person. The user wanted to move these two images and leave the rest of the original character folder alone.
+
+**Requested default.** When correcting a character or creating one from a selection, move every selected asset out of the mistaken character assignment. The old group should stop showing those assets when no valid membership remains there. Keep album membership independent so an asset can still belong to multiple albums.
+
+**Group pictures.** Preserve genuine co-appearances for 단체 그림. Keep the distinction between replacing a mistaken assignment and identifying another person in the same image. The interaction for that distinction remains open.
+
+The December 23 read-only audit found 1,723 assets linked to multiple characters within the current series scope, including 521 in 리버스. Of the 65 prioritized for review, 40 had a solo signal and 25 had fewer tagged people than linked characters. Of those 65, 28 had reference or learning links. These signals guide review and cannot establish which links to remove. No bulk correction is proposed.
+
+## Browsing a series with 20 or more characters
+
+**Proposed PC interaction.** In the [series view](../../desktop/src/series.slint), the example 리버스 screen showed 133 characters and a persistent thumbnail row ending in +120. At **20 characters or more** in a series, keep the group row visible and hide the character row by default. Hovering over a group should reveal only its characters directly below the group row, without opening the group. Below 20, retain the current layout.
+
+During review, check whether the pointer can reach a revealed character without the row closing or the grid jumping. Keep the 인물 view available to reach the full list, including characters without a group.
 
 ## Follow-up after use
 
