@@ -126,9 +126,9 @@ that cover the change. Follow the [PC verification policy](../AGENTS.md#verifica
 for shared code. Reuse passing results for unchanged inputs. Always check the
 staged executable before switching installations.
 
-In `desktop/`, first close Lakomics, including
-the tray process, and verify exit. Build the native PC app in its reusable
-Cargo directory. A build leaves the installed copy unchanged.
+In `desktop/`, build the native PC app in its reusable Cargo directory.
+Keep the installed copy running during compilation and isolated fixture
+checks. A build leaves the installed copy unchanged.
 
 ```powershell
 cargo build --release --locked --no-default-features --features home-account --bin gallery-native --target-dir target
@@ -147,7 +147,9 @@ experimental `cargo rustc` invocation with different flags can replace
 the binary in `target/release`. In that case run the command above again
 before staging.
 
-For an authorized local update, use the [installation root](../docs/operations/windows-desktop.md#desktop-app)
+For an authorized local update, verify exit before replacing the installed
+copy. Use `-WaitForExit` to stage and check the build while the app is still
+in use. Follow the [installation procedure](../docs/operations/windows-desktop.md#desktop-app)
 for this machine. The script stages the release binary, FFmpeg, licenses and
 Python runtimes from `target/release`. It carries forward the trusted libmpv
 DLL, sample clips, window size and three shortcut variants from the installed

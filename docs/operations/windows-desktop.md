@@ -32,7 +32,7 @@ For a subset, run `./scripts/check-project.ps1 -Suite pc-tsc,tablet-tsc` inside 
 
 ## Desktop app
 
-- Before a desktop build, close the running Lakomics app. If closing the window leaves it in the system tray, use the tray menu's **종료** action. Preserve unsaved work and allow saves to finish. If a background process remains after normal exit, verify its executable path, PID and start time, then terminate that Lakomics process without another prompt. Verify exit before building. Leave the app closed unless a launch is requested or needed for an authorized runtime check.
+- Leave the installed Lakomics app running for separate builds and isolated tests. Use generated libraries for edits and keep the production writer with the installed app. For an authorized Rust/Slint update, `install-pc.ps1 -WaitForExit` can check the staged copy and wait for exit before switching installations. Preserve unsaved work and allow saves to finish. If closing for replacement leaves the native app in the system tray, use **완전 종료**. Verify exit before switching.
 ### Rust/Slint gallery
 
 Run Cargo from `desktop/`. Follow the [component instructions](../../desktop/AGENTS.md) and [Windows release procedure](../../desktop/README.md#windows-releases). The local Windows install root is `V:\Lakomics`. The taskbar shortcut opens `V:\Lakomics\PC\gallery-native.exe` with the saved decoder, library and edit options. Preserve those arguments on updates. Use [generated media](../../desktop/README.md#build-and-open-the-gallery) for runtime checks. Keep the backup of the pre-migration build separate from normal release rotation.
