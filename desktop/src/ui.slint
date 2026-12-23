@@ -28,7 +28,7 @@ export { MangaPick }
 import { PickSources } from "pick_sources.slint";
 import { ReviewPanel, ReviewState } from "home_review.slint";
 export { ReviewState }
-import { Graphite } from "graphite.slint";
+import { Graphite, SegmentTrack } from "graphite.slint";
 export { Graphite }
 import { PcTools, ToolRow } from "tools.slint";
 export { PcTools, ToolRow }
@@ -922,7 +922,7 @@ export component Trial inherits Window {
         if (kind == 2) {
             folder-id = key;
             folder-name = name;
-            direct-only = true;
+            direct-only = !library || !IndexTree.has-series-below(folders, folder-id);
         }
         browse(kind == 1 ? key : "", kind == 5 && key == "likes", sort-mode == 1, 0);
     }
@@ -1018,7 +1018,7 @@ export component Trial inherits Window {
         group-name = "";
         folder-id = folders[index].id;
         folder-name = folders[index].name;
-        direct-only = true;
+        direct-only = !library || !IndexTree.has-series-below(folders, folder-id);
         if !loading {browse("",false,oldest,0);}
         keys.focus();
     }
@@ -2167,8 +2167,6 @@ export component Trial inherits Window {
         selected: root.grid-visible && root.area == 0 && !root.in-series && !root.private-mode && !SeriesHub.overview-pending ? root.folder-id : "";
         safe-only: root.safe-only; available: !root.loading && !root.folder-saving;
         editable: root.allow-asset-edit;
-        direct-only: root.direct-only;
-        scope(direct) => {toolbar.scope(direct);}
         new-series => {Management.new-series(root.folder-id);}
         pick(i) => {root.pick-folder(i);}
         shortcut(e) => {root.nav-key(e)}
@@ -2188,6 +2186,7 @@ export component Trial inherits Window {
         slide: self.visible ? root.shelf-slide : 0px;
         toggle(open) => {root.toggle-shelf(open);}
         folders:root.folders; matching:root.shown-total;
+        folder-scope: folder-shelf.has-children && SeriesHub.cross;
         pick(i)=>{root.pick-folder(i);}
         selection: root.marked-indices;
         x: grid.x; y: folder-shelf.y; width: grid.width;
@@ -2195,6 +2194,17 @@ export component Trial inherits Window {
         loading-series: root.series-loading;
         safe-only: root.safe-only;
         shortcut(e) => {root.nav-key(e)}
+    }
+    if folder-shelf.has-children && (folder-shelf.visible || (series-shelf.visible && SeriesHub.cross)): SegmentTrack {
+        x: grid.x + 16px;
+        y: folder-shelf.y + (series-shelf.visible ? 5px : folder-shelf.height - 40px);
+        framed: true; width: 196px; height: 32px;
+        for name[i] in ["하위 폴더 포함", "이 폴더만"]: Action {
+            x: i == 0 ? 3px : 112px; y: 3px; width: i == 0 ? 108px : 81px; height: 26px;
+            active: root.direct-only == (i == 1); label: name; checkable: true; busy: root.loading || root.folder-saving;
+            trigger => {if !self.active {toolbar.scope(i == 1);}}
+            shortcut(e) => {root.nav-key(e)}
+        }
     }
     grid := TouchArea {
         visible: root.grid-visible;

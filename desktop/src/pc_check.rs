@@ -2809,6 +2809,31 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     assert!(!app.get_direct_only());
     assert_eq!(app.get_total(), branch.count);
     capture(app, &folder.join("series-parent.jpg"));
+    super::desktop_check::click(
+        app,
+        app.get_workspace_rail() + 164.,
+        73.,
+        slint::platform::PointerEventButton::Left,
+    );
+    wait_for(app, "direct pictures in a series parent", || {
+        arrived() && app.get_direct_only() && !hub.get_cross()
+    })
+    .await;
+    assert!(app.get_total() < branch.count);
+    capture(app, &folder.join("series-parent-direct.jpg"));
+    app.invoke_browse(app.get_query(), app.get_favorite(), app.get_oldest(), 0);
+    wait_for(app, "refresh direct pictures", arrived).await;
+    assert!(app.get_direct_only() && !hub.get_cross());
+    super::desktop_check::click(
+        app,
+        app.get_workspace_rail() + 54.,
+        263.,
+        slint::platform::PointerEventButton::Left,
+    );
+    wait_for(app, "restore parent series and portraits", || {
+        arrived() && !app.get_direct_only() && hub.get_cross() && app.get_total() == branch.count
+    })
+    .await;
     app.invoke_visit(5, "0".into(), Default::default());
     wait_for(app, "people in all assets", || {
         arrived()

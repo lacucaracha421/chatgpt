@@ -483,6 +483,7 @@ export component SeriesMenu inherits Rectangle {
 
 // Compact person strip and gallery controls.
 export component SeriesShelf inherits Rectangle {
+    in property <bool> folder-scope;
     in property <bool> safe-only;
     in property <bool> available: true;
     in property <[int]> selection;
@@ -645,7 +646,8 @@ export component SeriesShelf inherits Rectangle {
     if !root.leaving-group: Rectangle {
         x: 16px; y: 0px; width: root.viewport; height: root.bar-height;
             HorizontalLayout {
-                x:0px; y:6px; height:30px; width:parent.width - 38px; spacing:5px; alignment:start;
+                x:root.folder-scope ? 204px : 0px; y:6px; height:30px;
+                width:max(0px,parent.width - self.x - 38px); spacing:5px; alignment:start;
                 if root.person: Action {
                     width:32px;label:"이전 인물";icon-only:true;icon:"M10 3L5 8L10 13";
                     enabled:SeriesHub.sibling(SeriesHub.cards,root.current.id,-1)>=0;
@@ -691,7 +693,7 @@ export component SeriesShelf inherits Rectangle {
                         trigger=>{SeriesHub.filter-pair("");}shortcut(e)=>{root.shortcut(e)}
                     }
                 }
-                if !root.person: Action {
+                if !root.person && (!root.folder-scope || root.viewport>=440px): Action {
                     label: "그림 " + SeriesHub.number(root.matching); width:92px;
                     active: true; busy: !root.ready;
                     trigger => {root.toggle(true);}

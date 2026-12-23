@@ -29,6 +29,7 @@ export global IndexTree {
     pure callback pins([Folder]) -> [int];
     pure callback project([Folder], [string], string) -> [TreeRow];
     pure callback branches([Folder]) -> [string];
+    pure callback has-series-below([Folder], string) -> bool;
     pure callback children([Folder], string) -> [int];
     pure callback ancestors([Folder], string) -> [int];
     pure callback path([Folder], [int]) -> string;

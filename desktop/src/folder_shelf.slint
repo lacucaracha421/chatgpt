@@ -1,4 +1,4 @@
-import { Graphite, SegmentTrack } from "graphite.slint";
+import { Graphite } from "graphite.slint";
 import { FolderGlyph, IndexCount } from "sidebar.slint";
 import { Action } from "controls.slint";
 import { Folder, IndexTree, FolderDrag } from "folder_index.slint";
@@ -11,8 +11,6 @@ export component FolderShelf inherits Rectangle {
     in property <bool> available;
     in property <bool> editable;
     callback new-series();
-    in property <bool> direct-only;
-    callback scope(bool);
     private property <bool> can-create: editable && !safe-only && selected != "" && IndexTree.series-parent(folders,selected);
     callback pick(int);
     callback shortcut(KeyEvent) -> EventResult;
@@ -198,15 +196,6 @@ export component FolderShelf inherits Rectangle {
     }
     if root.has-children: Rectangle {
         x: 16px; y: root.shelf-height - 1px; width: root.viewport; height: 1px; background: Graphite.border;
-    }
-    if root.has-children: SegmentTrack {
-        x: 16px; y: root.shelf-height + 8px; framed: true; width: 196px; height: 32px;
-        for name[i] in ["하위 폴더 포함", "이 폴더만"]: Action {
-            x: i == 0 ? 3px : 112px; y: 3px; width: i == 0 ? 108px : 81px; height: 26px;
-            active: root.direct-only == (i == 1); label: name; checkable: true; busy: !root.available;
-            trigger => {if !self.active {root.scope(i == 1);}}
-            shortcut(e) => {root.shortcut(e)}
-        }
     }
     if root.slide >= 40px: Action {
         x: parent.width - self.width - 16px; y: root.shelf-height + 8px; height: 32px;

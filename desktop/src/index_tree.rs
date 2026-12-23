@@ -60,6 +60,15 @@ pub fn attach(app: &Trial) {
         }
         model(tree)
     });
+    tree.on_has_series_below(|folders, selected| {
+        let mut branch = folders.iter().skip_while(|f| f.id != selected);
+        let Some(parent) = branch.next() else {
+            return false;
+        };
+        branch
+            .take_while(|f| f.depth > parent.depth)
+            .any(|f| f.series)
+    });
     tree.on_children(|folders, selected| {
         let mut entries = folders.iter().enumerate();
         let Some((_, parent)) = entries.find(|(_, f)| f.id == selected) else {

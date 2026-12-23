@@ -495,21 +495,14 @@ fn sync(
         && (app.get_folders().iter().any(|f| f.id == id && f.series)
             || (!app.get_folders_ready() && app.get_series_id() == id));
     let mut st = shared.borrow_mut();
-    // The overview and its thumbnails must describe the same subtree, even
-    // when entering a series parent through the search palette.
-    let mut parent_series = false;
-    if !registered && app.get_area() == 0 && !id.is_empty() {
-        let folders = app.get_folders();
-        let mut branch = folders.iter().skip_while(|f| f.id != id);
-        if let Some(parent) = branch.next() {
-            parent_series = branch
-                .take_while(|f| f.depth > parent.depth)
-                .any(|f| f.series);
-            if parent_series {
-                app.set_direct_only(false);
-            }
-        }
-    }
+    // A direct folder query must not publish portraits from its descendants.
+    let parent_series = !registered
+        && app.get_area() == 0
+        && !id.is_empty()
+        && !app.get_direct_only()
+        && app
+            .global::<crate::IndexTree>()
+            .invoke_has_series_below(app.get_folders(), id.clone());
     let retained = ui.get_retain_shelf();
     ui.set_overview_pending(false);
     ui.set_retain_shelf(false);
@@ -523,7 +516,9 @@ fn sync(
     }
     let overview = (!registered
         && app.get_area() == 0
-        && (id.is_empty() || parent_series || !app.get_folders_ready()))
+        && (id.is_empty()
+            || parent_series
+            || (!app.get_direct_only() && !app.get_folders_ready())))
     .then(|| id.to_string());
     let same_scope = !registered
         && !retained
