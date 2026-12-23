@@ -14,6 +14,8 @@ use std::collections::{HashMap, HashSet};
 mod creation;
 mod editing;
 mod merging;
+mod undo;
+pub use undo::AssignmentUndo;
 
 fn optional<'a>(data: &'a Value, key: &str) -> Option<&'a str> {
     data[key].as_str().filter(|s| !s.is_empty())

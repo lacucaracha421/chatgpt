@@ -13,6 +13,7 @@ mod personal;
 pub use personal::PersonalBatch;
 mod assets;
 mod assignments;
+pub use assignments::AssignmentUndo;
 mod child_series;
 mod cleanup;
 mod discovery;

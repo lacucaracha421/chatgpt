@@ -78,4 +78,15 @@ Allow the pointer to reach the revealed characters without closing the row or mo
 
 ## Merge constraints
 
-Open decisions include how to handle a reference selected on one side and excluded on the other, and how to preserve user choices if the combined set exceeds the [25-reference limit](../../_tools/app/src-tauri/src/library/characters.rs).
+The PC editor stops before writing if the combined set exceeds the [25-reference limit](../../_tools/app/src-tauri/src/library/characters.rs), a reference conflicts with an exclusion, or the two records specify different person regions for the same image. Resolve the conflict on the original records and reopen the preview. Automatic selection between conflicting choices remains undecided.
+
+## PC integration status (2026-12-23)
+
+The [native editor](../../_tools/app/src-tauri/src/library/home_editor/assignments.rs) supports the following operations. The Slint screens still need to call them. No production records were changed during development.
+
+- **Reference correction.** Read `referenceCorrection` from `choices`. Only after showing the impact of a move, send its revision as `source.referenceRevision`. [Creation](../../_tools/app/src-tauri/src/library/home_editor/assignments/creation.rs) takes the same source under `replaceFrom` with the original asset IDs. Omit the source for additions. Without the revision, a protected move still fails.
+- **Group transfer.** Send `from`, `to` and `targets` to [`group-transfer`](../../_tools/app/src-tauri/src/library/home_editor/series/groups.rs). An empty group ID means ungrouped. The returned inverse goes to the same operation and checks both affected group revisions.
+- **Move and add.** [`MemoEditor::assign_in_series`](../../_tools/app/src-tauri/src/library/home_editor/assignments/undo.rs) accepts one destination and up to 200 images. It can resolve an empty 기타 within the transaction. Keep the optional receipt in memory and pass it to `undo_assignment` once. A later correction invalidates the receipt. Creation, merging and cross-series file moves do not return this receipt.
+- **Duplicate review.** Use [`merge-preview`](../../_tools/app/src-tauri/src/library/home_editor/assignments/merging.rs) with `seriesId`, `keepId`, `otherId`, `displayName` and an explicit `groupId` (null for ungrouped). Submit the same choices plus the returned `preview` to `merge-characters`. A changed preview requires a fresh review. Creation with a duplicate name should offer the existing character without merging.
+
+Temporary-library tests covered correction from six references to four, rollback after an invalid group selection, group transfer and reversal, duplicate merging with shared images and conflicting decisions, and undo after moving to 기타. The gallery, sidebar and Home interactions still require native verification.
