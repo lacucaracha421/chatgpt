@@ -93,8 +93,8 @@ export struct Day {
 }
 
 import { Action, Toolbar, ScrollRail } from "controls.slint";
-import { Archive, ArchiveNav, ArchiveCrumb, ArchiveSibling, ArchiveTile, ArchiveSlot, ArchiveTag, ArchiveTags, ArchivePage, ArchiveIndex, ArchiveViewer } from "archive.slint";
-export { Archive, ArchiveNav, ArchiveCrumb, ArchiveSibling, ArchiveTile, ArchiveSlot, ArchiveTag }
+import { Archive, ArchiveNav, ArchiveChip, ArchiveCrumb, ArchiveSibling, ArchiveTile, ArchiveSlot, ArchiveTag, ArchiveTags, ArchivePage, ArchiveIndex, ArchiveViewer } from "archive.slint";
+export { Archive, ArchiveNav, ArchiveChip, ArchiveCrumb, ArchiveSibling, ArchiveTile, ArchiveSlot, ArchiveTag }
 import { ViewerControls, VideoControls } from "viewer_controls.slint";
 export { VideoControls }
 
@@ -250,6 +250,7 @@ export component Trial inherits Window {
     in-out property <int> game-columns: 8;
     in-out property <int> film-columns: 8;
     in-out property <int> av-columns: 8;
+    out property <string> work-query: shelf.query;
     out property <bool> work-grouped: shelf.grouped;
     out property <bool> work-menu: shelf.menu-open || shelf.context-open;
     private property <length> work-panel-width: WorkEdit.available && allow-asset-edit
@@ -290,7 +291,7 @@ export component Trial inherits Window {
     in property <[WorkSection]> work-sections;
     in property <int> work-total;
     out property <int> work-group: shelf.grouping;
-    pure callback pack-shelves([WorkSection],int,length)->[WorkPosition];
+    pure callback pack-shelves([WorkSection],int,length,bool)->[WorkPosition];
     pure callback shelf-row([WorkPosition],length,length)->int;
     in property <WorkInfo> work-info;
     in property <bool> works-loading;
@@ -306,7 +307,9 @@ export component Trial inherits Window {
         if index >= 0 && (!works-open || index >= work-rows.length) {return;}
         dismiss-find();
         cancel-peek();
-        if !work-dialog { work-view.collapse-shelf(); }
+        if !work-dialog {
+            work-view.prepare-shelf(index >= 0 && work-rows[index].kind == "만화");
+        }
         work-view.reset();
         work-index = index;
         work-dialog = true;
@@ -339,6 +342,7 @@ export component Trial inherits Window {
         schedule.close();
         shelf.close-menu();
         works-open = false;
+        shelf.query = "";
         if work-category == 4 { work-category = 2; }
         read-works();
         keys.focus();
@@ -362,6 +366,7 @@ export component Trial inherits Window {
     public function choose-works(category:int) {
         if private-mode || !works-open || !leave-favorites() || category == work-category {return;}
         if category != 4 { Av.clear(); }
+        shelf.query = "";
         work-category = category;
         filter-works();
         shelf.reset();
@@ -2751,8 +2756,9 @@ export component Trial inherits Window {
         visible: root.works-open && !root.favorite-page && !root.private-mode;
         x: sidebar.width; y: 0px; width: parent.width - self.x; height: parent.height;
         compact: sidebar.collapsed; sections:root.work-sections;
-        pack(sections,cols,stride)=>{root.pack-shelves(sections,cols,stride)}
+        pack(sections,cols,stride,spines)=>{root.pack-shelves(sections,cols,stride,spines)}
         row-at(slots,y,stride)=>{root.shelf-row(slots,y,stride)}
+        focus-grid => { keys.focus(); }
         regroup => {root.filter-works();}
         rows: root.work-rows; category: root.work-category; total: root.work-total;
         loading: root.works-loading; failed: root.works-failed; expanded: root.maximized;

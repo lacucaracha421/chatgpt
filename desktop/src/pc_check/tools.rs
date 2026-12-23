@@ -262,10 +262,54 @@ async fn archive(app: &Trial, folder: &Path, root: &Path) {
     let mut db = api::open_archive_db(root).unwrap();
     let source = api::add_root(&db, &dir, Some("색과 풍경")).unwrap();
     api::scan_root(&mut db, &source.id).unwrap();
+    let extra = folder.join("전시");
+    fs::create_dir(&extra).unwrap();
+    for i in 0..5 {
+        fs::copy(
+            dir.join(format!("빛 {i}.png")),
+            extra.join(format!("색 {i}.png")),
+        )
+        .unwrap();
+    }
+    let second = api::add_root(&db, &extra, Some("전시")).unwrap();
+    api::scan_root(&mut db, &second.id).unwrap();
+    let sample: String = db
+        .query_row(
+            "SELECT id FROM archive_items WHERE root_id=?1 LIMIT 1",
+            [&second.id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    api::set_items_tags(&db, &[sample], &["전시".into(), "색상".into()], &[]).unwrap();
     drop(db);
     crate::archive::attach(app, root.into(), Rc::new(|| None));
     app.invoke_show_archive();
     let ui = app.global::<crate::Archive>();
+    wait_for(app, "archive overview", || {
+        ui.get_overview()
+            && ui.get_folder_count() == 2
+            && ui.get_total() == 12
+            && ui.get_tiles().iter().take(2).all(|r| {
+                r.connected
+                    && r.cover.size().width > 0
+                    && r.strip.row_count() == 4
+                    && r.strip.iter().all(|image| image.size().width > 0)
+            })
+            && ui
+                .get_tiles()
+                .iter()
+                .skip(2)
+                .all(|r| r.video || r.cover.size().width > 0)
+    })
+    .await;
+    let first = ui
+        .get_tiles()
+        .iter()
+        .position(|r| r.name == "색과 풍경")
+        .unwrap();
+    assert_eq!(ui.get_top_tags().row_count(), 2);
+    capture(app, &folder.join("archive-overview.jpg"));
+    ui.invoke_request("folder".into(), first as i32, Default::default());
     wait_for(app, "archive folder", || {
         !ui.get_busy() && ui.get_tiles().row_count() == 6
     })

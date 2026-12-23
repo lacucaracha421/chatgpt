@@ -19,6 +19,14 @@ The repository suite checks Korean copy but does not build or run this Cargo pac
 | Keyboard composition, title editing, asset management or playback | `--pc-check` with generated media |
 | Catalog queries, eligibility or real file reads | `--library-check` on an authorized library |
 
+For an isolated dense shelf check, set the child process variable
+`LAKOMICS_CHECK_SHELF_PREVIEW` to a new output directory and run
+`--library-check` with a prepared test library. This mode only checks
+the shelf. Use a fresh profile at scale 1 with an asset and at least
+twelve games with covers in the first group. It saves the initial and
+hovered views, then checks that 감상 opens the hovered game. The images
+contain the fixture's titles and covers.
+
 The [copy check](check-ui-copy.mjs) flags conversational endings and retired
 terms in quoted Korean strings in the PC client, its local crates and the
 shared Home editor. Use short state labels, action verbs on buttons and
@@ -560,14 +568,16 @@ Use a chevron to expand or collapse a connected folder without changing
 the current listing. Click its name to open it. The sidebar remembers
 expanded branches during the session.
 
-Choose 서고 → 보기 설정 to switch between a photo wall with the original
-aspect ratios (비율 맞춤) and equal cells (격자). Use two to eight columns.
+Choose 서고 → 보기 to switch between original aspect ratios (비율 맞춤),
+equal cells (격자), a list (목록) or a folder preview (분할).
+Use two to eight columns.
 파일명 표시 controls media captions. Folders always keep their names.
 The PC saves these three preferences separately from the asset grid.
-Folder cards show one preview and separate image and video counts including
-subfolders. Use 컴팩트 to reduce the space taken by folders or 접기 to hide
-the cards. Select a tag above the listing to filter it and select it again
-to clear the filter.
+With multiple connected folders, 전체 서고 opens a combined listing.
+Folder cards show up to five previews and separate image and video counts
+including subfolders. Use 컴팩트 to reduce the space taken by folders or
+접기 to hide the cards. Popular tag shortcuts below the cards include
+library-wide counts. Use 태그 for the full list and 모든 태그 to clear the filter.
 
 Right-click a file or folder and choose 태그 편집. Check existing tags,
 clear ones to remove and enter additional names separated by commas.
@@ -613,16 +623,21 @@ covers. Choosing an agenda row never acknowledges an alert or edits the library.
 ## Collection browser
 
 Choose 컬렉션 to browse local games, manga and films. The first visit opens
-the game shelf, grouped by 닌텐도 and PS · Xbox · PC. Switch between 선반
-and 격자 in the toolbar. In 책장, click a spine to pull out its cover and
+the game shelf, grouped by 닌텐도 and PS · Xbox · PC. Games, films and
+manga open in 책장. Other views remain available in the toolbar. Hover
+over a game or film spine to preview the work in its row. Select 감상 to
+open it directly. Click a spine to pull out its cover and
 click the cover or press Enter to open the work. Click empty space or press
 Escape to put it back. Each type remembers its own spine size for the
 session. In 보기, adjust the row size from 5 to 12, group
 games by device or year, films by decade or director, and AV by performer.
-When several groups are visible, select a group above the shelf to jump to
-its first work. Wide windows also expose search and sort controls in the
-toolbar. In the viewer, use the face buttons below a rotatable cover to
+Use the group shortcuts above the shelf to jump to the first work in a
+group. Press / in a wide window to filter the current category or Ctrl+F
+to open work search. Use 보기 for sorting.
+In the viewer, use the face buttons below a rotatable cover to
 see the front, spine or back, or drag the cover to turn it freely.
+Opening manga from the shelf shows the volume strip by default. Use
+권별 선반 숨기기 to give the cover more room.
 When several performers share a work, it appears under each name but counts
 once in the total. Sort by edit time, release date, date added or title.
 Choose either direction. Missing release dates sort last. Drag 내 별점 to

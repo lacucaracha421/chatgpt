@@ -37,6 +37,51 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
     assert!(app.get_total() > 0);
     assert!(!app.window().is_visible());
     assert!(!app.get_private_mode());
+    if let Some(path) = std::env::var_os("LAKOMICS_CHECK_SHELF_PREVIEW") {
+        // Opt in only on a prepared fixture. Never include covers in routine library checks.
+        let folder = PathBuf::from(path);
+        std::fs::create_dir(&folder).expect("supply a new snapshot directory");
+        app.window().set_size(slint::LogicalSize::new(1280., 800.));
+        app.invoke_show_works();
+        ready(app, || {
+            app.get_work_spines()
+                && app.get_work_rows().row_count() > 1
+                && app
+                    .get_work_rows()
+                    .iter()
+                    .take(12)
+                    .all(|r| r.spine.size().width > 0)
+        })
+        .await;
+        delay(700).await;
+        let window = app.window();
+        super::scenario::capture(app, &folder.join("shelf.jpg"));
+        window.dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(app.get_sidebar_width() + 58., 190.),
+        });
+        delay(100).await;
+        super::scenario::capture(app, &folder.join("hover.jpg"));
+        let expected = app.get_work_rows().row_data(1).unwrap().id;
+        let groups = if app.get_work_sections().row_count() > 1 { 44. } else { 0. };
+        let y = 52. + groups + 16. + app.get_work_spine_height() + 35.;
+        super::desktop_check::click(
+            app,
+            app.get_view_width() - 54.,
+            y,
+            slint::platform::PointerEventButton::Left,
+        );
+        ready(app, || {
+            app.get_work_dialog() && !app.get_work_cover_loading()
+        })
+        .await;
+        assert_eq!(app.get_work_info().id, expected);
+        println!(
+            "Shelf hover and featured work passed for {} games",
+            app.get_work_total()
+        );
+        slint::quit_event_loop().unwrap();
+        return;
+    }
     let first_ms = start.elapsed().as_millis();
     let first_count = app.get_total();
     let had_more = app.get_more();
@@ -396,6 +441,14 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
         // Walk the real shelf in bounded windows. A single successful cover
         // cannot catch artwork replaced under a different file name.
         assert_eq!(app.get_work_category(), 2);
+        // Projections are requested only in the model view.
+        super::desktop_check::click(
+            app,
+            app.get_view_width() - 266.,
+            26.,
+            slint::platform::PointerEventButton::Left,
+        );
+        ready(app, || app.get_work_physical() && !app.get_work_spines()).await;
         for start in (0..work_total).step_by(12) {
             let end = (start + 12).min(work_total);
             app.invoke_work_range(start as i32, end as i32);

@@ -1,6 +1,6 @@
 import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
-import { Action, ScrollRail } from "controls.slint";
+import { Action, ScrollRail, WindowActions, SearchFrame } from "controls.slint";
 
 export struct ComicTile { resume-page:int, gallery:string, local-id:string, group:string, work-id:string, title:string, original:string, language:string, artist:string, pages:int, meta:string, cover:image, missing:bool, marked:bool, related:bool, versions:int, gone:bool }
 export struct ComicLink { chosen:bool, pinned:bool, extra:bool, more:bool, label:string, filter:string, namespace:string, raw:string, count:int, heading:bool, section:string, px:length, py:length, span:length }
@@ -800,7 +800,7 @@ component ComicFace inherits Rectangle {
     in property <bool> somi: Comics.board;
     in property <bool> reduced-motion;
     Rectangle {
-        y:0px;height:root.art;clip:true;background:Graphite.surface;border-radius:6px;
+        y:0px;height:root.art;clip:true;background:Graphite.surface;border-radius:Graphite.frame-radius;
         Image {
             source:root.item.cover;image-fit:cover;width:parent.width;height:parent.height;
             opacity:root.item.cover.width > 0 ? 1 : 0;
@@ -815,12 +815,12 @@ component ComicFace inherits Rectangle {
             x:parent.width - self.width - 7px;y:parent.height - 29px;width:badge.preferred-width + 12px;height:22px;border-radius:5px;background:#111115cb;
             badge := Text {text:root.item.gone ? "삭제됨" : root.item.pages + "p";font-size:Graphite.caption;color:white;vertical-alignment:center;horizontal-alignment:center;}
         }
-        Rectangle {border-width:root.selected ? 2px : 1px; border-color:root.selected ? Graphite.focus : root.hovered ? Graphite.border-hover : transparent;border-radius:6px;}
+        Rectangle {border-width:root.selected ? 2px : 1px; border-color:root.selected ? Graphite.focus : root.hovered ? Graphite.border-hover : transparent;border-radius:Graphite.frame-radius;}
     }
-    Text {x:0px;width:parent.width;horizontal-alignment:left;vertical-alignment:top;wrap:char-wrap;y:root.art + 8px; height:40px; text:parent.item.title;color:Graphite.ink;font-size:Graphite.label;font-weight:600;overflow:elide;}
-    Text {x:0px;width:parent.width;horizontal-alignment:left;y:root.art + 50px; height:18px; text:parent.item.artist;color:Graphite.muted;font-size:Graphite.meta;overflow:elide;}
+    caption := Text {x:0px;width:parent.width;horizontal-alignment:left;vertical-alignment:top;wrap:char-wrap;y:root.art + 8px; height:min(40px,self.preferred-height); text:parent.item.title;color:Graphite.ink;font-size:Graphite.label;font-weight:600;overflow:elide;}
+    Text {x:0px;width:parent.width;horizontal-alignment:left;y:caption.y + caption.height + 2px; height:18px; text:parent.item.artist;color:Graphite.muted;font-size:Graphite.meta;overflow:elide;}
     if root.somi: Text {
-        x:0px;y:root.art + 70px;height:18px;width:parent.width;
+        x:0px;y:caption.y + caption.height + 22px;height:18px;width:parent.width;
         text:parent.item.gone ? "" : parent.item.meta;overflow:elide;
         font-size:Graphite.meta;color:Graphite.muted;horizontal-alignment:left;
     }
@@ -965,11 +965,11 @@ export component MangaBrowser inherits Rectangle {
     in property <bool> expanded;
     callback minimize(); callback maximize(); callback quit(); callback dismiss(); callback privacy(); callback search-all(); callback focus-grid();
     background:Graphite.bg; clip:true;
-    private property <int> columns:max(1,floor((self.width - 28px) / 164px));
+    private property <int> columns:max(1,floor((self.width - 28px) / 148px));
     private property <length> pitch:(self.width - 28px)/columns;
     private property <length> card-width:pitch - 16px;
     private property <length> art:card-width * 208 / 148;
-    private property <length> stride:art + (Comics.board ? 108px : 86px);
+    private property <length> stride:art + (Comics.board ? 108px : 72px);
     private property <length> strip: Comics.strip-height;
     private property <int> first:max(0,floor((-Comics.offset - strip) / stride) - 1) * columns;
     private property <int> last:Comics.split ? 0 : min(Comics.rows.length,(ceil((grid.height - Comics.offset - strip)/stride) + 1)*columns);
@@ -1097,11 +1097,10 @@ export component MangaBrowser inherits Rectangle {
     Rectangle {
         y:0px;height:Graphite.title-height;
         WindowMoveArea {width:parent.width - 116px;}
-        Text {x:20px;width:102px;text:Comics.source >= 3 ? "북마크" : Comics.source == 1 ? "소미" : Comics.source == 2 ? "로컬" : "카탈로그";font-weight:650;font-size:20px;color:Graphite.ink;vertical-alignment:center;}
-        search := Rectangle {
-            x:112px; width:min(470px,parent.width - (root.can-update ? 472px : Comics.editable && Comics.source==2 ? 372px : 250px));height:32px;background:Graphite.surface;border-radius:Graphite.control-radius;
-            border-color:field.has-focus ? Graphite.border-hover : Graphite.border;border-width:1px;
-            Path {x:10px; width:15px; height:15px; viewbox-width:16; viewbox-height:16; stroke:Graphite.muted;stroke-width:1.2px;fill:transparent;commands:"M11 11L15 15M12 7A5 5 0 1 1 2 7A5 5 0 1 1 12 7";}
+        Text {x:20px;width:102px;text:Comics.source >= 3 ? "북마크" : Comics.source == 1 ? "소미" : Comics.source == 2 ? "로컬" : "카탈로그";font-weight:650;font-size:Graphite.heading;color:Graphite.ink;vertical-alignment:center;}
+        search := SearchFrame {
+            x:112px; y:12px; editing:field.has-focus;
+            width:min(470px,parent.width - (root.can-update ? 472px : Comics.editable && Comics.source==2 ? 372px : 250px));
             if Comics.text == "": Text {x:34px; text:Comics.split ? "북마크 검색" : Comics.board ? "제목 또는 작성자 검색" : Comics.source == 2 ? "제목 또는 작가 검색" : Comics.japanese ? "제목 또는 일본어 태그 검색" : "제목 또는 한국어 태그 검색";font-size:Graphite.label;color:Graphite.muted;vertical-alignment:center;}
             field := TextInput {
                 x:34px; width:parent.width - 68px; text <=> Comics.text; single-line:true; font-size:Graphite.label; color:Graphite.ink;
@@ -1130,11 +1129,10 @@ export component MangaBrowser inherits Rectangle {
             busy:Comics.update-busy;
             trigger=>{root.focus-grid();Comics.update-catalog(true);}
         }
-        for name[i] in ["창 최소화",root.expanded ? "이전 크기로" : "창 최대화","창 닫기"]: Action {
-            x:root.width - 108px + i * 36px; width:36px; height:Graphite.tool-height;
-            label:name;icon-only:true;
-            icon:i == 0 ? "M3 8H13" : i == 2 ? "M3.5 3.5L12.5 12.5 M12.5 3.5L3.5 12.5" : root.expanded ? "M2 5H11V14H2Z M5 5V2H14V11H11" : "M3.5 3.5H12.5V12.5H3.5Z";
-            trigger=>{if i == 0 {root.minimize();}else if i == 1 {root.maximize();}else {root.quit();}}
+        WindowActions {
+            x: parent.width - self.width; y: 0px; expanded: root.expanded;
+            minimize => { root.minimize(); } maximize => { root.maximize(); } quit => { root.quit(); }
+            shortcut(e) => { reject }
         }
         Rectangle {y:parent.height - 1px;height:1px;background:Graphite.border;}
     }

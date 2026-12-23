@@ -119,12 +119,12 @@ pub(super) fn collect(
 pub(super) fn attach(app: &Trial) {
     // Layout only depends on section lengths, column count and dimensions.
     // Decode covers for the visible rows, even in a long list of small groups.
-    app.on_pack_shelves(|sections, columns, stride| {
+    app.on_pack_shelves(|sections, columns, stride, spines| {
         let mut slots = Vec::new();
         let columns = columns.max(1);
         let mut top = 16.;
         for (section, group) in sections.iter().enumerate() {
-            if !group.label.is_empty() {
+            if !spines && !group.label.is_empty() {
                 top += 52.;
             }
             for n in 0..group.count {

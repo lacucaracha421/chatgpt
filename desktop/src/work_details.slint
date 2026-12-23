@@ -109,6 +109,8 @@ export component WorkDetails inherits Rectangle {
     private property <bool> packaged: info.kind == "게임" || info.kind == "AV";
     private property <bool> book: info.kind == "만화";
     private property <bool> can-turn: packaged || book;
+    private property <bool> face-controls: can-turn && has-cover && !focused && !edit-dock
+        && stage.width >= 300px && stage.height >= 290px;
     callback volume(int);
     private property <bool> initial: true;
     private property <float> rotation: 0;
@@ -178,7 +180,7 @@ export component WorkDetails inherits Rectangle {
     private property <int> edition: info.edition-index;
     private property <int> begin: info.editions.length > 0 ? info.editions[edition] : 0;
     private property <int> end: edition+1 < info.editions.length ? info.editions[edition+1] : volumes.length;
-    public function collapse-shelf() {shelf-open = false;}
+    public function prepare-shelf(show:bool) {shelf-open = show;}
     function choose-volume(index:int) {
         if loading || index < 0 || index >= volumes.length || (index == info.volume-index && !info.volume-error) {return;}
         reset();
@@ -332,7 +334,7 @@ export component WorkDetails inherits Rectangle {
                 text: root.info.subtitle != "" ? root.info.subtitle : root.info.kind;
                 color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; overflow: elide;
             }
-            if root.book: Action {
+            if root.book && !root.face-controls: Action {
                 x: parent.width - 498px; width: 94px; height: Graphite.row-height;
                 label: root.opened ? "덮기" : "펼치기";
                 icon: "M1 3Q4 1 8 3Q12 1 15 3V14Q12 12 8 14Q4 12 1 14Z M8 3V14";
@@ -341,7 +343,7 @@ export component WorkDetails inherits Rectangle {
             }
             Action {
                 x: parent.width - 400px; width: 100px; height: Graphite.row-height;
-                label: root.can-turn ? "정면으로" : "크기 초기화";
+                label: root.can-turn ? "보기 초기화" : "크기 초기화";
                 icon: "M14 7A6 6 0 1 0 13 12 M14 2V7H9";
                 enabled: root.has-cover || root.loading; busy: !root.has-cover;
                 trigger => {root.front();} shortcut(e) => {root.key(e.text)}
@@ -381,7 +383,7 @@ export component WorkDetails inherits Rectangle {
             if root.has-art: Image {
                 width: parent.width; height: parent.height; image-fit: cover;
                 source: root.has-hero ? root.info.hero : root.info.backdrop;
-                opacity: root.artwork ? root.info.kind == "만화" ? 0.28 : 0.58 : 0;
+                opacity: root.artwork ? root.info.kind == "만화" ? 0.44 : 0.58 : 0;
                 animate opacity { duration: root.reduced-motion ? 0ms : 140ms; easing: ease-out; }
             }
             if root.artwork: Rectangle {
@@ -487,36 +489,35 @@ export component WorkDetails inherits Rectangle {
                     return accept;
                 }
             }
-        // One renderer for direct manipulation, shortcuts and the face selector.
-        if root.can-turn && root.has-cover && !root.focused && !root.edit-dock
-            && stage.width >= 300px && stage.height >= 290px: Rectangle {
-            y: parent.height - 48px; height: 36px; width: 250px;
-            background: Graphite.panel; border-radius: Graphite.control-radius;
-            for name[i] in ["앞",root.book ? "책등" : "옆","뒤",root.opened ? "덮기" : "펼치기"]: Action {
-                x: 4px + i * 58px; width: i == 3 ? 68px : 58px; height: 28px;
-                label: name; checkable: true;
-                active: root.opened ? i == 3 : i == 0 ? abs(root.angle) < 55
-                    : i == 1 ? abs(root.angle) >= 55 && abs(root.angle) < 125
-                    : i == 2 && abs(root.angle) >= 125;
-                enabled: !root.loading && !fold.running;
-                trigger => {
-                    if i == 3 { root.toggle-case(); }
-                    else {
-                        let target = i == 0 ? 0 : i == 1 ? (root.book ? -90 : 90) : 180;
-                        if root.opened {
-                            root.saved-angle = target;
-                            root.toggle-case();
-                        } else {
-                            root.initial = false;
-                            root.rotation = target;
-                            root.level = true;
-                            root.turn(root.angle, root.opening, root.level);
+            // One renderer for direct manipulation, shortcuts and the face selector.
+            if root.face-controls: Rectangle {
+                y: parent.height - 48px; height: 36px; width: 250px;
+                background: Graphite.panel; border-radius: Graphite.control-radius;
+                for name[i] in ["앞",root.book ? "책등" : "옆","뒤",root.opened ? "덮기" : "펼치기"]: Action {
+                    x: 4px + i * 58px; width: i == 3 ? 68px : 58px; height: 28px;
+                    label: name; checkable: true;
+                    active: root.opened ? i == 3 : i == 0 ? abs(root.angle) < 55
+                        : i == 1 ? abs(root.angle) >= 55 && abs(root.angle) < 125
+                        : i == 2 && abs(root.angle) >= 125;
+                    enabled: !root.loading && !fold.running;
+                    trigger => {
+                        if i == 3 { root.toggle-case(); }
+                        else {
+                            let target = i == 0 ? 0 : i == 1 ? (root.book ? -90 : 90) : 180;
+                            if root.opened {
+                                root.saved-angle = target;
+                                root.toggle-case();
+                            } else {
+                                root.initial = false;
+                                root.rotation = target;
+                                root.level = true;
+                                root.turn(root.angle, root.opening, root.level);
+                            }
                         }
                     }
+                    shortcut(e) => { root.key(e.text) }
                 }
-                shortcut(e) => { root.key(e.text) }
             }
-        }
             for name[i] in ["이전 작품", "다음 작품"]: Action {
                 visible: !root.focused && (i == 0 ? root.previous : root.next);
                 x: i == 0 ? 12px : parent.width - 44px; width: 32px; height: 32px;
@@ -644,7 +645,7 @@ export component WorkDetails inherits Rectangle {
                         }
                         Text {
                             text: root.info.title; wrap: char-wrap;
-                            font-size: root.dock >= 380px ? 27px : 22px; font-weight: 700; color: Graphite.ink;
+                            font-size: root.dock >= 380px ? 27px : 23px; font-weight: 700; color: Graphite.ink;
                         }
                         if root.original-title: Text {
                             text: root.info.facts[0].value; wrap: char-wrap;
@@ -669,20 +670,6 @@ export component WorkDetails inherits Rectangle {
                             }
                         }
                     }
-
-                        if root.editable && root.info.id != "" && (root.links-enabled || root.info.kind != "AV"): HorizontalLayout {
-                            height: 34px; spacing: 4px;
-                            if root.links-enabled: Action {
-                                label: "연결 에셋"; icon: "M7 5L9 3Q13 0 15 5L11 10 M9 11L7 13Q3 16 1 11L5 6 M5 11L11 5";
-                                trigger => { root.edit("assets"); }
-                            }
-                            if root.links-enabled && root.info.kind != "AV": Action {
-                                label: "캐릭터"; trigger => { root.edit("favorites"); }
-                            }
-                            if root.info.kind != "AV": Action {
-                                label: "외부 연동"; trigger => { root.edit("provider"); }
-                            }
-                        }
 
                         // Keep personal state inline and aligned with the title and facts.
                         if root.editable && root.info.id != "": Rectangle {

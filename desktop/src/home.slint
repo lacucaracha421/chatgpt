@@ -1,7 +1,7 @@
 import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
 import { ReleaseRow, AttentionRow } from "home_day.slint";
-import { Action } from "controls.slint";
+import { Action, WindowActions } from "controls.slint";
 
 export struct CalendarDay {
     date: string, number: int, weekday: int, in-month: bool, today: bool,
@@ -270,12 +270,9 @@ export component Home inherits Rectangle {
             }
             shortcut(e) => { root.shortcut(e) }
         }
-        for value[i] in ["창 최소화",root.expanded ? "이전 크기로" : "창 최대화","창 닫기"]: Action {
-            x: root.width - 108px + i * 36px; y: 12px; width: 36px; height: Graphite.tool-height;
-            label: value; icon-only: true;
-            icon: i == 0 ? "M3 8H13" : i == 2 ? "M3.5 3.5L12.5 12.5 M12.5 3.5L3.5 12.5" :
-                root.expanded ? "M2 5H11V14H2Z M5 5V2H14V11H11" : "M3.5 3.5H12.5V12.5H3.5Z";
-            trigger => { if i == 0 { root.minimize(); } else if i == 1 { root.maximize(); } else { root.quit(); } }
+        WindowActions {
+            x: parent.width - self.width; y: 0px; expanded: root.expanded;
+            minimize => { root.minimize(); } maximize => { root.maximize(); } quit => { root.quit(); }
             shortcut(e) => { root.shortcut(e) }
         }
     }

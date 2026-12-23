@@ -50,6 +50,7 @@ struct Row {
     root: String,
     folder: Option<String>,
     cover: String,
+    samples: Vec<String>,
     name: String,
     meta: String,
     favorite: bool,
@@ -261,7 +262,7 @@ fn apply(root: &Path, loc: &mut Location, job: Job) -> Result<Page, String> {
 struct FolderSummary {
     images: i64,
     videos: i64,
-    preview: Option<String>,
+    previews: Vec<String>,
 }
 
 // Aggregate direct counts once per displayed root. Roll up path components
@@ -271,10 +272,16 @@ fn folder_summaries(
     root: &str,
 ) -> Result<std::collections::HashMap<String, FolderSummary>, rusqlite::Error> {
     let mut stmt = db.prepare(
-        "SELECT folder_rel_path, SUM(media_kind = 'image'), SUM(media_kind = 'video'),
-                MIN(CASE WHEN media_kind = 'image' THEN id END)
-         FROM archive_items WHERE root_id = ?1 AND missing_since IS NULL
-         GROUP BY folder_rel_path ORDER BY folder_rel_path",
+        "WITH numbered AS (
+            SELECT folder_rel_path, media_kind, id,
+                   ROW_NUMBER() OVER (PARTITION BY folder_rel_path ORDER BY media_kind, id) AS n
+            FROM archive_items WHERE root_id = ?1 AND missing_since IS NULL
+         )
+         SELECT folder_rel_path, SUM(media_kind = 'image'), SUM(media_kind = 'video'),
+                MAX(CASE WHEN n = 1 THEN id END), MAX(CASE WHEN n = 2 THEN id END),
+                MAX(CASE WHEN n = 3 THEN id END), MAX(CASE WHEN n = 4 THEN id END),
+                MAX(CASE WHEN n = 5 THEN id END)
+         FROM numbered GROUP BY folder_rel_path ORDER BY folder_rel_path",
     )?;
     let mut rows = stmt.query([root])?;
     let mut counts = std::collections::HashMap::new();
@@ -282,17 +289,23 @@ fn folder_summaries(
         let path: String = row.get(0)?;
         let images: i64 = row.get(1)?;
         let videos: i64 = row.get(2)?;
-        let preview: Option<String> = row.get(3)?;
+        let mut ids = Vec::new();
+        for i in 3..8 {
+            if let Some(id) = row.get::<_, Option<String>>(i)? {
+                ids.push(id);
+            }
+        }
         let mut part = path.as_str();
-        while !part.is_empty() {
+        loop {
             let entry = counts
                 .entry(part.to_string())
                 .or_insert_with(FolderSummary::default);
             entry.images += images;
             entry.videos += videos;
-            // A scan may have chosen a nested video even when an image is available.
-            if entry.preview.is_none() {
-                entry.preview.clone_from(&preview);
+            let remaining = 5 - entry.previews.len();
+            entry.previews.extend(ids.iter().take(remaining).cloned());
+            if part.is_empty() {
+                break;
             }
             part = part.rsplit_once('/').map_or("", |(parent, _)| parent);
         }
@@ -305,12 +318,20 @@ fn load(db: &rusqlite::Connection, loc: &mut Location, mut out: Page) -> Result<
     out.empty = roots.is_empty();
     let place = &mut loc.place;
     if place.scope.is_empty()
+        || (place.scope == "all" && roots.len() < 2)
         || (place.scope == "folder" && !roots.iter().any(|r| r.id == place.root))
     {
-        *place = roots
-            .first()
-            .map(|r| Place::folder(&r.id, ""))
-            .unwrap_or_default();
+        *place = if roots.len() > 1 {
+            Place {
+                scope: "all".into(),
+                ..Default::default()
+            }
+        } else {
+            roots
+                .first()
+                .map(|r| Place::folder(&r.id, ""))
+                .unwrap_or_default()
+        };
     }
     for (scope, title) in [("favorites", "즐겨찾기"), ("recent", "최근 본 항목")] {
         out.nav.push(Link {
@@ -327,7 +348,42 @@ fn load(db: &rusqlite::Connection, loc: &mut Location, mut out: Page) -> Result<
             out.title = title.into();
         }
     }
+    if roots.len() > 1 {
+        out.nav.push(Link {
+            place: Place {
+                scope: "all".into(),
+                ..Default::default()
+            },
+            name: "전체 서고".into(),
+            count: roots.iter().map(|r| r.item_count).sum(),
+            depth: 0,
+            offline: false,
+        });
+    }
+    if place.scope == "all" {
+        out.title = "전체 서고".into();
+    }
     for r in roots {
+        if place.scope == "all"
+            && loc.page == 0
+            && loc.search.is_empty()
+            && loc.media == 0
+            && !loc.favorite_only
+            && loc.tag_filter.is_empty()
+            && loc.cond_filter.is_empty()
+        {
+            let mut totals = folder_summaries(db, &r.id).map_err(|e| e.to_string())?;
+            let summary = totals.remove("").unwrap_or_default();
+            out.rows.push(Row {
+                root: r.id.clone(),
+                folder: Some(String::new()),
+                name: r.name.clone(),
+                meta: format!("이미지 {}  ·  영상 {}", summary.images, summary.videos),
+                cover: summary.previews.first().cloned().unwrap_or_default(),
+                samples: summary.previews.into_iter().skip(1).collect(),
+                ..Default::default()
+            });
+        }
         out.nav.push(Link {
             place: Place::folder(&r.id, ""),
             name: r.name.clone(),
@@ -447,8 +503,11 @@ fn load(db: &rusqlite::Connection, loc: &mut Location, mut out: Page) -> Result<
                 root: f.root_id,
                 folder: Some(f.rel_path.clone()),
                 cover: summary
-                    .and_then(|s| s.preview.clone())
+                    .and_then(|s| s.previews.first().cloned())
                     .or(f.cover_item_id)
+                    .unwrap_or_default(),
+                samples: summary
+                    .map(|s| s.previews.iter().skip(1).cloned().collect())
                     .unwrap_or_default(),
                 name: f.name,
                 meta: count_text.clone(),
@@ -642,6 +701,8 @@ fn publish(ui: &Archive, s: &Session, covers: &std::collections::HashMap<String,
                 dim_text: r.dim_text.as_str().into(),
                 date_text: r.date_text.as_str().into(),
                 path_text: r.path_text.as_str().into(),
+                connected: r.folder.as_deref() == Some(""),
+                strip: ModelRc::new(VecModel::from(vec![Image::default(); r.samples.len()])),
                 folder: r.folder.is_some(),
                 video: r.video,
                 favorite: r.favorite,
@@ -659,6 +720,7 @@ fn publish(ui: &Archive, s: &Session, covers: &std::collections::HashMap<String,
     ui.set_heading(p.title.as_str().into());
     ui.set_root_name(p.name.as_str().into());
     ui.set_folder(!loc.place.root.is_empty());
+    ui.set_overview(loc.place.scope == "all");
     ui.set_deep(!loc.place.folder.is_empty());
     ui.set_recent(loc.place.scope == "recent");
     ui.set_history(!s.history.is_empty());
@@ -676,6 +738,17 @@ fn publish(ui: &Archive, s: &Session, covers: &std::collections::HashMap<String,
     ui.set_tag_filter(loc.tag_filter.as_str().into());
     ui.set_cond_filter(loc.cond_filter.as_str().into());
     ui.set_page_size(loc.page_size as i32);
+    let mut tags: Vec<_> = p.nav.iter().filter(|l| l.place.scope == "tag").collect();
+    tags.sort_by_key(|l| std::cmp::Reverse(l.count));
+    ui.set_top_tags(ModelRc::new(VecModel::from(
+        tags.into_iter()
+            .take(12)
+            .map(|l| crate::ArchiveChip {
+                name: l.name.as_str().into(),
+                count: l.count as i32,
+            })
+            .collect::<Vec<_>>(),
+    )));
     ui.set_all_tags(ModelRc::new(VecModel::from(
         p.all_tags
             .iter()
@@ -694,7 +767,7 @@ fn publish(ui: &Archive, s: &Session, covers: &std::collections::HashMap<String,
 }
 
 // Separate folders into a square grid above files, and lay out
-// files as a masonry wall, equal grid, or Explorer-style table list.
+// files in justified rows, equal grid, or Explorer-style table list.
 fn arrange(app: &Trial, session: Rc<RefCell<Session>>) {
     let ui = app.global::<Archive>();
     let weak = app.as_weak();
@@ -747,7 +820,7 @@ fn arrange(app: &Trial, session: Rc<RefCell<Session>>) {
                 let row_h = if compact {
                     52.
                 } else {
-                    (fwidth * 0.42).clamp(148., 206.)
+                    (fwidth * 0.32).clamp(128., 166.)
                 };
                 let item_h = row_h - 6.;
                 let cap = if expanded || !fquery.is_empty() {
@@ -785,9 +858,18 @@ fn arrange(app: &Trial, session: Rc<RefCell<Session>>) {
                     ui.set_folder_toggle_y(-1.);
                 }
             }
+            if ui.get_top_tags().row_count() > 0
+                && matches!(session.loc.place.scope.as_str(), "all" | "folder")
+            {
+                ui.set_chips_y(y_cursor);
+                y_cursor += 44.;
+            } else {
+                ui.set_chips_y(-1.);
+            }
             ui.set_files_y(y_cursor);
             y_cursor += 30.;
         } else {
+            ui.set_chips_y(-1.);
             ui.set_filtered_folders(0);
             ui.set_hidden_folders(0);
             ui.set_folder_toggle_y(-1.);
@@ -807,34 +889,45 @@ fn arrange(app: &Trial, session: Rc<RefCell<Session>>) {
             }
             ui.set_extent(y_cursor + 20.);
         } else {
-            let mut bottoms = vec![y_cursor; columns];
-            for item in &session.page.rows[folder_count..] {
-                let col = (0..columns)
-                    .min_by(|&a, &b| bottoms[a].total_cmp(&bottoms[b]))
-                    .unwrap();
-                let art = if ui.get_masonry() {
-                    let ratio = if item.aspect > 0. {
+            // Keep each row aligned. A partial final row retains the same density.
+            for row in session.page.rows[folder_count..].chunks(columns) {
+                let aspect = |item: &Row| {
+                    if !ui.get_masonry() {
+                        1.
+                    } else if item.aspect > 0. {
                         item.aspect
                     } else if item.video {
                         1.6
                     } else {
                         0.8
-                    };
-                    (cell - 6.).max(1.) / ratio
+                    }
+                };
+                let sum = row.iter().map(aspect).sum::<f32>();
+                let art = if ui.get_masonry() {
+                    (cell - 6.).max(1.) * row.len() as f32 / sum
                 } else {
                     cell * 0.86
                 };
                 let height = art.round() + if ui.get_captions() { 51. } else { 6. };
-                slots.push(ArchiveSlot {
-                    column: col as i32,
-                    x: col as f32 * cell,
-                    width: cell,
-                    top: bottoms[col],
-                    height,
-                });
-                bottoms[col] += height;
+                let mut x = 0.;
+                for (col, item) in row.iter().enumerate() {
+                    let width = if ui.get_masonry() {
+                        art * aspect(item) + 6.
+                    } else {
+                        cell
+                    };
+                    slots.push(ArchiveSlot {
+                        column: col as i32,
+                        x,
+                        width,
+                        top: y_cursor,
+                        height,
+                    });
+                    x += width;
+                }
+                y_cursor += height;
             }
-            ui.set_extent(bottoms.into_iter().fold(y_cursor, f32::max) + 20.);
+            ui.set_extent(y_cursor + 20.);
         }
         ui.set_slots(ModelRc::new(VecModel::from(slots)));
     });
@@ -1220,6 +1313,8 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
             s.expanded.clear();
             ui.set_tag_mode(Default::default());
             ui.set_tags(Default::default());
+            ui.set_top_tags(Default::default());
+            ui.set_all_tags(Default::default());
             ui.set_tiles(Default::default());
             ui.set_nav(Default::default());
             ui.set_message(Default::default());
@@ -1405,6 +1500,10 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
                         return;
                     };
                     if let Some(path) = &r.folder {
+                        // Connected roots are navigation targets, never mutable folder records.
+                        if path.is_empty() {
+                            return;
+                        }
                         if op == "reveal" {
                             reveal_folder = Some(Place::folder(&r.root, path));
                         } else {
@@ -1566,6 +1665,7 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct FrameKey {
     revision: i32,
+    part: usize,
     index: usize,
     id: String,
 }
@@ -1671,8 +1771,13 @@ fn media(app: &Trial, root: PathBuf, state: Rc<RefCell<Session>>) -> Arc<Images>
                         pixels.width() as f32 / pixels.height().max(1) as f32,
                     );
                 }
-                row.cover = Image::from_rgba8((*pixels).clone());
-                model.set_row_data(key.index, row);
+                let image = Image::from_rgba8((*pixels).clone());
+                if key.part == 0 {
+                    row.cover = image;
+                    model.set_row_data(key.index, row);
+                } else {
+                    row.strip.set_row_data(key.part - 1, image);
+                }
             }
             // The model now owns the buffer. A failed cover may retry on a later visit.
             covers.evict(key);
@@ -1706,13 +1811,29 @@ fn media(app: &Trial, root: PathBuf, state: Rc<RefCell<Session>>) -> Arc<Images>
             }
             first = first.min(i);
             end = i + 1;
-            let id = &s.page.rows[i].cover;
-            if !id.is_empty() && tiles.row_data(i).is_some_and(|t| t.cover.size().width == 0) {
-                needed.push(FrameKey {
-                    revision: ui.get_revision(),
-                    index: i,
-                    id: id.clone(),
-                });
+            let source = &s.page.rows[i];
+            let Some(tile) = tiles.row_data(i) else {
+                continue;
+            };
+            let ids = std::iter::once(&source.cover).chain(&source.samples);
+            for (part, id) in ids.enumerate() {
+                let missing = if part == 0 {
+                    tile.cover.size().width == 0
+                } else {
+                    ui.get_folder_mode() == 1
+                        && tile
+                            .strip
+                            .row_data(part - 1)
+                            .is_some_and(|image| image.size().width == 0)
+                };
+                if missing && !id.is_empty() {
+                    needed.push(FrameKey {
+                        revision: ui.get_revision(),
+                        index: i,
+                        part,
+                        id: id.clone(),
+                    });
+                }
             }
         }
         ui.set_begin(first.min(end) as i32);
@@ -1825,6 +1946,7 @@ fn media(app: &Trial, root: PathBuf, state: Rc<RefCell<Session>>) -> Arc<Images>
         if !row.video {
             let revision = ui.get_revision();
             let key = FrameKey {
+                part: 0,
                 revision,
                 index: index as usize,
                 id,
@@ -1836,6 +1958,7 @@ fn media(app: &Trial, root: PathBuf, state: Rc<RefCell<Session>>) -> Arc<Images>
                     let index = (index + offset) as usize;
                     let row = s.page.rows.get(index)?;
                     (!row.video && row.folder.is_none()).then(|| FrameKey {
+                        part: 0,
                         revision,
                         index,
                         id: row.id.clone(),

@@ -303,6 +303,14 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         capture(app, &folder.join("works.jpg"));
+        click(app, 385., 26., Left);
+        type_text("정원");
+        wait("filter shelf", || app.get_work_total() == 1).await;
+        assert_eq!(app.get_work_rows().row_data(0).unwrap().title, "하늘 정원");
+        key(Key::Escape);
+        wait("clear shelf search", || app.get_work_total() == 2).await;
+        click(app, 1014., 26., Left);
+        wait("game models", || app.get_work_rows().iter().all(|r| r.projected.size().width > 0)).await;
         // Turning a game through zero used to drop the plastic case and show
         // the raw cover. Keep that image exclusively for enlargement.
         app.invoke_show_work(0, Default::default());
@@ -466,6 +474,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         key(Key::Escape);
         click(app, 1014., 26., Left);
         app.invoke_choose_works(3);
+        click(app, 1014., 26., Left);
         delay(80).await;
         click(app, 1102., 26., Left);
         click(app, 978., 169., Left);
@@ -485,6 +494,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         key(Key::Escape);
         assert!(!app.get_release_open() && app.get_works_open());
         click(app, 96., 239., Left);
+        click(app, 1014., 26., Left);
         assert_eq!(app.get_work_sort(), 0);
         wait("modeled manga covers", || {
             app.get_work_physical()
@@ -530,20 +540,13 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         assert_eq!(app.get_work_info().dates.row_count(), 3);
-        assert!(!app.get_work_strip_open());
-        capture(app, &folder.join("work-detail.jpg"));
-        click(
-            app,
-            app.get_view_width() - 150.,
-            app.get_view_height() - 30.,
-            Left,
-        );
         wait("sibling covers", || {
             app.get_work_strip_open()
                 && app.get_book_strip().row_count() == 3
                 && app.get_book_strip().iter().all(|v| v.art.size().width > 0)
         })
         .await;
+        capture(app, &folder.join("work-detail.jpg"));
         click(app, 490., 700., Left);
         wait("second volume", || {
             app.get_work_info().volume_number == "2" && !app.get_work_cover_loading()
@@ -654,13 +657,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             !app.get_work_cover_loading() && app.get_work_info().editions.row_count() == 2
         })
         .await;
-        assert!(!app.get_work_strip_open());
-        click(
-            app,
-            app.get_view_width() - 150.,
-            app.get_view_height() - 30.,
-            Left,
-        );
+        assert!(app.get_work_strip_open());
         wait("first printing", || {
             app.get_book_strip()
                 .iter()
@@ -2616,7 +2613,7 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
         slots
             .row_data(1)
             .zip(slots.row_data(2))
-            .is_some_and(|(wide, tall)| wide.height * 1.5 < tall.height)
+            .is_some_and(|(wide, tall)| wide.width > tall.width * 1.5 && wide.height == tall.height)
     })
     .await;
     capture(app, &folder.join("archive.jpg"));
@@ -2627,21 +2624,26 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
         ui.get_slots().row_data(1).is_some_and(|s| s.top < first_file)
     })
     .await;
-    ui.set_split_view(true);
+    let right = app.get_view_width();
+    let option = |x, y| click(app, right - x, y, PointerEventButton::Left);
+    option(166., 26.);
+    option(158., 76.);
+    press(app, Key::Escape);
     wait("archive split preview", || {
         ui.get_split_index() == 0 && !ui.get_split_busy()
     })
     .await;
     delay(80).await;
     capture(app, &folder.join("archive-split.jpg"));
-    ui.set_split_view(false);
+    option(166., 26.);
+    option(320., 76.);
+    press(app, Key::Escape);
     delay(80).await;
+    assert!(!ui.get_split_view());
     assert!(ui.get_crumbs().row_count() >= 1);
     assert!(ui.get_masonry() && !ui.get_captions() && ui.get_columns() == 5);
-    let right = app.get_view_width();
-    let option = |x, y| click(app, right - x, y, PointerEventButton::Left);
     option(166., 26.);
-    option(246., 76.);
+    option(258., 76.);
     option(256., 121.);
     option(257., 176.);
     delay(120).await;

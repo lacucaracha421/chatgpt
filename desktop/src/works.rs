@@ -719,6 +719,7 @@ impl State {
         });
         app.set_work_counts(ModelRc::new(VecModel::from(counts.to_vec())));
         let rating = app.get_work_rating();
+        let query = app.get_work_query().trim().to_lowercase();
         self.filtered.extend(
             self.works
                 .iter()
@@ -729,6 +730,20 @@ impl State {
                     }
                     if show {
                         return w.showcase.is_some();
+                    }
+                    if !query.is_empty()
+                        && !w.title.to_lowercase().contains(&query)
+                        && !w.subtitle.to_lowercase().contains(&query)
+                        && !w
+                            .facts
+                            .iter()
+                            .any(|(_, v)| v.to_lowercase().contains(&query))
+                        && !w
+                            .cast
+                            .iter()
+                            .any(|c| c.name.to_lowercase().contains(&query))
+                    {
+                        return false;
                     }
                     match rating {
                         0 => true,
@@ -797,6 +812,7 @@ impl State {
                 }
                 let w = &self.works[*i];
                 WorkTile {
+                    score: w.score.map_or(-1., |v| v as f32),
                     id: w.id.as_str().into(),
                     title: w.title.as_str().into(),
                     kind: w.kind.as_str().into(),

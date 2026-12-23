@@ -116,6 +116,37 @@ export component Action inherits Rectangle {
     }
 }
 
+// Common trailing edge of the five workspace title bars.
+export component WindowActions inherits Rectangle {
+    in property <bool> expanded;
+    callback minimize();
+    callback maximize();
+    callback quit();
+    callback shortcut(KeyEvent) -> EventResult;
+    width: 108px; height: Graphite.title-height;
+    for value[i] in ["창 최소화",root.expanded ? "이전 크기로" : "창 최대화","창 닫기"]: Action {
+        x: i * 36px; y: 12px; width: 36px; height: Graphite.tool-height;
+        label: value; icon-only: true;
+        icon: i == 0 ? "M3 8H13" : i == 2 ? "M3.5 3.5L12.5 12.5 M12.5 3.5L3.5 12.5" :
+            root.expanded ? "M2 5H11V14H2Z M5 5V2H14V11H11" : "M3.5 3.5H12.5V12.5H3.5Z";
+        trigger => { if i == 0 { root.minimize(); } else if i == 1 { root.maximize(); } else { root.quit(); } }
+        shortcut(e) => { root.shortcut(e) }
+    }
+}
+
+export component SearchFrame inherits Rectangle {
+    in property <bool> editing;
+    height: Graphite.tool-height; background: Graphite.surface;
+    border-radius: Graphite.control-radius; border-width: 1px;
+    border-color: editing ? Graphite.focus : Graphite.border;
+    Path {
+        x: 10px; width: 15px; height: 15px; viewbox-width: 16; viewbox-height: 16;
+        stroke: Graphite.muted; stroke-width: 1.4px; fill: transparent;
+        commands: "M11 11L15 15M12 7A5 5 0 1 1 2 7A5 5 0 1 1 12 7";
+    }
+    @children
+}
+
 // Keep the clear affordance visible when the title bar only has room for icons.
 component FilterChip inherits Rectangle {
     in property <string> label;
@@ -340,12 +371,10 @@ export component Toolbar inherits Rectangle {
         icon: "M2 3Q2 2.5 3 2.5H13Q14 2.5 14 3V13Q14 13.5 13 13.5H3Q2 13.5 2 13Z M6 3V13 M10 3V13"; active: root.info-open; checkable: true;
         trigger => { root.info(); }
     }
-    for value[i] in ["창 최소화",root.expanded ? "이전 크기로" : "창 최대화","창 닫기"]: Action {
-        x: root.width - 108px + i*36px; y: 12px; width: 36px; height: Graphite.tool-height;
-        label: value; icon-only: true;
-        icon: i == 0 ? "M3 8H13" : i == 2 ? "M3.5 3.5L12.5 12.5 M12.5 3.5L3.5 12.5" :
-            root.expanded ? "M2 5H11V14H2Z M5 5V2H14V11H11" : "M3.5 3.5H12.5V12.5H3.5Z";
-        trigger => { if (i == 0) {root.minimize();} else if (i == 1) {root.maximize();} else {root.quit();} }
+    WindowActions {
+        x: parent.width - self.width; y: 0px; expanded: root.expanded;
+        minimize => { root.minimize(); } maximize => { root.maximize(); } quit => { root.quit(); }
+        shortcut(e) => { root.handle-key(e) }
     }
     search := Rectangle {
         x:16px;y:12px;width:min(262px,max(0px,root.edge - 24px - root.filter-room));height:Graphite.tool-height;
