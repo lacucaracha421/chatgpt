@@ -209,21 +209,47 @@ pub(super) fn save(lib: &Library, data: &Value) -> Result<Value> {
         false,
         true,
     )?;
-    let (inside, outside): (Vec<_>, Vec<_>) = ids
+    let (mut inside, mut outside): (Vec<_>, Vec<_>) = ids
         .iter()
         .cloned()
         .partition(|id| character_hub::candidate_media_mode(&tx, &series, id, false, true).is_ok());
-    if !outside.is_empty() {
-        if data["allowMove"] != true {
-            return Err(Error::Invalid(
-                "다른 폴더의 이미지를 시리즈로 이동하려면 확인이 필요합니다.",
-            ));
+    if !outside.is_empty() && data["allowMove"] != true {
+        return Err(Error::Invalid(
+            "다른 폴더의 이미지를 시리즈로 이동하려면 확인이 필요합니다.",
+        ));
+    }
+    if !data["replaceFrom"].is_null() {
+        // Only replace original pictures retained in the dialog. Newly added
+        // pictures are ordinary links and must not lose other people.
+        let original: HashSet<String> =
+            serde_json::from_value(data["replaceFrom"]["assetIds"].clone())?;
+        let retained: Vec<_> = ids
+            .iter()
+            .filter(|id| original.contains(*id))
+            .cloned()
+            .collect();
+        if !retained.is_empty() {
+            lib.correct_character_placement_in(
+                &tx,
+                serde_json::from_value(data["replaceFrom"]["source"].clone())?,
+                CharacterMoveTarget {
+                    target_id: created.id.clone(),
+                    expected_fingerprint: created.fingerprint.clone(),
+                },
+                retained,
+                true,
+            )?;
+            inside.retain(|id| !original.contains(id));
+            outside.retain(|id| !original.contains(id));
         }
+    }
+    if !outside.is_empty() {
+        let current = lib.read_character_target(&tx, &created.id)?;
         lib.move_assets_to_characters_in(
             &tx,
             vec![CharacterMoveTarget {
                 target_id: created.id.clone(),
-                expected_fingerprint: created.fingerprint.clone(),
+                expected_fingerprint: current.fingerprint,
             }],
             outside,
             DecisionKind::Accepted,
@@ -276,6 +302,40 @@ pub(super) fn save(lib: &Library, data: &Value) -> Result<Value> {
 mod tests {
     use super::*;
     use crate::library::characters::tests::Fixture;
+
+    #[test]
+    fn composition_replaces_selected_links_atomically() {
+        let f = Fixture::new();
+        let editor = MemoEditor(f.library.clone());
+        let mut request = json!({"seriesId":f.series,"register":true,"displayName":"A",
+            "assetIds":["asset-0","asset-1"],"referenceAssetIds":["asset-0"]});
+        let preview = editor.character_action("creation", &request).unwrap();
+        for item in preview["media"].as_array().unwrap() {
+            request["expected"][item["id"].as_str().unwrap()] =
+                json!([item["hash"], item["folder"]]);
+        }
+        let first = editor.character_action("compose", &request).unwrap();
+        let id = first["target"]["id"].as_str().unwrap();
+        let source = f.library.get_character_target(id).unwrap();
+        request["displayName"] = json!("B");
+        request["referenceAssetIds"] = json!([]);
+        request["replaceFrom"] = json!({"source":{"targetId":id,"expectedFingerprint":source.fingerprint},"assetIds":["asset-0","asset-1"]});
+        assert!(editor.character_action("compose", &request).is_err());
+        assert_eq!(
+            f.library.character_relations_for_asset("asset-1").unwrap(),
+            vec![id]
+        );
+        request["assetIds"] = json!(["asset-1"]);
+        let saved = editor.character_action("compose", &request).unwrap();
+        assert_eq!(
+            f.library.character_relations_for_asset("asset-1").unwrap(),
+            vec![saved["target"]["id"].as_str().unwrap()]
+        );
+        assert_eq!(
+            f.library.character_relations_for_asset("asset-0").unwrap(),
+            vec![id]
+        );
+    }
 
     #[test]
     fn composition_keeps_membership_portrait_and_references_independent() {

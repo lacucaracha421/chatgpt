@@ -1330,13 +1330,33 @@ impl Library {
         asset_ids: Vec<String>,
         include_estimates: bool,
     ) -> Result<u64> {
+        let mut connection = self.connection()?;
+        let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let count = self.correct_character_placement_in(
+            &tx,
+            source,
+            destination,
+            asset_ids,
+            include_estimates,
+        )?;
+        tx.commit()?;
+        Ok(count)
+    }
+
+    /// Share the same protected-reference and estimate checks with character creation.
+    pub(super) fn correct_character_placement_in(
+        &self,
+        tx: &Connection,
+        source: CharacterMoveTarget,
+        destination: CharacterMoveTarget,
+        asset_ids: Vec<String>,
+        include_estimates: bool,
+    ) -> Result<u64> {
         if source.target_id == destination.target_id {
             return Err(Error::Invalid("다른 캐릭터를 선택해 주세요."));
         }
-        let mut connection = self.connection()?;
-        let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let from = self.read_character_target(&tx, &source.target_id)?;
-        let to = self.read_character_target(&tx, &destination.target_id)?;
+        let from = self.read_character_target(tx, &source.target_id)?;
+        let to = self.read_character_target(tx, &destination.target_id)?;
         if from.fingerprint != source.expected_fingerprint
             || to.fingerprint != destination.expected_fingerprint
         {
@@ -1365,7 +1385,7 @@ impl Library {
         if !pending.is_empty() {
             let series = from.series_classification_id.as_deref().ok_or(Error::Stale)?;
             let one = (pending.len() == 1).then(|| pending[0].as_str());
-            let current = super::character_triage::placements(&tx, self.root(), series, one)?;
+            let current = super::character_triage::placements(tx, self.root(), series, one)?;
             for id in pending {
                 if !current.iter().any(|p| {
                     p.asset == *id && ((p.state == "estimated" && p.target == from.id)
@@ -1389,13 +1409,18 @@ impl Library {
         } else {
             DecisionKind::Rejected
         };
-        self.write_character_decisions(&tx, request(source, removal))?;
+        self.write_character_decisions(tx, request(source, removal))?;
         if from.series_classification_id == to.series_classification_id {
-            self.write_character_decisions(&tx, request(destination, DecisionKind::Accepted))?;
+            self.write_character_decisions(tx, request(destination, DecisionKind::Accepted))?;
         } else {
-            self.move_assets_to_characters_in(&tx, vec![destination], ids, DecisionKind::Accepted, false)?;
+            self.move_assets_to_characters_in(
+                tx,
+                vec![destination],
+                ids,
+                DecisionKind::Accepted,
+                false,
+            )?;
         }
-        tx.commit()?;
         Ok(count)
     }
 
