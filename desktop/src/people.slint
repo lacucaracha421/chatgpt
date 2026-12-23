@@ -1,9 +1,13 @@
 import { Action } from "controls.slint";
 import { Graphite } from "graphite.slint";
-import { SeriesHub, RosterRow } from "series.slint";
+import { SeriesHub, SeriesCard, RosterRow } from "series.slint";
 
 export component People inherits Rectangle {
     in property <int> pictures;
+    private property <bool> leaving:SeriesHub.departing.length>0;
+    private property <[SeriesCard]> cards:leaving ? SeriesHub.departing : SeriesHub.cards;
+    private property <bool> cross:leaving ? cards[0].owner-id!="" : SeriesHub.cross;
+    private property <int> member-count:leaving ? SeriesHub.departing-count : SeriesHub.member-count;
     callback close();
     callback search();
     callback privacy();
@@ -13,7 +17,7 @@ export component People inherits Rectangle {
     private property <bool> filters;
     private property <bool> jump;
     private property <int> columns:max(1,floor((self.width - 44px)/92px));
-    private property <[RosterRow]> sections:SeriesHub.roster(SeriesHub.cards,columns,order,hair,feature,SeriesHub.art-revision);
+    private property <[RosterRow]> sections:SeriesHub.roster(root.cards,columns,order,hair,feature,SeriesHub.art-revision);
     private property <length> extent:sections.length==0 ? 0px : (sections[sections.length - 1].top + sections[sections.length - 1].extent + 12)*1px;
     private property <length> top:clamp(-list.content-y,0px,max(0px,extent - list.height));
     private property <bool> narrowed:hair!="" || feature!="";
@@ -22,6 +26,7 @@ export component People inherits Rectangle {
         revision: SeriesHub.art-revision,cols:columns,sort:order,h:hair,f:feature
     };
     function refresh() {
+        if leaving {return;}
         SeriesHub.visible-members=SeriesHub.window-members(sections,window-slice.start,window-slice.stop);
         SeriesHub.visible-range(0,0);
     }
@@ -45,7 +50,7 @@ export component People inherits Rectangle {
     keys:=FocusScope {width:0px;key-pressed(e)=>{root.key(e)}}
     TouchArea {scroll-event(e)=>{return accept;}}
     Action {x:16px;y:6px;width:80px;height:30px;label:"그림 "+SeriesHub.number(root.pictures);trigger=>{root.close();}shortcut(e)=>{root.key(e)}}
-    Action {x:100px;y:6px;width:96px;height:30px;label:"인물 "+SeriesHub.member-count+"명";active:true;shortcut(e)=>{root.key(e)}}
+    Action {x:100px;y:6px;width:96px;height:30px;label:"인물 "+root.member-count+"명";active:true;shortcut(e)=>{root.key(e)}}
     for label[i] in ["이름순","자주 보는 순","그림 많은 순"]: Action {
         x:16px + i*min(88px,(parent.width - 222px)/3); y:43px; width:min(86px,(parent.width - 228px)/3); height:28px;label:label;active:i==root.order;
         trigger=>{root.order=i;}shortcut(e)=>{root.key(e)}
@@ -55,7 +60,7 @@ export component People inherits Rectangle {
         active:root.filters || root.narrowed;trigger=>{root.filters=!root.filters;root.jump=false;}shortcut(e)=>{root.key(e)}
     }
     Action {
-        x:parent.width - 136px;y:43px;width:120px;height:28px;label:SeriesHub.cross ? "시리즈 바로가기" : "그룹 바로가기";
+        x:parent.width - 136px;y:43px;width:120px;height:28px;label:root.cross ? "시리즈 바로가기" : "그룹 바로가기";
         enabled:root.sections.length>0;active:root.jump;trigger=>{root.jump=!root.jump;}shortcut(e)=>{root.key(e)}
     }
     if root.filters: Rectangle {
@@ -89,7 +94,7 @@ export component People inherits Rectangle {
                 Action {
                     x:12px;y:4px;height:28px;width:min(caption.preferred-width+16px,parent.width - 24px);icon-only:true;
                     caption:=Text {x:6px;width:parent.width - 12px;vertical-alignment:center;overflow:elide;text:parent.label+"  ›";font-size:Graphite.label;font-weight:600;color:Graphite.ink;}
-                    label:!SeriesHub.cross && section.group-id==SeriesHub.selected-group && SeriesHub.group-name!="" ? SeriesHub.group-name+"  "+SeriesHub.member-count+"명" : section.title;
+                    label:!root.cross && section.group-id==SeriesHub.selected-group && SeriesHub.group-name!="" ? SeriesHub.group-name+"  "+root.member-count+"명" : section.title;
                     trigger=>{if section.group-id!="" {SeriesHub.select("group",section.group-id);} else {SeriesHub.select("all","");}}
                     shortcut(e)=>{root.key(e)}
                 }
@@ -97,21 +102,21 @@ export component People inherits Rectangle {
                     private property <length> step:(list.width - 12px)/root.columns;
                     x:6px+mod(i,root.columns)*step;y:35px+floor(i/root.columns)*112px;
                     width:self.step;height:110px;
-                    private property <string> title: SeriesHub.cards[index].kind=="extras"?"기타":(SeriesHub.is-loved(SeriesHub.loved,SeriesHub.cards[index].id)?"♥ ":"")+SeriesHub.cards[index].name;
+                    private property <string> title: root.cards[index].kind=="extras"?"기타":(SeriesHub.is-loved(SeriesHub.loved,root.cards[index].id)?"♥ ":"")+root.cards[index].name;
                     background:hit.has-hover ? Graphite.hover : transparent;
                     border-radius:Graphite.control-radius;
                     accessible-role:button;accessible-label:title;
-                    accessible-action-default=>{SeriesHub.select(SeriesHub.cards[index].kind,SeriesHub.cards[index].id);}
+                    accessible-action-default=>{SeriesHub.select(root.cards[index].kind,root.cards[index].id);}
                     Rectangle {
                         y:3px;width:72px;height:72px;border-radius:15px;background:Graphite.control;clip:true;
-                        if SeriesHub.cards[index].cover.width>0:Image {source:SeriesHub.cards[index].cover;image-fit:cover;width:100%;height:100%;}
-                        if SeriesHub.cards[index].cover.width<=0:Path {width:24px;height:24px;viewbox-width:16;viewbox-height:16;stroke:Graphite.muted;stroke-width:1.2px;commands:"M5 5A3 3 0 1 1 11 5A3 3 0 1 1 5 5 M2 14C2 8 14 8 14 14Z";}
+                        if root.cards[index].cover.width>0:Image {source:root.cards[index].cover;image-fit:cover;width:100%;height:100%;}
+                        if root.cards[index].cover.width<=0:Path {width:24px;height:24px;viewbox-width:16;viewbox-height:16;stroke:Graphite.muted;stroke-width:1.2px;commands:"M5 5A3 3 0 1 1 11 5A3 3 0 1 1 5 5 M2 14C2 8 14 8 14 14Z";}
                     }
                     Text {x:3px;y:78px;height:30px;width:parent.width - 6px;text:parent.title;horizontal-alignment:center;wrap:char-wrap;overflow:elide;font-weight:600;font-size:Graphite.label;color:Graphite.ink;}
                     hit:=TouchArea {
                         mouse-cursor:pointer;
-                        clicked=>{SeriesHub.select(SeriesHub.cards[index].kind,SeriesHub.cards[index].id);}
-                        pointer-event(e)=>{if !SeriesHub.cross && e.kind==PointerEventKind.down && e.button==PointerEventButton.right {SeriesHub.edit(SeriesHub.cards[index]);}}
+                        clicked=>{SeriesHub.select(root.cards[index].kind,root.cards[index].id);}
+                        pointer-event(e)=>{if !root.cross && e.kind==PointerEventKind.down && e.button==PointerEventButton.right {SeriesHub.edit(root.cards[index]);}}
                     }
                 }
             }

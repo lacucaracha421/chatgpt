@@ -793,6 +793,30 @@ fn query(
     limit: usize,
     series_total: Option<i32>,
 ) -> Result<Page, String> {
+    read_listing(root, q, id, limit, series_total, None)
+}
+
+// Run the same unpaged selection as the gallery. Read only IDs and counts,
+// without materializing thumbnails or applying a previous partner filter.
+pub fn group_pictures(root: &Path, mut q: Query) -> Result<Vec<(String, i32)>, String> {
+    if !q.series_filter.starts_with("target:") {
+        return Err(CATALOG_ERROR.into());
+    }
+    q.together.clear();
+    q.after = None;
+    let mut counts = Vec::new();
+    read_listing(root, &q, None, PAGE_SIZE, None, Some(&mut counts))?;
+    Ok(counts)
+}
+
+fn read_listing(
+    root: &Path,
+    q: &Query,
+    id: Option<&str>,
+    limit: usize,
+    series_total: Option<i32>,
+    partners: Option<&mut Vec<(String, i32)>>,
+) -> Result<Page, String> {
     let root = local_root(root)?;
     let mut eligible = media_predicate(
         q.area != 4 && q.media_filter != 1,
@@ -906,7 +930,7 @@ fn query(
     // A rejected row must neither consume a page slot nor advertise another page.
     // Narrow views already sort all matches. Count them before LIMIT
     // without repeating the membership query for a second aggregate.
-    let columns = if count_page {
+    let columns = if count_page && partners.is_none() {
         format!("{columns}, COUNT(*) OVER () AS pilot_matching")
     } else {
         columns
@@ -943,8 +967,6 @@ fn query(
            AND {eligible}
            AND {folder_scope}"
     );
-    let sql = format!("{filtered}{resume} ORDER BY {order} LIMIT ?4");
-    let mut statement = conn.prepare(&sql).map_err(listing_error)?;
     let args = params![
         id,
         rated.as_deref().or(saved).unwrap_or(search),
@@ -979,6 +1001,22 @@ fn query(
             bound.push(&q.together);
         }
     }
+    if let Some(counts) = partners {
+        let sql = series::group_picture_sql(&filtered, bound.len());
+        let mut stmt = conn.prepare(&sql).map_err(listing_error)?;
+        *counts = stmt
+            .query_map(bound.as_slice(), |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(listing_error)?
+            .collect::<rusqlite::Result<_>>()
+            .map_err(listing_error)?;
+        return Ok(Page {
+            items: vec![],
+            more: false,
+            matching: None,
+        });
+    }
+    let sql = format!("{filtered}{resume} ORDER BY {order} LIMIT ?4");
+    let mut statement = conn.prepare(&sql).map_err(listing_error)?;
     let mut matched = None;
     let rows = statement
         .query_map(bound.as_slice(), |row| {

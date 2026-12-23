@@ -265,6 +265,19 @@ pub(super) fn scope(q: &Query) -> Result<(String, &str), &'static str> {
     Ok((sql, id))
 }
 
+// The inner gallery scope and the outer series membership use the same
+// projection slot. Never limit candidates to the visible group or first page.
+pub(super) fn group_picture_sql(filtered: &str, slot: usize) -> String {
+    let base = BASE.replace("?1", "?8");
+    let members = with_estimates(&format!("?{slot}"));
+    format!(
+        "{base} AND t.role!='extras' AND t.id!=?10 {members}
+         SELECT target_id, count(DISTINCT asset_id) FROM shown
+         WHERE asset_id IN (SELECT id FROM ({filtered}))
+         GROUP BY target_id ORDER BY 2 DESC, target_id"
+    )
+}
+
 // Series views jump between decisions and the linked media rows. Map a
 // bounded prefix on these short-lived readers. SQLite may decline the hint.
 pub(super) fn tune_reader(db: &Connection) {
@@ -648,6 +661,8 @@ fn group_covers(entries: &mut [SeriesEntry]) {
 pub fn overview_people(root: &Path, folder: &str, safe: bool) -> Result<Series, String> {
     let root = local_root(root)?;
     let (db, _guards) = open(&root)?;
+    db.busy_timeout(std::time::Duration::from_millis(350))
+        .map_err(super::listing_error)?;
     tune_reader(&db);
     let read = || -> rusqlite::Result<Series> {
         let db = db.unchecked_transaction()?;

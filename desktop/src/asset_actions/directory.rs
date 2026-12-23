@@ -1,5 +1,5 @@
 //! Project the existing series cards into grouped rows without duplicating artwork.
-use super::{rows, SeriesCard, SeriesHub, Trial};
+use super::{rows, Library, SeriesCard, SeriesHub, Trial};
 use crate::RosterRow;
 use slint::{ComponentHandle, Model, SharedString};
 use std::cell::RefCell;
@@ -8,7 +8,12 @@ use std::rc::Rc;
 
 pub(super) type Visits = Rc<RefCell<HashMap<SharedString, usize>>>;
 
-pub(super) fn attach(app: &Trial, visits: Visits) {
+pub(super) fn attach(
+    app: &Trial,
+    visits: Visits,
+    library: Rc<Library>,
+    references: crate::gallery::References,
+) {
     let hub = app.global::<SeriesHub>();
     hub.on_is_loved(|book, id| {
         serde_json::from_str::<Vec<String>>(&book)
@@ -27,6 +32,78 @@ pub(super) fn attach(app: &Trial, visits: Visits) {
             ids.push(id.to_string());
         }
         hub.set_loved(serde_json::to_string(&ids).unwrap().into());
+    });
+    hub.on_member_name(|members, id| {
+        members
+            .iter()
+            .find(|m| m.id == id)
+            .map(|m| m.name)
+            .unwrap_or_default()
+    });
+    let weak = app.as_weak();
+    hub.on_load_pairs(move || {
+        let Some(root) = library.root.clone() else {
+            return;
+        };
+        let app = weak.unwrap();
+        let hub = app.global::<SeriesHub>();
+        let mut q = crate::gallery::current_query(
+            &app,
+            &app.get_query(),
+            app.get_favorite(),
+            app.get_oldest(),
+            0,
+        );
+        q.series_snapshot = references.snapshot.lock().unwrap().clone();
+        let filter = q.series_filter.clone();
+        let safe = q.safe_only;
+        let owner = q.folder_id.clone();
+        hub.set_pair_busy(true);
+        hub.set_pairs(Default::default());
+        hub.set_pair_error(false);
+        let ticket = hub.get_pair_ticket().wrapping_add(1);
+        hub.set_pair_ticket(ticket);
+        let view = app.as_weak();
+        std::thread::spawn(move || {
+            let counts = crate::library::group_pictures(&root, q);
+            let _ = view.upgrade_in_event_loop(move |app| {
+                let hub = app.global::<SeriesHub>();
+                if !hub.get_pair_menu()
+                    || hub.get_pair_ticket() != ticket
+                    || app.get_folder_id() != owner
+                    || hub.get_filter() != filter
+                    || app.get_safe_only() != safe
+                    || app.get_private_mode()
+                {
+                    return;
+                }
+                hub.set_pair_busy(false);
+                let Ok(counts) = counts else {
+                    hub.set_pair_error(true);
+                    return;
+                };
+                let mut members = hub
+                    .get_members()
+                    .iter()
+                    .map(|m| (m.id.clone(), m))
+                    .collect::<HashMap<_, _>>();
+                let context =
+                    (hub.get_dialog() == "person-actions").then(|| hub.get_pair_person().id);
+                let mut list = counts
+                    .into_iter()
+                    .filter_map(|(id, count)| {
+                        if context.as_ref().is_some_and(|wanted| wanted.as_str() != id) {
+                            return None;
+                        }
+                        let mut member = members.remove(&SharedString::from(id.as_str()))?;
+                        member.count = count;
+                        Some(member)
+                    })
+                    .collect::<Vec<_>>();
+                list.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
+                hub.set_pairs(rows(list.into_iter()));
+            });
+        });
     });
     let weak = app.as_weak();
     hub.on_filter_pair(move |id| {

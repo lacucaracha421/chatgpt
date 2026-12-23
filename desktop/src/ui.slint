@@ -67,7 +67,7 @@ import { ArtistSource, ArtistLink, StyleImage, ArtistHub, ArtistStrip, ArtistDia
 import { ViewerActions, ViewerLine } from "viewer_actions.slint";
 export { ArtistSource, ArtistLink, StyleImage, ArtistHub, ViewerActions, ViewerLine }
 import { AssetActions, AssetBar, AssetMenu, AssetDialog } from "asset_actions.slint";
-import { SeriesHub, SeriesCard, SeriesOption, RosterRow, SeriesShelf, SeriesDialog, SeriesToolbar, SeriesMenu } from "series.slint";
+import { SeriesHub, SeriesCard, SeriesOption, RosterRow, SeriesShelf, SeriesDialog, SeriesToolbar, SeriesMenu, GroupPictures } from "series.slint";
 export { SeriesHub, SeriesCard, SeriesOption, RosterRow }
 import { People } from "people.slint";
 import { FolderShelf } from "folder_shelf.slint";
@@ -2067,12 +2067,12 @@ export component Trial inherits Window {
         scroll-event(e) => { root.wheel(-e.delta-y); return accept; }
     }
     folder-shelf := FolderShelf {
-        visible:!series-shelf.visible;
+        visible:!series-shelf.visible && !SeriesHub.overview-pending;
         slide: self.has-children ? root.shelf-slide : 0px;
         toggle(open) => {root.toggle-shelf(open);}
         x: grid.x; y: tag-bar.y + (root.show-tag ? tag-bar.height : 0px); width: grid.width;
         folders: root.folders;
-        selected: root.grid-visible && root.area == 0 && !root.in-series && !root.private-mode ? root.folder-id : "";
+        selected: root.grid-visible && root.area == 0 && !root.in-series && !root.private-mode && !SeriesHub.overview-pending ? root.folder-id : "";
         safe-only: root.safe-only; available: !root.loading && !root.folder-saving;
         editable: root.allow-asset-edit;
         direct-only: root.direct-only;
@@ -2092,7 +2092,7 @@ export component Trial inherits Window {
         shortcut(e)=>{root.nav-key(e)}
     }
     series-shelf := SeriesShelf {
-        visible: root.grid-visible && (root.in-series || (root.area==0 && SeriesHub.cross)) && !root.private-mode;
+        visible: root.grid-visible && (root.in-series || (root.area==0 && (SeriesHub.cross || SeriesHub.retain-shelf))) && !root.private-mode;
         slide: self.visible ? root.shelf-slide : 0px;
         toggle(open) => {root.toggle-shelf(open);}
         folders:root.folders; matching:root.shown-total;
@@ -2348,7 +2348,11 @@ export component Trial inherits Window {
         command(op) => {root.asset-command(op,-1);}
         shortcut(e) => {root.nav-key(e)}
     }
-    private property <bool> people-visible: series-shelf.visible && SeriesHub.directory && current < 0;
+    // Keep the outgoing directory mounted until the destination shelf and page agree.
+    private property <bool> leaving-people: SeriesHub.departing.length>0 && (loading ||
+        (in-series && series-loading && SeriesHub.current.id=="")) && grid-visible && !private-mode && current<0;
+    changed leaving-people => {if !leaving-people {SeriesHub.departing=[];keys.focus();}}
+    private property <bool> people-visible: leaving-people || (series-shelf.visible && SeriesHub.directory && current < 0);
     changed people-visible => {if !people-visible {SeriesHub.directory=false;}}
     if root.people-visible: People {
         pictures:root.shown-total;
@@ -2356,6 +2360,10 @@ export component Trial inherits Window {
         close=>{SeriesHub.directory=false;keys.focus();}
         search=>{root.open-find();}
         privacy=>{root.toggle-privacy();}
+    }
+    if root.leaving-people: TouchArea {
+        x:grid.x;y:folder-shelf.y;width:grid.width;height:parent.height - self.y;
+        scroll-event(e)=>{return accept;}
     }
     if root.peeking: Rectangle {
         x: grid.x; y: grid.y; width: grid.width; height: grid.height;
@@ -3092,7 +3100,11 @@ export component Trial inherits Window {
     if Organizer.mode!="" && Organizer.mode!="preview" && !root.private-mode: OrganizerDialog {
         privacy=>{root.toggle-privacy();}
     }
-    if SeriesHub.popover && !root.private-mode: SeriesMenu {
+    if SeriesHub.pair-menu && !root.private-mode: GroupPictures {
+        finished=>{keys.focus();}
+        privacy=>{root.toggle-privacy();}
+    }
+    if SeriesHub.popover && !SeriesHub.pair-menu && !root.private-mode: SeriesMenu {
         finished=>{keys.focus();}
         unfold=>{series-shelf.unfold();}
         privacy=>{root.toggle-privacy();}

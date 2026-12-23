@@ -409,6 +409,51 @@ fn publish_shelf(app: &Trial, st: &State, prior: &Series) {
     ui.set_art_revision(ui.get_art_revision().wrapping_add(1));
 }
 
+fn reset_shelf(app: &Trial, registered: bool) {
+    let ui = app.global::<SeriesHub>();
+    let id = app.get_folder_id();
+    ui.set_cross(false);
+    ui.set_together(Default::default());
+    ui.set_filter(if registered { "all" } else { "" }.into());
+    ui.set_cards(Default::default());
+    ui.set_members(Default::default());
+    ui.set_folder_ids(Default::default());
+    ui.set_member_count(0);
+    ui.set_confirm_count(-1);
+    ui.set_has_extras(false);
+    ui.set_show_proposals(false);
+    ui.set_groups(Default::default());
+    ui.set_refs(Default::default());
+    ui.set_current(Default::default());
+    ui.set_group_name(Default::default());
+    ui.set_target(Default::default());
+    ui.set_hero(Default::default());
+    ui.set_total(
+        app.get_folders()
+            .iter()
+            .find(|f| f.id == id)
+            .map_or(-1, |f| f.count),
+    );
+    ui.set_extras(-1);
+    ui.set_confirmed(-1);
+    ui.set_estimated(-1);
+    ui.set_can_undo(false);
+    ui.set_unclassified(-1);
+    ui.set_needs_review(0);
+    ui.set_excluded(0);
+    ui.set_editable(false);
+}
+
+fn publish_overview(app: &Trial, st: &mut State, data: Series) {
+    let ui = app.global::<SeriesHub>();
+    st.data = data;
+    ui.set_name(app.get_folder_name());
+    ui.set_member_count(st.data.entries.len() as i32);
+    ui.set_cards(rows(st.data.entries.iter().map(card)));
+    ui.set_cross(!st.data.entries.is_empty());
+    ui.set_art_revision(ui.get_art_revision().wrapping_add(1));
+}
+
 fn sync(
     app: &Trial,
     library: &Rc<Library>,
@@ -428,18 +473,22 @@ fn sync(
     let mut st = shared.borrow_mut();
     // The overview and its thumbnails must describe the same subtree, even
     // when entering a series parent through the search palette.
-    if !registered && app.get_area() == 0 && !id.is_empty() && app.get_direct_only() {
+    let mut parent_series = false;
+    if !registered && app.get_area() == 0 && !id.is_empty() {
         let folders = app.get_folders();
         let mut branch = folders.iter().skip_while(|f| f.id != id);
         if let Some(parent) = branch.next() {
-            if branch
+            parent_series = branch
                 .take_while(|f| f.depth > parent.depth)
-                .any(|f| f.series)
-            {
+                .any(|f| f.series);
+            if parent_series {
                 app.set_direct_only(false);
             }
         }
     }
+    let retained = ui.get_retain_shelf();
+    ui.set_overview_pending(false);
+    ui.set_retain_shelf(false);
     let same = registered && st.owner == id.as_str() && safe == st.safe;
     let requested = ui.get_requested();
     ui.set_requested(Default::default());
@@ -448,8 +497,12 @@ fn sync(
         // gallery page is ready. A later click can supersede this request.
         return requested;
     }
-    let overview = (!registered && app.get_area() == 0).then(|| id.to_string());
+    let overview = (!registered
+        && app.get_area() == 0
+        && (id.is_empty() || parent_series || !app.get_folders_ready()))
+    .then(|| id.to_string());
     if !registered
+        && !retained
         && st.owner.is_empty()
         && st.overview == overview
         && safe == st.safe
@@ -458,10 +511,15 @@ fn sync(
     {
         return Default::default();
     }
+    // A parent may use either shelf. Keep the current strip until the gallery
+    // worker can commit the new people and pictures in one event-loop turn.
+    let pending = overview.as_ref().is_some_and(|folder| !folder.is_empty());
+    let retain = pending && safe == st.safe && (retained || ui.get_cross() || !st.owner.is_empty());
+    ui.set_overview_pending(pending);
+    ui.set_retain_shelf(retain);
     st.overview.clone_from(&overview);
     if !same {
         ui.set_directory(false);
-        ui.set_cross(false);
     }
     let classification = library::SeriesSnapshot::default();
     *snapshot.lock().unwrap() = classification.clone();
@@ -493,35 +551,9 @@ fn sync(
         app.set_series_id(st.owner.as_str().into());
         ui.set_series_key(st.owner.as_str().into());
         st.preview = Default::default();
-        ui.set_together(Default::default());
-        ui.set_filter(if registered { "all" } else { "" }.into());
-        ui.set_cards(Default::default());
-        ui.set_members(Default::default());
-        ui.set_folder_ids(Default::default());
-        ui.set_member_count(0);
-        ui.set_confirm_count(-1);
-        ui.set_has_extras(false);
-        ui.set_show_proposals(false);
-        ui.set_groups(Default::default());
-        ui.set_refs(Default::default());
-        ui.set_current(Default::default());
-        ui.set_group_name(Default::default());
-        ui.set_target(Default::default());
-        ui.set_hero(Default::default());
-        ui.set_total(
-            app.get_folders()
-                .iter()
-                .find(|f| f.id == id)
-                .map_or(-1, |f| f.count),
-        );
-        ui.set_extras(-1);
-        ui.set_confirmed(-1);
-        ui.set_estimated(-1);
-        ui.set_can_undo(false);
-        ui.set_unclassified(-1);
-        ui.set_needs_review(0);
-        ui.set_excluded(0);
-        ui.set_editable(false);
+        if !retain {
+            reset_shelf(app, registered);
+        }
     }
     if registered && !requested.is_empty() {
         if ui.get_filter() != requested {
@@ -534,6 +566,11 @@ fn sync(
     if registered && !same {
         ui.set_editable(app.get_allow_asset_edit() && !safe);
     }
+    if pending {
+        return Default::default();
+    }
+    // All Assets has no fallback folder strip. Keep its larger directory
+    // independent so the initial application page need not wait for it.
     if let Some(folder) = overview {
         let weak = app.as_weak();
         let state = shared.clone();
@@ -549,13 +586,7 @@ fn sync(
             {
                 return;
             }
-            let ui = app.global::<SeriesHub>();
-            st.data = data;
-            ui.set_name(app.get_folder_name());
-            ui.set_member_count(st.data.entries.len() as i32);
-            ui.set_cards(rows(st.data.entries.iter().map(card)));
-            ui.set_cross(true);
-            ui.set_art_revision(ui.get_art_revision().wrapping_add(1));
+            publish_overview(&app, &mut st, data);
         })
         .unwrap();
         return Default::default();
@@ -1197,27 +1228,38 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
         ui.invoke_ask("selection".into());
     });
     let (weak, state) = (app.as_weak(), shared.clone());
+    let overview = references.overview.clone();
     app.on_display_series(move |filter| {
         let app = weak.unwrap();
         let ui = app.global::<SeriesHub>();
-        if !filter.is_empty() && ui.get_filter() != filter {
-            if ui.get_filter() != filter {
-                ui.set_together(Default::default());
+        if let Some(data) = overview.lock().unwrap().take() {
+            if ui.get_retain_shelf() {
+                reset_shelf(&app, false);
             }
+            ui.set_retain_shelf(false);
+            ui.set_overview_pending(false);
+            publish_overview(&app, &mut state.borrow_mut(), data);
+        } else if !filter.is_empty() && ui.get_filter() != filter {
+            ui.set_together(Default::default());
             ui.set_filter(filter);
             present(&app, &state.borrow());
         }
     });
     let weak = app.as_weak();
     let visits = directory::Visits::default();
-    directory::attach(app, visits.clone());
+    directory::attach(app, visits.clone(), library.clone(), references.clone());
     ui.on_select(move |kind, id| {
         let app = weak.unwrap();
-        app.global::<SeriesHub>().set_directory(false);
+        let hub = app.global::<SeriesHub>();
+        if app.get_loading() || app.get_private_mode() {
+            return;
+        }
+        let leaving = hub
+            .get_directory()
+            .then(|| (hub.get_cards(), hub.get_member_count()));
         if kind == "character" {
             *visits.borrow_mut().entry(id.clone()).or_default() += 1;
         }
-        let hub = app.global::<SeriesHub>();
         if hub.get_cross() {
             let owner = if kind == "group" {
                 id.clone()
@@ -1238,6 +1280,13 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
             }
         } else {
             select(&app, &kind, &id);
+        }
+        if let Some((cards, count)) = leaving {
+            if app.get_loading() {
+                hub.set_departing_count(count);
+                hub.set_departing(cards);
+            }
+            hub.set_directory(false);
         }
     });
     let weak = app.as_weak();

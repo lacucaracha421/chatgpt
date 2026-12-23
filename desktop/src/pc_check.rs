@@ -2756,6 +2756,8 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         .find(|f| f.id == parent.id)
         .unwrap();
     app.invoke_visit(2, branch.id, branch.name);
+    assert!(hub.get_overview_pending() && hub.get_retain_shelf());
+    capture(app, &folder.join("parent-transition.jpg"));
     wait_for(app, "all pictures under the parent series folder", || {
         arrived() && hub.get_cross() && hub.get_cards().iter().any(|c| c.owner_id == other_series)
     })
@@ -2779,11 +2781,75 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     hub.set_directory(true);
     capture(app, &folder.join("all-people.jpg"));
     hub.invoke_select("character".into(), first.id.clone());
+    assert!(hub.get_departing().row_count() > 0);
+    capture(app, &folder.join("people-transition.jpg"));
     wait_for(app, "open character from all assets", arrived).await;
     assert_eq!(app.get_series_id(), id);
     assert_eq!(hub.get_current().id, first.id);
     delay(260).await;
+    assert_eq!(hub.get_departing().row_count(), 0);
     capture(app, &folder.join("character-location.jpg"));
+
+    // A group picture has multiple accepted memberships, not shared references.
+    let source = hub.get_members().iter().find(|m| m.name == "새별").unwrap();
+    let partner = hub.get_members().iter().find(|m| m.name == "여울").unwrap();
+    assert_ne!(partner.group_id, hub.get_current().group_id);
+    for target in [&first.id, &partner.id] {
+        let added = review_db
+            .execute(
+                "INSERT INTO character_decisions(target_id,asset_id,source_asset_id,asset_hash,
+                    decision,target_fingerprint,reference_snapshot,created_at)
+                 SELECT ?1,a.id,a.id,a.content_hash,'accepted','fixture','[]','2026-12-01'
+                 FROM character_relations r JOIN assets a ON a.id=r.asset_id
+                 WHERE r.target_id=?2 LIMIT 1",
+                [target.as_str(), source.id.as_str()],
+            )
+            .unwrap();
+        assert_eq!(added, 1);
+    }
+    app.invoke_reload_assets();
+    wait_for(app, "group picture memberships", arrived).await;
+    assert_eq!(hub.get_current().id, first.id);
+    let total = app.get_total();
+    click(app.get_sidebar_width() + 328., 73.);
+    assert!(hub.get_pair_menu());
+    wait_for(app, "group pictures", || !hub.get_pair_busy()).await;
+    assert!(!hub.get_pair_error());
+    capture(app, &folder.join("group-pictures.jpg"));
+    let pos = hub
+        .get_pairs()
+        .iter()
+        .position(|m| m.id == partner.id)
+        .unwrap();
+    let expected = hub.get_pairs().row_data(pos).unwrap().count;
+    assert!(expected > 0 && expected < total);
+    for _ in 0..=pos {
+        press(app, Key::DownArrow);
+    }
+    press(app, Key::Return);
+    wait_for(app, "apply group pictures", arrived).await;
+    assert_eq!(hub.get_together(), partner.id);
+    assert_eq!(app.get_total(), expected);
+    capture(app, &folder.join("group-pictures-filter.jpg"));
+    click(app.get_sidebar_width() + 548., 73.);
+    wait_for(app, "clear group pictures", arrived).await;
+    assert!(hub.get_together().is_empty());
+    assert_eq!(app.get_total(), total);
+    super::desktop_check::click(
+        app,
+        card_x(&source.id) + 36.,
+        130.,
+        slint::platform::PointerEventButton::Right,
+    );
+    wait_for(app, "person context menu", || {
+        hub.get_pair_menu() && !hub.get_pair_busy()
+    })
+    .await;
+    assert_eq!(hub.get_pairs().row_data(0).unwrap().id, source.id);
+    capture(app, &folder.join("group-pictures-context.jpg"));
+    press(app, Key::Escape);
+    assert!(!hub.get_pair_menu() && hub.get_together().is_empty());
+    println!("Cross-group picture counts, apply, clear and person context menu passed");
     app.set_preferred_info(false);
     app.set_info_open(false);
     println!("Ctrl+Q character paths, exact galleries, group, Back and Extras passed");

@@ -104,6 +104,7 @@ fn remap<K: std::hash::Hash + Eq>(
 pub(crate) struct References {
     pub items: Arc<Mutex<Vec<library::Item>>>,
     pub snapshot: Arc<Mutex<library::SeriesSnapshot>>,
+    pub overview: Arc<Mutex<Option<library::Series>>>,
 }
 
 type FirstPaint = Vec<(usize, slint::SharedPixelBuffer<slint::Rgb8Pixel>)>;
@@ -900,6 +901,15 @@ pub fn library_session(app: &Trial, root: PathBuf, interactive: bool) {
         let target = (query.area == 4)
             .then(|| app.get_open_preview().to_string())
             .filter(|s| !s.is_empty());
+        let overview = app
+            .global::<crate::SeriesHub>()
+            .get_overview_pending()
+            .then(|| {
+                let root = root.clone();
+                let folder = query.folder_id.clone();
+                let safe = query.safe_only;
+                std::thread::spawn(move || library::overview_people(&root, &folder, safe))
+            });
         std::thread::spawn(move || {
             let mut result = library::reload(&root, &query, loaded, series_total);
             if let Some(id) = target {
@@ -915,6 +925,13 @@ pub fn library_session(app: &Trial, root: PathBuf, interactive: bool) {
                 .as_ref()
                 .map(|p| first_paint(p, limit, &ready))
                 .unwrap_or_default();
+            let overview = overview.map(|handle| {
+                // A failed listing must remain retryable even while the catalog is locked.
+                if result.is_err() {
+                    return library::Series::default();
+                }
+                handle.join().ok().and_then(Result::ok).unwrap_or_default()
+            });
             let _ = weak.upgrade_in_event_loop(move |app| {
                 // Folder clicks remain available while SQLite is reading.
                 // Discard the superseded page (including a late failure) and
@@ -958,7 +975,16 @@ pub fn library_session(app: &Trial, root: PathBuf, interactive: bool) {
                 if epoch != app.get_preview_epoch() || query.safe_only != app.get_safe_only() {
                     initial.clear();
                 }
-                if !requested.is_empty() {
+                if let Some(data) = overview {
+                    *references.overview.lock().unwrap() = Some(
+                        if query.safe_only == app.get_safe_only() && !app.get_private_mode() {
+                            data
+                        } else {
+                            Default::default()
+                        },
+                    );
+                    app.invoke_display_series(Default::default());
+                } else if !requested.is_empty() {
                     app.invoke_display_series(requested);
                 }
                 app.set_matching_count(page.matching.unwrap_or(-1));
