@@ -257,6 +257,49 @@ fn apply(root: &Path, loc: &mut Location, job: Job) -> Result<Page, String> {
     load(&db, loc, out)
 }
 
+#[derive(Default)]
+struct FolderSummary {
+    images: i64,
+    videos: i64,
+    preview: Option<String>,
+}
+
+// Aggregate direct counts once per displayed root. Roll up path components
+// instead of issuing a recursive LIKE query for each individual folder card.
+fn folder_summaries(
+    db: &rusqlite::Connection,
+    root: &str,
+) -> Result<std::collections::HashMap<String, FolderSummary>, rusqlite::Error> {
+    let mut stmt = db.prepare(
+        "SELECT folder_rel_path, SUM(media_kind = 'image'), SUM(media_kind = 'video'),
+                MIN(CASE WHEN media_kind = 'image' THEN id END)
+         FROM archive_items WHERE root_id = ?1 AND missing_since IS NULL
+         GROUP BY folder_rel_path ORDER BY folder_rel_path",
+    )?;
+    let mut rows = stmt.query([root])?;
+    let mut counts = std::collections::HashMap::new();
+    while let Some(row) = rows.next()? {
+        let path: String = row.get(0)?;
+        let images: i64 = row.get(1)?;
+        let videos: i64 = row.get(2)?;
+        let preview: Option<String> = row.get(3)?;
+        let mut part = path.as_str();
+        while !part.is_empty() {
+            let entry = counts
+                .entry(part.to_string())
+                .or_insert_with(FolderSummary::default);
+            entry.images += images;
+            entry.videos += videos;
+            // A scan may have chosen a nested video even when an image is available.
+            if entry.preview.is_none() {
+                entry.preview.clone_from(&preview);
+            }
+            part = part.rsplit_once('/').map_or("", |(parent, _)| parent);
+        }
+    }
+    Ok(counts)
+}
+
 fn load(db: &rusqlite::Connection, loc: &mut Location, mut out: Page) -> Result<Page, String> {
     let roots = api::list_roots(db)?;
     out.empty = roots.is_empty();
@@ -388,13 +431,25 @@ fn load(db: &rusqlite::Connection, loc: &mut Location, mut out: Page) -> Result<
     }
     out.offline = !listing.root_accessible;
     if loc.page == 0 {
+        let mut counts = std::collections::HashMap::new();
         for f in listing.folders {
-            let count_text = format!("{}개", f.recursive_item_count);
+            let map = counts
+                .entry(f.root_id.clone())
+                .or_insert_with(|| folder_summaries(db, &f.root_id).ok());
+            let summary = map.as_ref().and_then(|m| m.get(&f.rel_path));
+            let count_text = match summary {
+                Some(s) => format!("이미지 {}  ·  영상 {}", s.images, s.videos),
+                None if f.recursive_item_count == 0 => "이미지 0  ·  영상 0".into(),
+                None => format!("{}개", f.recursive_item_count),
+            };
             out.rows.push(Row {
                 id: f.id,
                 root: f.root_id,
                 folder: Some(f.rel_path.clone()),
-                cover: f.cover_item_id.unwrap_or_default(),
+                cover: summary
+                    .and_then(|s| s.preview.clone())
+                    .or(f.cover_item_id)
+                    .unwrap_or_default(),
                 name: f.name,
                 meta: count_text.clone(),
                 size_text: count_text,
@@ -686,11 +741,15 @@ fn arrange(app: &Trial, session: Rc<RefCell<Session>>) {
                 let fcols = if compact {
                     (total_width / 224.).floor().max(1.) as usize
                 } else {
-                    (total_width / 158.).round().max(1.) as usize
+                    ((total_width / 248.).floor().max(1.) as usize).min(matching.len().max(1))
                 };
                 let fwidth = total_width / fcols as f32;
-                let row_h = if compact { 52. } else { fwidth };
-                let item_h = if compact { 46. } else { (fwidth - 7.).max(1.) };
+                let row_h = if compact {
+                    52.
+                } else {
+                    (fwidth * 0.42).clamp(148., 206.)
+                };
+                let item_h = row_h - 6.;
                 let cap = if expanded || !fquery.is_empty() {
                     matching.len()
                 } else {
@@ -761,11 +820,11 @@ fn arrange(app: &Trial, session: Rc<RefCell<Session>>) {
                     } else {
                         0.8
                     };
-                    (cell - 10.).max(1.) / ratio
+                    (cell - 6.).max(1.) / ratio
                 } else {
                     cell * 0.86
                 };
-                let height = art.round() + if ui.get_captions() { 55. } else { 10. };
+                let height = art.round() + if ui.get_captions() { 51. } else { 6. };
                 slots.push(ArchiveSlot {
                     column: col as i32,
                     x: col as f32 * cell,
@@ -773,7 +832,7 @@ fn arrange(app: &Trial, session: Rc<RefCell<Session>>) {
                     top: bottoms[col],
                     height,
                 });
-                bottoms[col] += height + 6.;
+                bottoms[col] += height;
             }
             ui.set_extent(bottoms.into_iter().fold(y_cursor, f32::max) + 20.);
         }

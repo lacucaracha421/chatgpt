@@ -61,6 +61,7 @@ The exchange and upload checks use generated data without live transports.
 | Selector | Behavior |
 | --- | --- |
 | `system` | Machine profile, idle timer, power saving and Windows tray |
+| `archive` | Folder previews, nested image and video counts, the viewer and recursive video filtering |
 | `picks` | Archive sources, exclusions and reset |
 | `activity`, `jobs` | Task controls, job history, local backup and exclusive optimization |
 | `issues`, `uploads` | Sync notices and local queue recovery |
@@ -563,6 +564,10 @@ Choose 서고 → 보기 설정 to switch between a photo wall with the original
 aspect ratios (비율 맞춤) and equal cells (격자). Use two to eight columns.
 파일명 표시 controls media captions. Folders always keep their names.
 The PC saves these three preferences separately from the asset grid.
+Folder cards show one preview and separate image and video counts including
+subfolders. Use 컴팩트 to reduce the space taken by folders or 접기 to hide
+the cards. Select a tag above the listing to filter it and select it again
+to clear the filter.
 
 Right-click a file or folder and choose 태그 편집. Check existing tags,
 clear ones to remove and enter additional names separated by commas.

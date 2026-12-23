@@ -46,6 +46,9 @@ pub(super) async fn check(app: &Trial, folder: &Path, case: &str) {
         owner
     });
     crate::pc_tools::attach(app, root.clone(), Rc::new(move || connected.clone()));
+    if case == "archive" {
+        return archive(app, folder, &root).await;
+    }
     if case == "picks" {
         return picks(app, folder, &root).await;
     }
@@ -229,6 +232,68 @@ async fn system(app: &Trial, folder: &Path) {
     ui.invoke_act("tray".into());
     assert!(!system::hide_on_close(app));
     println!("Machine profile, saving, recovery, Windows tray hide and restore passed");
+}
+
+async fn archive(app: &Trial, folder: &Path, root: &Path) {
+    use app_lib::archive as api;
+    let dir = folder.join("서고");
+    let nested = dir.join("풍경").join("바다");
+    fs::create_dir_all(&nested).unwrap();
+    image::RgbImage::from_pixel(128, 96, image::Rgb([60, 115, 133]))
+        .save(dir.join("풍경/하늘.png"))
+        .unwrap();
+    fs::copy(
+        std::env::current_exe()
+            .unwrap()
+            .with_file_name("gallery-clip.mp4"),
+        nested.join("물결.mp4"),
+    )
+    .unwrap();
+    for (i, (w, h)) in [(132, 96), (82, 128), (108, 112), (154, 76), (102, 98)]
+        .into_iter()
+        .enumerate()
+    {
+        image::RgbImage::from_fn(w, h, |x, y| {
+            image::Rgb([(x + 40) as u8, (y + 65) as u8, 100 + 26 * i as u8])
+        })
+        .save(dir.join(format!("빛 {i}.png")))
+        .unwrap();
+    }
+    let mut db = api::open_archive_db(root).unwrap();
+    let source = api::add_root(&db, &dir, Some("색과 풍경")).unwrap();
+    api::scan_root(&mut db, &source.id).unwrap();
+    drop(db);
+    crate::archive::attach(app, root.into(), Rc::new(|| None));
+    app.invoke_show_archive();
+    let ui = app.global::<crate::Archive>();
+    wait_for(app, "archive folder", || {
+        !ui.get_busy() && ui.get_tiles().row_count() == 6
+    })
+    .await;
+    let tile = ui.get_tiles().row_data(0).unwrap();
+    assert!(tile.folder && tile.meta.contains("이미지 1") && tile.meta.contains("영상 1"));
+    wait_for(app, "archive previews", || {
+        ui.get_tiles()
+            .iter()
+            .all(|tile| tile.cover.size().width > 0)
+    })
+    .await;
+    capture(app, &folder.join("archive.jpg"));
+    ui.invoke_view(1);
+    wait_for(app, "archive viewer", || ui.get_original().size().width > 0).await;
+    capture(app, &folder.join("archive-viewer.jpg"));
+    ui.invoke_view(-1);
+    ui.invoke_request("recursive".into(), -1, Default::default());
+    wait_for(app, "archive descendants", || {
+        !ui.get_busy() && ui.get_total() == 7
+    })
+    .await;
+    ui.invoke_request("media".into(), 2, Default::default());
+    wait_for(app, "archive videos", || {
+        !ui.get_busy() && ui.get_total() == 1
+    })
+    .await;
+    assert!(ui.get_tiles().row_data(0).unwrap().video);
 }
 
 async fn picks(app: &Trial, folder: &Path, root: &Path) {

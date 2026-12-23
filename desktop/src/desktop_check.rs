@@ -2621,15 +2621,12 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     .await;
     capture(app, &folder.join("archive.jpg"));
     assert!(ui.get_tiles().row_data(0).unwrap().folder);
-    let tile = ui.get_slots().row_data(0).unwrap();
-    assert_eq!(tile.height, 46.);
-    assert!(tile.width > tile.height);
-    ui.set_folder_mode(1);
-    delay(80).await;
-    let card_tile = ui.get_slots().row_data(0).unwrap();
-    assert_eq!(card_tile.width, card_tile.height);
+    let first_file = ui.get_slots().row_data(1).unwrap().top;
     ui.set_folder_mode(0);
-    delay(80).await;
+    wait("compact folders leave more room for files", || {
+        ui.get_slots().row_data(1).is_some_and(|s| s.top < first_file)
+    })
+    .await;
     ui.set_split_view(true);
     wait("archive split preview", || {
         ui.get_split_index() == 0 && !ui.get_split_busy()
@@ -2722,7 +2719,7 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     assert!(ui.get_tags().iter().any(|t| t.name == "풍경" && t.chosen));
     press(app, Key::Escape);
     assert!(ui.get_tag_mode().is_empty());
-    click(app, 290., 166., PointerEventButton::Left);
+    click(app, 290., 215., PointerEventButton::Left);
     wait("archive original", || ui.get_original().size().width > 0).await;
     capture(app, &folder.join("archive-image.jpg"));
     let right = app.get_view_width();
