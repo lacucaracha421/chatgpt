@@ -122,7 +122,7 @@ pub(super) fn attach(app: &Trial) {
     app.on_pack_shelves(|sections, columns, stride, spines| {
         let mut slots = Vec::new();
         let columns = columns.max(1);
-        let mut top = 16.;
+        let mut top = if spines { 42. } else { 16. };
         for (section, group) in sections.iter().enumerate() {
             if !spines && !group.label.is_empty() {
                 top += 52.;

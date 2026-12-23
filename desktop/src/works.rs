@@ -719,6 +719,7 @@ impl State {
         });
         app.set_work_counts(ModelRc::new(VecModel::from(counts.to_vec())));
         let rating = app.get_work_rating();
+        let status = app.get_work_status();
         let query = app.get_work_query().trim().to_lowercase();
         self.filtered.extend(
             self.works
@@ -730,6 +731,16 @@ impl State {
                     }
                     if show {
                         return w.showcase.is_some();
+                    }
+                    if !status.is_empty()
+                        && w.status
+                            != (if status == "none" {
+                                ""
+                            } else {
+                                status.as_str()
+                            })
+                    {
+                        return false;
                     }
                     if !query.is_empty()
                         && !w.title.to_lowercase().contains(&query)
@@ -779,6 +790,12 @@ impl State {
                 },
                 2 => b.created.cmp(&a.created),
                 3 => title(),
+                4 => match (a.score, b.score) {
+                    (Some(x), Some(y)) => y.total_cmp(&x),
+                    (None, None) => std::cmp::Ordering::Equal,
+                    (None, _) => return std::cmp::Ordering::Greater,
+                    (_, None) => return std::cmp::Ordering::Less,
+                },
                 _ => b.updated.cmp(&a.updated),
             };
             let order = if reverse { primary.reverse() } else { primary };
@@ -787,6 +804,21 @@ impl State {
         app.set_work_total(self.filtered.len() as i32);
         let groups = grouping::collect(&self.works, &mut self.filtered, app.get_work_group());
         app.set_work_sections(ModelRc::new(VecModel::from(groups)));
+        let active = self
+            .filtered
+            .iter()
+            .enumerate()
+            .filter(|(_, i)| {
+                !show
+                    && matches!(
+                        self.works[**i].status.as_str(),
+                        "playing" | "watching" | "collecting"
+                    )
+            })
+            .take(7)
+            .map(|(i, _)| i as i32)
+            .collect::<Vec<_>>();
+        app.set_active_works(ModelRc::new(VecModel::from(active)));
         let tiles = self
             .filtered
             .iter()
@@ -840,8 +872,13 @@ impl State {
         } else {
             Surface::Flat
         };
+        let pinned = app
+            .get_active_works()
+            .iter()
+            .map(|i| i as usize)
+            .collect::<Vec<_>>();
         self.active.retain(|i, (flag, loaded)| {
-            if visible.contains(i) {
+            if visible.contains(i) || pinned.contains(i) {
                 if surface > *loaded || surface == Surface::FullSpine && *loaded == Surface::Model {
                     flag.store(true, Ordering::Relaxed);
                     return false;
@@ -858,7 +895,7 @@ impl State {
             }
             false
         });
-        for index in visible {
+        for index in visible.chain(pinned) {
             if self.active.contains_key(&index) {
                 continue;
             }
@@ -1171,6 +1208,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, cache: Option<previews::Cache>
         data.works.clear();
         data.dates = Default::default();
         app.set_work_rows(Default::default());
+        app.set_active_works(Default::default());
         app.set_work_counts(Default::default());
         app.set_work_total(0);
         app.set_work_sections(Default::default());

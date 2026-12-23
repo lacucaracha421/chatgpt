@@ -108,7 +108,7 @@ export component VolumeStrip inherits Rectangle {
     in property <bool> reduced-motion;
     callback request(int,int);
     callback choose(int);
-    private property <length> pitch: clamp((self.height - 46px)*0.70 + 12px,78px,142px);
+    private property <length> pitch: clamp((self.height - 38px)*0.70 + 10px,72px,142px);
     private property <int> capacity: max(1,floor((self.width - 88px)/pitch));
     private property <int> limit: max(begin,end - capacity);
     private property <int> start;
@@ -137,11 +137,11 @@ export component VolumeStrip inherits Rectangle {
             private property <int> idx: root.first+i;
             private property <VolumeTile> tile: root.books[idx];
             private property <bool> current: root.selected == idx;
-            x: (root.width - root.pitch * root.count)/2 + i*root.pitch; width: root.pitch;
+            x: (root.limit > root.begin ? 44px : 14px) + i*root.pitch; width: root.pitch;
             height: root.height;
             Rectangle {
-                y: parent.current ? 6px : book-hit.has-hover ? 10px : 14px;
-                height: root.height - 46px; width: parent.width - 12px;
+                y: parent.current ? 2px : book-hit.has-hover ? 4px : 6px;
+                height: root.height - 38px; width: parent.width - 10px;
                 animate y { duration: root.reduced-motion ? 0ms : 140ms; easing: ease-out; }
                 if parent.tile.art.width > 0: Image {
                     source: root.books[root.first+i].art; image-fit: contain; width: parent.width; height: parent.height;

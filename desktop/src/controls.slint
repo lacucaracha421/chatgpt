@@ -1,4 +1,4 @@
-import { Graphite, SegmentTrack } from "graphite.slint";
+import { Studio, Graphite, SegmentTrack } from "graphite.slint";
 // One stationary rail for the asset grid, collection shelf and manga pages.
 export component ScrollRail inherits Rectangle {
     in property <length> offset;
@@ -134,11 +134,42 @@ export component WindowActions inherits Rectangle {
     }
 }
 
+export component StudioSelect inherits Action {
+    in property <[string]> choices;
+    in property <int> selected-index;
+    callback choose(int);
+    height: Studio.tool;
+    label: choices[selected-index]; icon-only: true;
+    background: self.highlighted ? Studio.up : Studio.panel;
+    border-radius: 8px;
+    Text {
+        x:10px; width:parent.width - 30px; vertical-alignment:center; overflow:elide;
+        text:root.label; color:Graphite.ink; font-size:13px; font-weight:550;
+    }
+    Path {
+        x:parent.width - 18px; width:10px; height:10px; stroke:Studio.dim; stroke-width:1.5px;
+        viewbox-width:12; viewbox-height:12; fill:transparent; commands:"M2 4L6 8L10 4";
+    }
+    trigger => { options.show(); }
+    options := PopupWindow {
+        y: root.height + 4px; width:max(root.width,138px); height:root.choices.length * 32px + 10px;
+        Rectangle {
+            background:Studio.up; border-radius:8px; border-color:Graphite.strong; border-width:1px;
+            for name[i] in root.choices: Action {
+                x:5px; y:5px + i * 32px; height:32px; width:parent.width - 10px;
+                label:name; active:i == root.selected-index; checkable:true;
+                trigger => { root.choose(i); options.close(); }
+            }
+        }
+    }
+}
+
 export component SearchFrame inherits Rectangle {
+    in property <bool> studio;
     in property <bool> editing;
-    height: Graphite.tool-height; background: Graphite.surface;
-    border-radius: Graphite.control-radius; border-width: 1px;
-    border-color: editing ? Graphite.focus : Graphite.border;
+    height: studio ? Studio.tool : Graphite.tool-height; background: studio ? Studio.panel : Graphite.surface;
+    border-radius: studio ? 8px : Graphite.control-radius; border-width: studio ? 2px : 1px;
+    border-color: editing ? Graphite.focus : studio ? transparent : Graphite.border;
     Path {
         x: 10px; width: 15px; height: 15px; viewbox-width: 16; viewbox-height: 16;
         stroke: Graphite.muted; stroke-width: 1.4px; fill: transparent;

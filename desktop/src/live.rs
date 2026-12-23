@@ -57,13 +57,17 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
         let window = app.window();
         super::scenario::capture(app, &folder.join("shelf.jpg"));
         window.dispatch_event(slint::platform::WindowEvent::PointerMoved {
-            position: slint::LogicalPosition::new(app.get_sidebar_width() + 58., 190.),
+            position: slint::LogicalPosition::new(app.get_workspace_rail() + 75., 190.),
         });
         delay(100).await;
         super::scenario::capture(app, &folder.join("hover.jpg"));
         let expected = app.get_work_rows().row_data(1).unwrap().id;
-        let groups = if app.get_work_sections().row_count() > 1 { 44. } else { 0. };
-        let y = 52. + groups + 16. + app.get_work_spine_height() + 35.;
+        let groups = if app.get_work_sections().row_count() > 1 {
+            40.
+        } else {
+            0.
+        };
+        let y = 60. + groups + 42. + app.get_work_spine_height() + 35.;
         super::desktop_check::click(
             app,
             app.get_view_width() - 54.,
@@ -444,7 +448,7 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
         // Projections are requested only in the model view.
         super::desktop_check::click(
             app,
-            app.get_view_width() - 266.,
+            app.get_work_modes_x() + app.get_work_mode_step() * 2.5,
             26.,
             slint::platform::PointerEventButton::Left,
         );

@@ -232,12 +232,12 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
     let category = app.get_work_category();
     app.invoke_show_works();
     app.invoke_choose_works(1);
-    crate::desktop_check::click(app, app.get_view_width() - 326., 26., Left);
+    crate::desktop_check::click(app, app.get_work_modes_x() + 16., 26., Left);
     wait_for(app, "editable bookcase", || {
         app.get_book_runs().iter().any(|r| r.tiles.row_count() > 0)
     })
     .await;
-    let x = app.get_sidebar_width() + 32.;
+    let x = app.get_workspace_rail() + 32.;
     let target = app.get_work_rows().row_data(0).unwrap().id;
     crate::desktop_check::click(app, x, 160., Right);
     assert!(app.get_work_menu());
@@ -267,7 +267,7 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
         !app.get_works_loading()
     })
     .await;
-    crate::desktop_check::click(app, 84., app.get_view_height() - 71., Left);
+    crate::desktop_check::click(app, 84., app.get_schedule_offset() + 288., Left);
     wait_for(app, "Kakao review list", || {
         ui.get_opened() && !ui.get_busy()
     })
@@ -311,7 +311,7 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
     app.invoke_show_works();
     app.invoke_choose_works(4);
     wait_for(app, "AV shelf", || !app.get_works_loading()).await;
-    crate::desktop_check::click(app, 812., 26., Left);
+    crate::desktop_check::click(app, app.get_work_modes_x() - 97., 26., Left);
     assert!(ui.get_opened() && ui.get_registering() && ui.get_manual());
     assert_eq!(ui.get_items().row_count(), 0);
     ui.set_draft_name("유리 온실".into());

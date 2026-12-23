@@ -73,6 +73,8 @@ struct Page {
     name: String,
     root_path: String,
     total: i64,
+    overview_images: i64,
+    overview_videos: i64,
     pages: i32,
     empty: bool,
     offline: bool,
@@ -374,6 +376,8 @@ fn load(db: &rusqlite::Connection, loc: &mut Location, mut out: Page) -> Result<
         {
             let mut totals = folder_summaries(db, &r.id).map_err(|e| e.to_string())?;
             let summary = totals.remove("").unwrap_or_default();
+            out.overview_images += summary.images;
+            out.overview_videos += summary.videos;
             out.rows.push(Row {
                 root: r.id.clone(),
                 folder: Some(String::new()),
@@ -725,6 +729,8 @@ fn publish(ui: &Archive, s: &Session, covers: &std::collections::HashMap<String,
     ui.set_recent(loc.place.scope == "recent");
     ui.set_history(!s.history.is_empty());
     ui.set_total(p.total as i32);
+    ui.set_overview_images(p.overview_images as i32);
+    ui.set_overview_videos(p.overview_videos as i32);
     ui.set_empty(p.empty);
     ui.set_offline(p.offline);
     ui.set_pages(p.pages);
@@ -800,7 +806,11 @@ fn arrange(app: &Trial, session: Rc<RefCell<Session>>) {
                 })
                 .collect();
             ui.set_filtered_folders(matching.len() as i32);
-            y_cursor = 36.;
+            y_cursor = if ui.get_overview() && folder_count <= 4 {
+                16.
+            } else {
+                36.
+            };
             if folder_mode == 2 {
                 // Collapsed folder band
                 for _ in 0..folder_count {
@@ -817,11 +827,7 @@ fn arrange(app: &Trial, session: Rc<RefCell<Session>>) {
                     ((total_width / 248.).floor().max(1.) as usize).min(matching.len().max(1))
                 };
                 let fwidth = total_width / fcols as f32;
-                let row_h = if compact {
-                    52.
-                } else {
-                    (fwidth * 0.32).clamp(128., 166.)
-                };
+                let row_h = if compact { 52. } else { 148. };
                 let item_h = row_h - 6.;
                 let cap = if expanded || !fquery.is_empty() {
                     matching.len()

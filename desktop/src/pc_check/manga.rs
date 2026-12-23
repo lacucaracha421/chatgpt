@@ -437,7 +437,7 @@ async fn local(app: &Trial, folder: &Path, main: &rusqlite::Connection) {
     capture(app, &folder.join("local-continue.jpg"));
     crate::desktop_check::click(
         app,
-        app.get_sidebar_width() + 74.,
+        app.get_workspace_rail() + 74.,
         165.,
         slint::platform::PointerEventButton::Left,
     );

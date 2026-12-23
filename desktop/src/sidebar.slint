@@ -1,5 +1,5 @@
 import { TransferTarget } from "transfer.slint";
-import { Graphite } from "graphite.slint";
+import { Graphite, Studio } from "graphite.slint";
 import { FolderGlyph } from "series_icon.slint";
 export { FolderGlyph }
 
@@ -38,6 +38,7 @@ component NavButton inherits Rectangle {
     in property <bool> selected;
     in property <color> hover: Graphite.hover;
     in property <color> resting: transparent;
+    in property <color> selected-fill: Graphite.selected;
     callback activate();
     callback shortcut(KeyEvent) -> EventResult;
     forward-focus: keys;
@@ -49,7 +50,7 @@ component NavButton inherits Rectangle {
     border-radius: Graphite.control-radius;
     border-width: 2px;
     border-color: (keys.has-focus || focus-ring) && enabled ? Graphite.focus : transparent;
-    background: selected ? Graphite.selected : !enabled ? resting : hit.pressed ? Graphite.pressed : hit.has-hover ? hover : resting;
+    background: selected ? selected-fill : !enabled ? resting : hit.pressed ? Graphite.pressed : hit.has-hover ? hover : resting;
     @children
     hit := TouchArea {
         enabled: root.interactive;
@@ -161,7 +162,9 @@ export component Sidebar inherits Rectangle {
     callback toggled();
     callback shortcut(KeyEvent) -> EventResult;
 
-    width: collapsed ? 52px : expanded-width;
+    private property <bool> studio: !notes && (works || comics || archive);
+    private property <length> extra: !studio ? 0px : archive ? 84px : 22px;
+    width: collapsed ? (studio ? 60px : 52px) : expanded-width + extra;
     clip: true;
     background: Graphite.sidebar;
     private property <length> inner: self.width - 17px;
@@ -181,19 +184,20 @@ export component Sidebar inherits Rectangle {
         toggled();
     }
 
-    if !root.collapsed: Image {
+    if !root.collapsed && !root.studio: Image {
         x: 15px; y: 14px; width: 24px; height: 24px;
         source: @image-url("../../_tools/app/src-tauri/icons/128x128.png");
         image-fit: contain;
     }
     if !root.collapsed: Text {
-        x: 46px; y: 0px; height: Graphite.title-height; width: root.width - 95px;
-        text: "Lakomics"; font-size: Graphite.heading; font-weight: 680; letter-spacing: -0.4px;
+        x: root.studio ? 20px : 46px; y: 0px; height: root.studio ? Studio.bar : Graphite.title-height;
+        width: root.width - (root.studio ? 142px : 95px); overflow: elide;
+        text: "Lakomics"; font-size: root.studio ? 17px : Graphite.heading; font-weight: 680; letter-spacing: -0.4px;
         color: Graphite.ink; vertical-alignment: center;
     }
     if !root.collapsed: NavButton {
         label: "사이드바 숨기기";
-        x: root.width - 43px; y: 11px; width: 30px; height: 30px;
+        x: root.width - 43px; y: root.studio ? 15px : 11px; width: 30px; height: 30px;
         Glyph {
             width: 17px; height: 17px; stroke: Graphite.muted;
             commands: "M5 4.5H19Q21 4.5 21 6.5V17.5Q21 19.5 19 19.5H5Q3 19.5 3 17.5V6.5Q3 4.5 5 4.5ZM9 4.5V19.5M16.5 9 13.5 12l3 3";
@@ -214,8 +218,10 @@ export component Sidebar inherits Rectangle {
     }
     NavButton {
         visible:!root.asset-tools;
-        x: 12px; y: 56px; width: root.inner - 8px; height: 30px;
-        label: "통합 검색"; enabled: root.available; busy: root.loading; resting: Graphite.ink.with-alpha(0.05); hover: Graphite.selected;
+        x: root.studio && !root.collapsed ? root.width - 72px : 12px;
+        y: root.studio ? (root.collapsed ? 208px : 15px) : 56px;
+        width: root.studio && !root.collapsed ? 28px : root.inner - 8px; height: 30px;
+        label: "통합 검색"; enabled: root.available; busy: root.loading; resting: root.studio ? transparent : Graphite.ink.with-alpha(0.05); hover: Graphite.selected;
         activate => { root.search(); }
         shortcut(e) => {root.shortcut(e)}
         Glyph {
@@ -223,8 +229,8 @@ export component Sidebar inherits Rectangle {
             width: 14px; height: 14px; stroke: Graphite.muted;
             commands: "m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z";
         }
-        if !root.collapsed: Text { x: 30px; text: "통합 검색"; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; }
-        if !root.collapsed: Text { x: parent.width - 54px; width: 46px; text: "Ctrl Q"; color: Graphite.muted; font-size: Graphite.caption; horizontal-alignment: right; vertical-alignment: center; }
+        if !root.studio && !root.collapsed: Text { x: 30px; text: "통합 검색"; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; }
+        if !root.studio && !root.collapsed: Text { x: parent.width - 54px; width: 46px; text: "Ctrl Q"; color: Graphite.muted; font-size: Graphite.caption; horizontal-alignment: right; vertical-alignment: center; }
     }
 
     for entry[index] in [
@@ -234,25 +240,38 @@ export component Sidebar inherits Rectangle {
         { name: "망가", icon: "M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" },
         { name: "서고", icon: "m20.25 7.5-.625 10.632a2.25 2.25 0 0 1-2.247 2.118H6.622a2.25 2.25 0 0 1-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z" }
     ]: NavButton {
-        x: 8px + (root.collapsed ? 0px : index * (root.area-width + 2px));
-        y: root.area-start + (root.collapsed ? index * 34px : 0px);
-        height: root.area-height; width: root.area-width;
+        private property <bool> tab: root.studio && index >= 2;
+        x: tab ? 10px : root.studio ? (root.collapsed ? 10px : root.width - 128px + index * 28px)
+            : 8px + (root.collapsed ? 0px : index * (root.area-width + 2px));
+        y: tab ? Studio.bar + (index - 2) * 44px : root.studio ? (root.collapsed ? 246px + index * 36px : 15px)
+            : root.area-start + (root.collapsed ? index * 34px : 0px);
+        height: tab ? 42px : root.studio ? 30px : root.area-height;
+        width: tab ? root.width - 20px : root.studio ? (root.collapsed ? 40px : 28px) : root.area-width;
+        selected-fill: tab ? Graphite.ink : Graphite.selected;
+        border-radius: tab ? 8px : Graphite.control-radius;
         label: entry.name; selected: !root.notes && (root.archive ? index == 4 : root.comics ? index == 3 : root.works ? index == 2 : root.home ? index == 0 : index == 1); enabled: (index < 4 || root.archive-available) && root.available; busy: root.loading;
         accessible-item-selectable: true; accessible-item-selected: self.selected;
         activate => { root.workspace(index); }
         shortcut(e) => {root.shortcut(e)}
         Glyph {
-            y: root.show-areas ? 5.5px : 7px; width: 18px; height: 18px;
-            commands: entry.icon; stroke: parent.selected ? Graphite.ink : Graphite.secondary;
+            x: parent.tab ? 11px : (parent.width - self.width) / 2;
+            y: root.studio ? (parent.height - self.height) / 2 : root.show-areas ? 5.5px : 7px;
+            width: root.studio && !parent.tab ? 16px : 18px; height: self.width;
+            commands: entry.icon; stroke: parent.tab && parent.selected ? Graphite.bg : root.studio ? Studio.dim : parent.selected ? Graphite.ink : Graphite.secondary;
             stroke-width: parent.selected ? 1.45px : 1.2px;
         }
-        if root.show-areas: Text {
+        if tab && !root.collapsed: Text {
+            x:41px; width:parent.width - 52px; text:entry.name;
+            font-size:16px; font-weight:700; vertical-alignment:center;
+            color:parent.selected ? Graphite.bg : Studio.dim;
+        }
+        if !root.studio && root.show-areas: Text {
             y: 26.5px; height: 14px; text: entry.name;
             font-size: Graphite.caption; font-weight: parent.selected ? 650 : 450;
             color: parent.selected ? Graphite.ink : Graphite.secondary; horizontal-alignment: center; vertical-alignment: center;
         }
     }
-    Rectangle { x: 8px; y: root.divider; width: root.inner; height: 1px; background: Graphite.strong; }
+    if !root.studio: Rectangle { x: 8px; y: root.divider; width: root.inner; height: 1px; background: Graphite.strong; }
     Rectangle {
         visible: !root.collapsed && !root.home && !root.works && !root.comics && !root.archive;
         y: root.divider + 9px; height: 71px;
@@ -291,11 +310,11 @@ export component Sidebar inherits Rectangle {
     }
     content := Rectangle {
         visible: !root.collapsed;
-        x: 0px; y: root.divider + (root.home || root.works || root.comics || root.archive ? 9px : 89px);
+        x: 0px; y: root.studio ? 208px : root.divider + (root.home || root.works || root.comics || root.archive ? 9px : 89px);
         height: root.foot - self.y; width: root.width; clip: true;
         @children
     }
-    Rectangle { x: 8px; y: root.foot; width: root.inner; height: 1px; background: Graphite.strong; }
+    if !root.studio: Rectangle { x: 8px; y: root.foot; width: root.inner; height: 1px; background: Graphite.strong; }
     for entry[index] in [
         { name: "메모", icon: "M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" },
         { name: "전송", icon: "M7.5 21 3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" },
@@ -325,7 +344,7 @@ export component Sidebar inherits Rectangle {
     Rectangle {
         width: resize-keys.has-focus || grip.pressed ? 2px : 1px;
         x: parent.width - self.width;
-        background: resize-keys.has-focus ? Graphite.focus : grip.has-hover || grip.pressed ? Graphite.border-hover : Graphite.strong;
+        background: resize-keys.has-focus ? Graphite.focus : grip.has-hover || grip.pressed ? Graphite.border-hover : root.studio ? transparent : Graphite.strong;
     }
     function resize-to(value: length) {
         expanded-width = clamp(value, 176px, 320px);

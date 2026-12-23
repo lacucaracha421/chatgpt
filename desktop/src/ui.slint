@@ -28,7 +28,7 @@ export { MangaPick }
 import { PickSources } from "pick_sources.slint";
 import { ReviewPanel, ReviewState } from "home_review.slint";
 export { ReviewState }
-import { Graphite } from "graphite.slint";
+import { Graphite, Studio } from "graphite.slint";
 export { Graphite }
 import { PcTools, ToolRow } from "tools.slint";
 export { PcTools, ToolRow }
@@ -251,10 +251,12 @@ export component Trial inherits Window {
     in-out property <int> film-columns: 8;
     in-out property <int> av-columns: 8;
     out property <string> work-query: shelf.query;
+    out property <string> work-status: shelf.status;
+    in property <[int]> active-works;
     out property <bool> work-grouped: shelf.grouped;
     out property <bool> work-menu: shelf.menu-open || shelf.context-open;
     private property <length> work-panel-width: WorkEdit.available && allow-asset-edit
-        ? clamp(root.width * 0.31,392px,464px) : clamp(root.width * 0.235,280px,360px);
+        ? clamp(root.width * 0.31,392px,464px) : clamp(root.width * 0.29,280px,384px);
     out property <float> work-angle: work-view.angle;
     out property <float> work-zoom: work-view.magnification;
     out property <bool> work-focus: work-view.focused;
@@ -266,6 +268,9 @@ export component Trial inherits Window {
     out property <bool> work-physical: shelf.physical;
     out property <bool> work-spines: shelf.spines;
     out property <bool> work-showcase: shelf.showcase;
+    out property <length> schedule-offset: WorkEdit.available && allow-asset-edit && !safe-only ? 224px : 192px;
+    out property <length> work-modes-x: shelf.x + shelf.switch-left;
+    out property <length> work-mode-step: shelf.wide ? 46px : 30px;
     out property <length> work-spine-height: shelf.spine-height;
     callback book-volume(int);
     callback strip-range(int,int);
@@ -342,7 +347,7 @@ export component Trial inherits Window {
         schedule.close();
         shelf.close-menu();
         works-open = false;
-        shelf.query = "";
+        shelf.clear-filter();
         if work-category == 4 { work-category = 2; }
         read-works();
         keys.focus();
@@ -366,7 +371,7 @@ export component Trial inherits Window {
     public function choose-works(category:int) {
         if private-mode || !works-open || !leave-favorites() || category == work-category {return;}
         if category != 4 { Av.clear(); }
-        shelf.query = "";
+        shelf.clear-filter();
         work-category = category;
         filter-works();
         shelf.reset();
@@ -875,6 +880,7 @@ export component Trial inherits Window {
     out property <length> grid-height: grid.height;
     in-out property <bool> collapsed <=> sidebar.collapsed;
     in-out property <length> sidebar-width <=> sidebar.expanded-width;
+    out property <length> workspace-rail: sidebar.width;
     private property <length> dock-target: info-open ? (current >= 0 ? 340px : clamp(root.width * 0.245, 276px, 340px)) : 0px;
     private property <length> dock-width: dock-target;
     out property <bool> grid-settled: grid-visible && !loading && current < 0 && dock-width == dock-target;
@@ -1824,68 +1830,73 @@ export component Trial inherits Window {
             focus-page => {keys.focus();}
         }
         if root.comics-open && !root.private-mode: ComicIndex {}
-        if root.works-open && !root.private-mode: Rectangle {
-            Text {x: 20px; y: 2px; height: 28px; text: "분류"; font-size: Graphite.caption; font-weight: 600; color: Graphite.muted; vertical-alignment: center;}
+        if root.works-open && !root.private-mode: Flickable {
+            content-width: self.width;
+            private property <bool> favorites: WorkEdit.available && root.allow-asset-edit && !root.safe-only;
+            private property <bool> show-kakao: root.work-category == 1 && WorkEdit.available && root.allow-asset-edit;
+            private property <length> separate-y: root.schedule-offset + (self.show-kakao ? 96px : 64px) + 4px;
+            content-height: max(self.height, separate-y + 102px + root.active-works.length * 44px);
+            Text {x: 20px; y: 2px; height: 28px; text: "소장품"; font-size: Graphite.meta; font-weight: 600; color: Graphite.muted; vertical-alignment: center;}
             for item[i] in [
                 {category:2, name:"게임", icon:"M6 2H9V4Q9 6 11 5L13 4V8H11Q9 8 10 10L11 12H7V10Q7 8 5 9L3 10V6H5Q7 6 6 4Z"},
                 {category:1, name:"만화", icon:"M1 3Q4 1 8 3Q12 1 15 3V14Q12 12 8 14Q4 12 1 14Z M8 3V14"},
                 {category:3, name:"영화", icon:"M1 2H15V14H1Z M4 2V14M12 2V14 M1 6H4 M1 10H4 M12 6H15 M12 10H15"},
                 {category:4, name:"AV", icon:"M8 1A7 7 0 1 0 8 15A7 7 0 1 0 8 1 M8 6A2 2 0 1 0 8 10A2 2 0 1 0 8 6"}
             ]: Action {
-                x: 8px; y: 28px + i * Graphite.row-step; width: parent.width - 17px; height: Graphite.row-height;
-                label: item.name; icon-only: true; checkable: true; active: !root.favorite-page && !ReleaseHub.opened && item.category == root.work-category;
-                Path {
+                x: 10px; y: i==3 ? separate-y + 28px : 28px + i * 32px; width: parent.width - 20px; height: Graphite.row-height;
+                label: item.name; icon-only: true; checkable: true; active: !root.favorite-page && !ReleaseHub.opened && !shelf.showcase && item.category == root.work-category;
+                if i == 3: Path {
                     x: 12px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
                     stroke: Graphite.secondary; stroke-width: 1.15px; fill: transparent; commands: item.icon;
                 }
-                Text { x: 36px; text: item.name; font-weight: parent.active ? 600 : 400; color: Graphite.ink; vertical-alignment: center; }
+                Text { x: i==3 ? 36px : 10px; font-size:14px; text: item.name; font-weight: parent.active ? 600 : 400; color: parent.active ? Graphite.ink : Studio.dim; vertical-alignment: center; }
                 if root.work-counts.length > item.category: Text {
                     x: parent.width - 66px; width: 54px; text: root.work-counts[item.category]; font-size: Graphite.meta;
                     color: Graphite.muted; horizontal-alignment: right; vertical-alignment: center;
                 }
-                trigger => {editions.close();if Av.shown && item.category == 4 {Av.clear();}root.choose-works(item.category);}
+                trigger => {editions.close();if shelf.showcase {shelf.exhibit();}if Av.shown && item.category == 4 {Av.clear();}root.choose-works(item.category);}
                 shortcut(e) => {shelf.key(e.text)}
             }
-            Rectangle { x: 8px; y: 170px; width: parent.width - 16px; height: 1px; background: Graphite.strong; }
-            Text {x: 20px; y: 178px; height: 28px; text: "둘러보기"; font-size: Graphite.caption; font-weight: 600; color: Graphite.muted; vertical-alignment: center;}
+            Text {x:20px; y:132px; height:28px; text:"감상"; font-size:12px; font-weight:600; color:Studio.low; vertical-alignment:center;}
+            Text {x:20px; y:separate-y; height:28px; text:"별도 보관"; font-size:12px; font-weight:600; color:Studio.low; vertical-alignment:center;}
             Action {
-                x:8px;y:206px + 2*Graphite.row-step;width:parent.width - 17px;height:Graphite.row-height;
+                x:10px;y:160px;width:parent.width - 20px;height:Graphite.row-height;
                 label:"쇼케이스";icon-only:true;checkable:true;active:!root.favorite-page && !ReleaseHub.opened && shelf.showcase;
                 Path {x:12px;width:16px;height:16px;viewbox-width:16;viewbox-height:16;stroke-width:1.15px;fill:transparent;
                     stroke:Graphite.secondary;commands:"M7 1Q7 8 1 8Q7 8 7 15Q7 8 13 8Q7 8 7 1 M13 1V6 M10.5 3.5H15.5";}
-                Text {x:36px;text:parent.label;font-weight:parent.active ? 600 : 400;color:Graphite.ink;vertical-alignment:center;}
+                Text {x:36px;text:parent.label;font-weight:parent.active ? 600 : 400;color:parent.active ? Graphite.ink : Studio.dim;font-size:14px;vertical-alignment:center;}
                 trigger=>{if !root.leave-favorites() {return;}editions.close();Av.clear();shelf.exhibit();keys.focus();}
                 shortcut(e)=>{shelf.key(e.text)}
             }
-            if root.work-category==1 && WorkEdit.available && root.allow-asset-edit:Action {
-                x:8px;y:parent.height - Graphite.row-height - 8px;width:parent.width - 17px;height:Graphite.row-height;
+            if show-kakao:Action {
+                x:10px;y:root.schedule-offset + 64px;width:parent.width - 20px;height:Graphite.row-height;
                 label:"카카오 연결 점검";icon-only:true;
                 Path {x:12px;width:16px;height:16px;viewbox-width:16;viewbox-height:16;stroke-width:1.15px;fill:transparent;
                     stroke:Graphite.secondary;commands:"M2 1H12V14H2Z M5 5H9 M5 9L8 12L15 5";}
-                Text {x:36px;text:parent.label;color:Graphite.ink;vertical-alignment:center;}
+                Text {x:36px;text:parent.label;color:parent.active ? Graphite.ink : Studio.dim;font-size:14px;vertical-alignment:center;}
                 trigger=>{if !root.leave-favorites() {return;}editions.close();shelf.close-menu();WorkEdit.act("review","");}
                 shortcut(e)=>{shelf.key(e.text)}
             }
-            if WorkEdit.available && root.allow-asset-edit && !root.safe-only: Action {
-                x:8px;y:206px + 3*Graphite.row-step;width:parent.width - 17px;height:Graphite.row-height;
+            if favorites: Action {
+                x:10px;y:192px;width:parent.width - 20px;height:Graphite.row-height;
                 label:"최애 캐릭터";icon-only:true;checkable:true;active:root.favorite-page;
                 Path {x:12px;width:16px;height:16px;viewbox-width:16;viewbox-height:16;stroke-width:1.15px;fill:transparent;
                     stroke:Graphite.secondary;commands:"M8 14L2 8C-1 4 4 0 8 4C12 0 17 4 14 8Z";}
-                Text {x:36px;text:parent.label;color:Graphite.ink;vertical-alignment:center;}
+                Text {x:36px;text:parent.label;color:parent.active ? Graphite.ink : Studio.dim;font-size:14px;vertical-alignment:center;}
                 trigger=>{if root.favorite-page {return;}editions.close();shelf.close-menu();Av.clear();WorkEdit.act("favorite-index","");keys.focus();}
                 shortcut(e)=>{shelf.key(e.text)}
             }
             if root.work-category==4 && WorkEdit.available && root.allow-asset-edit && !root.safe-only: Action {
-                x:8px;y:206px + 4*Graphite.row-step;width:parent.width - 17px;height:Graphite.row-height;
+                x:10px;y:separate-y + 60px;width:parent.width - 20px;height:Graphite.row-height;
                 label:"받은 품번";icon-only:true;
                 Path {x:12px;width:16px;height:16px;viewbox-width:16;viewbox-height:16;stroke-width:1.15px;fill:transparent;
                     stroke:Graphite.secondary;commands:"M1 9L4 3H12L15 9V14H1Z M1 9H5Q8 14 11 9H15 M8 1V7 M6 5L8 7L10 5";}
-                Text {x:36px;text:parent.label;color:Graphite.ink;vertical-alignment:center;}
+                Text {x:36px;text:parent.label;color:parent.active ? Graphite.ink : Studio.dim;font-size:14px;vertical-alignment:center;}
                 trigger=>{if !root.leave-favorites() {return;}editions.close();shelf.close-menu();Av.clear();WorkEdit.act("av-inbox","");}
                 shortcut(e)=>{shelf.key(e.text)}
             }
             for title[i] in ["발매 캘린더","신간"]: Action {
-                x: 8px; y: 206px + i * Graphite.row-step; width: parent.width - 17px; height: Graphite.row-height;
+                x: 10px; y: root.schedule-offset + i * 32px; width: parent.width - 20px; height: Graphite.row-height;
                 label: title; icon-only: true; active: ReleaseHub.opened && ReleaseHub.books == (i==1);
                 Path {
                     x: 12px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
@@ -1896,6 +1907,22 @@ export component Trial inherits Window {
                 Text {x: 36px; text: parent.label; color: Graphite.ink; vertical-alignment: center;}
                 trigger => {root.release-page(i==1);}
                 shortcut(e) => {shelf.key(e.text)}
+            }
+            if root.active-works.length > 0 && root.work-category != 4 && !shelf.showcase: Rectangle {
+                y:separate-y + 68px; height:34px + root.active-works.length * 44px;
+                Text {x:20px; y:0px; height:30px; text:"진행 중"; color:Studio.low; font-size:12px; font-weight:600; vertical-alignment:center;}
+                for index[i] in root.active-works: Action {
+                    private property <WorkTile> work: root.work-rows[index];
+                    x:10px; y:30px + i * 44px; width:parent.width - 20px; height:44px;
+                    label:work.title; icon-only:true;
+                    Rectangle {
+                        x:10px; width:26px; height:36px; clip:true; border-radius:2px; background:Studio.up;
+                        Image {source:root.work-rows[index].cover;image-fit:cover;}
+                    }
+                    Text {x:45px; width:parent.width - 55px; text:parent.work.title; vertical-alignment:center; font-size:14px; color:Studio.dim; overflow:elide;}
+                    trigger=>{root.show-work(index,"");}
+                    shortcut(e)=>{shelf.key(e.text)}
+                }
             }
         }
         if root.home-open && !root.board-open && !root.private-mode: HomeLinks {

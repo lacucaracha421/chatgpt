@@ -181,7 +181,7 @@ async fn compare(app: &Trial, folder: &std::path::Path) {
             !app.get_works_loading() && app.get_work_rows().row_count() > 0
         })
         .await;
-        click(app, 96., 201., PointerEventButton::Left);
+        click(app, 96., 252., PointerEventButton::Left);
         wait("reference games", || {
             app.get_work_category() == 2
                 && app.get_work_rows().iter().all(|r| r.cover.size().width > 0)
@@ -309,7 +309,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_work_rows().row_data(0).unwrap().title, "하늘 정원");
         key(Key::Escape);
         wait("clear shelf search", || app.get_work_total() == 2).await;
-        click(app, 1014., 26., Left);
+        click(app, app.get_work_modes_x() + app.get_work_mode_step() * 2.5, 26., Left);
         wait("game models", || app.get_work_rows().iter().all(|r| r.projected.size().width > 0)).await;
         // Turning a game through zero used to drop the plastic case and show
         // the raw cover. Keep that image exclusively for enlargement.
@@ -420,7 +420,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(first_title(), "하늘 정원");
         capture(app, &folder.join("shelf-rating.jpg"));
         key(Key::Escape);
-        click(app, 78., 444., Left);
+        click(app, 78., 384., Left);
         wait("showcase independent of rating", || app.get_work_showcase() && app.get_work_total()==2 && app.get_work_rows().iter().all(|t| t.cover.size().width>0)).await;
         assert_eq!(first_title(), "열두 번째 역");
         capture(app, &folder.join("showcase.jpg"));
@@ -459,22 +459,22 @@ pub fn run(app: &Trial, folder: PathBuf) {
             !app.get_work_menu() && app.get_works_open()
         })
         .await;
-        click(app, 954., 26., Left);
+        click(app, app.get_work_modes_x() + app.get_work_mode_step() * 0.5, 26., Left);
         wait("game spines", || app.get_work_spines() && app.get_work_rows().iter().all(|r| r.spine.size().width > 0)).await;
         click(app, 1102., 26., Left);
         click(app, 1070., 99., Left);
         delay(100).await;
         capture(app, &folder.join("game-spines.jpg"));
         key(Key::Escape);
-        click(app, 242., 196., Left);
+        click(app, 280., 196., Left);
         delay(70).await;
         capture(app, &folder.join("game-pulled.jpg"));
         key(Key::Return);
         assert!(app.get_work_dialog());
         key(Key::Escape);
-        click(app, 1014., 26., Left);
+        click(app, app.get_work_modes_x() + app.get_work_mode_step() * 2.5, 26., Left);
         app.invoke_choose_works(3);
-        click(app, 1014., 26., Left);
+        click(app, app.get_work_modes_x() + app.get_work_mode_step() * 1.5, 26., Left);
         delay(80).await;
         click(app, 1102., 26., Left);
         click(app, 978., 169., Left);
@@ -483,18 +483,18 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_work_sections().row_data(0).unwrap().label, "박하늘");
         key(Key::Escape);
         assert!(!app.get_work_physical());
-        click(app, 984., 26., Left);
+        click(app, app.get_work_modes_x() + app.get_work_mode_step() * 0.5, 26., Left);
         wait("poster spines", || app.get_work_spines() && app.get_work_rows().iter().all(|r| r.spine.size().width > 0)).await;
         capture(app, &folder.join("film-spines.jpg"));
-        click(app, 1014., 26., Left);
+        click(app, app.get_work_modes_x() + app.get_work_mode_step() * 1.5, 26., Left);
         app.invoke_choose_works(2);
-        click(app, 78., 376., Left);
+        click(app, 78., app.get_schedule_offset() + 224., Left);
         let releases = app.global::<super::ReleaseHub>();
         assert!(app.get_release_open() && releases.get_cards().row_count() > 0);
         key(Key::Escape);
         assert!(!app.get_release_open() && app.get_works_open());
-        click(app, 96., 239., Left);
-        click(app, 1014., 26., Left);
+        click(app, 96., 284., Left);
+        click(app, app.get_work_modes_x() + app.get_work_mode_step() * 2.5, 26., Left);
         assert_eq!(app.get_work_sort(), 0);
         wait("modeled manga covers", || {
             app.get_work_physical()
@@ -506,10 +506,10 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         capture(app, &folder.join("manga-models.jpg"));
-        click(app, 984., 26., Left);
+        click(app, app.get_work_modes_x() + app.get_work_mode_step() * 1.5, 26., Left);
         assert!(!app.get_work_physical() && app.get_book_lines() == 0);
         capture(app, &folder.join("manga-flat.jpg"));
-        click(app, 954., 26., Left);
+        click(app, app.get_work_modes_x() + app.get_work_mode_step() * 0.5, 26., Left);
         wait("manga bookcase", || {
             app.get_book_runs().row_count() > 1
                 && app
@@ -518,7 +518,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
                     .all(|r| r.tiles.iter().all(|v| v.art.size().width > 0))
         })
         .await;
-        let edge = app.get_sidebar_width();
+        let edge = app.get_workspace_rail();
         click(app, edge + 32., 160., Right);
         assert!(app.get_work_menu());
         capture(app, &folder.join("manga-context.jpg"));
@@ -547,7 +547,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         capture(app, &folder.join("work-detail.jpg"));
-        click(app, 490., 700., Left);
+        click(app, 132., 728., Left);
         wait("second volume", || {
             app.get_work_info().volume_number == "2" && !app.get_work_cover_loading()
         })
@@ -557,7 +557,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         click(
             app,
             app.get_view_width() - 150.,
-            app.get_view_height() - 30.,
+            app.get_view_height() - 154.,
             Left,
         );
         let start = LogicalPosition::new(490., 295.);
@@ -701,7 +701,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             app.invoke_choose_works(4);
             delay(60).await;
             capture(app, &folder.join("av-shelf.jpg"));
-            click(app, 954., 26., Left);
+            click(app, app.get_work_modes_x() + app.get_work_mode_step() * 0.5, 26., Left);
             wait("AV spines", || app.get_work_spines() && app.get_work_rows().iter().all(|r| r.spine.size().width > 0)).await;
             click(app, 1102., 26., Left);
             click(app, 1074., 99., Left);
@@ -710,7 +710,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             }).await;
             capture(app, &folder.join("av-spines.jpg"));
             key(Key::Escape);
-            click(app, 1014., 26., Left);
+            click(app, app.get_work_modes_x() + app.get_work_mode_step() * 2.5, 26., Left);
             click(app, 1102., 26., Left);
             click(app, 1042., 169., Left);
             assert_eq!(app.get_work_total(), 3);
@@ -731,7 +731,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             click(app, 1102., 26., Left);
             click(app, 915., 169., Left);
             key(Key::Escape);
-            click(app, app.get_view_width() - 357., 26., Left);
+            click(app, app.get_work_modes_x() - 40., 26., Left);
             wait("AV cast index", || av.get_people().row_count() == 2).await;
             capture(app, &folder.join("av-grid.jpg"));
             click(app, 300., 202., Left);
@@ -879,7 +879,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             Left,
         );
         wait("manga scrollbar", || comics.get_offset() < -100.).await;
-        click(app, app.get_sidebar_width() + 48., 74., Left);
+        click(app, app.get_view_width() - 285., 30., Left);
         wait("daily manga starts at top", || {
             comics.get_sort() == 0
                 && comics.get_list_page() == 1
@@ -892,7 +892,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
                     .is_some_and(|v| v.cover.size().width > 0)
         })
         .await;
-        click(app, app.get_sidebar_width() + 68., 170., Left);
+        click(app, app.get_workspace_rail() + 68., 170., Left);
         assert_eq!(comics.get_selected(), 0);
         wait("inline edition covers", || {
             comics.get_choices().row_count() == 2
@@ -926,13 +926,13 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         let offset = comics.get_offset();
-        click(app, app.get_sidebar_width() + 68., 170., Left);
+        click(app, app.get_workspace_rail() + 68., 170., Left);
         assert_eq!(comics.get_selected(), 0);
         click(app, 30., 170., Left);
         assert!(
             app.get_comics_open() && comics.get_selected() < 0 && comics.get_offset() == offset
         );
-        click(app, app.get_sidebar_width() + 190., 26., Left);
+        click(app, app.get_workspace_rail() + 190., 26., Left);
         window.dispatch_event(WindowEvent::KeyPressed { text: "별".into() });
         wait("manga suggestions", || {
             comics.get_suggestions().row_count() > 0
@@ -944,7 +944,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             !comics.get_loading() && comics.get_rows().row_count() == 19
         })
         .await;
-        click(app, 80., 308., Left);
+        click(app, 80., 359., Left);
         wait("catalog and Somi bookmarks", || {
             let rows = comics.get_rows();
             comics.get_split()
@@ -957,7 +957,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
                 })
         })
         .await;
-        let middle = (app.get_view_width() + app.get_sidebar_width()) / 2.;
+        let middle = (app.get_view_width() + app.get_workspace_rail()) / 2.;
         delay(150).await;
         capture(app, &folder.join("manga-bookmarks-all.jpg"));
         click(app, app.get_view_width() - 27., 119., Left);
@@ -982,10 +982,10 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         assert_eq!(comics.get_other_page(), 2);
-        click(app, app.get_sidebar_width() + 66., 182., Left);
+        click(app, app.get_workspace_rail() + 66., 182., Left);
         assert!(comics.get_catalog() && comics.get_selected() == 0 && comics.get_page() < 0);
         key(Key::Escape);
-        click(app, 100., 345., Left);
+        click(app, 100., 396., Left);
         wait("catalog bookmarks", || {
             comics.get_source() == 3
                 && !comics.get_loading()
@@ -994,12 +994,12 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         capture(app, &folder.join("manga-bookmarks.jpg"));
-        click(app, 163., 345., Left);
+        click(app, 163., 396., Left);
         wait("Somi bookmarks from the sidebar", || {
             comics.get_source() == 4 && !comics.get_loading()
         })
         .await;
-        click(app, 80., 241., Left);
+        click(app, 80., 292., Left);
         wait("Somi board", || {
             comics.get_source() == 1
                 && !comics.get_loading()
@@ -1039,7 +1039,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
                     .all(|c| c.cover.size().width > 0)
         })
         .await;
-        click(app, app.get_sidebar_width() + 70., 170., Left);
+        click(app, app.get_workspace_rail() + 70., 170., Left);
         wait("Somi single click reader", || {
             comics.get_page() == 0 && comics.get_image().size().width > 0
         })
@@ -1052,12 +1052,12 @@ pub fn run(app: &Trial, folder: PathBuf) {
                 && app.get_comics_open()
         })
         .await;
-        click(app, 80., 274., Left);
+        click(app, 80., 325., Left);
         wait("local series", || {
             comics.get_source() == 2 && !comics.get_loading() && comics.get_rows().row_count() > 0
         })
         .await;
-        click(app, app.get_sidebar_width() + 68., 170., Left);
+        click(app, app.get_workspace_rail() + 68., 170., Left);
         key(Key::Return);
         wait("local page", || comics.get_image().size().width > 0).await;
         let previous_page = comics.get_image();
@@ -2220,7 +2220,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             .facts
             .row_data(0)
             .is_some_and(|f| f.label == "원제");
-        click(app, 1100., if has_orig { 260. } else { 238. }, Left);
+        click(app, 1100., if has_orig { 275. } else { 253. }, Left);
         assert!(app.get_home_open() && app.get_month_view().date == "2026-09-25");
         key(Key::Escape);
         held(Key::Control, &|| type_text("q"));
@@ -2679,15 +2679,15 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     let toggle = |x, y| click(app, x, y, PointerEventButton::Left);
     assert_eq!(ui.get_nav().row_count(), 5);
     assert_eq!(ui.get_nav().row_data(4).unwrap().name, "제주");
-    toggle(20., 313.);
+    toggle(22., 298.);
     assert_eq!(ui.get_nav().row_count(), 3);
-    toggle(20., 313.);
+    toggle(22., 298.);
     assert_eq!(ui.get_nav().row_count(), 5);
     assert_eq!(ui.get_heading(), heading);
     assert_eq!(ui.get_cursor(), 5);
     delay(90).await;
     capture(app, &folder.join("archive-tree.jpg"));
-    toggle(90., 381.);
+    toggle(90., 366.);
     wait("nested archive", || !ui.get_busy() && ui.get_total() == 1).await;
     assert!(ui.get_crumbs().row_count() >= 3);
     ui.invoke_request("favorite".into(), 0, Default::default());
@@ -2721,7 +2721,7 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     assert!(ui.get_tags().iter().any(|t| t.name == "풍경" && t.chosen));
     press(app, Key::Escape);
     assert!(ui.get_tag_mode().is_empty());
-    click(app, 290., 215., PointerEventButton::Left);
+    click(app, 370., 215., PointerEventButton::Left);
     wait("archive original", || ui.get_original().size().width > 0).await;
     capture(app, &folder.join("archive-image.jpg"));
     let right = app.get_view_width();
@@ -2802,8 +2802,13 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     assert!(app.get_private_mode() && ui.get_tiles().row_count() == 0 && ui.get_current() == -1);
     press(app, Key::F8);
     wait("archive restore", || !ui.get_busy() && ui.get_total() > 1).await;
-    click(app, 65., 114., PointerEventButton::Left);
-    assert!(!ui.get_opened());
+    click(
+        app,
+        app.get_workspace_rail() - 86.,
+        30.,
+        PointerEventButton::Left,
+    );
+    assert!(!ui.get_opened() && !app.get_comics_open() && !app.get_works_open());
     assert!(media.join("여행/제주/산책.jpg").exists());
     println!("Archive folders, favorites, tags, viewer, back and privacy passed");
 }

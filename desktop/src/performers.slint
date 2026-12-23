@@ -1,6 +1,6 @@
 import { BusyDelay } from "busy.slint";
-import { Graphite, SegmentTrack } from "graphite.slint";
-import { Action, ScrollRail } from "controls.slint";
+import { Graphite, Studio, SegmentTrack } from "graphite.slint";
+import { Action, ScrollRail, StudioSelect, SearchFrame } from "controls.slint";
 
 export struct AvRow { id:string, title:string, sub:string, info:string, art:image, marked:bool }
 export struct AvField { key:string, label:string, value:string, overridden:bool, reset:bool }
@@ -119,9 +119,9 @@ component Cards inherits Rectangle {
     in property <[AvRow]> items;
     in property <bool> films;
     in property <int> density: 7;
-    private property <int> cols: max(2,min(floor((self.width - 32px)/(films ? 128px : 176px)),round((self.width - 32px)/1110px * density)));
-    private property <length> step: (self.width - 32px) / cols;
-    private property <length> line: films ? min(270px,step * 1.38) + 86px : min(342px,(step - 14px) * 1.27) + 14px;
+    private property <int> cols: max(2,min(floor((self.width - 32px)/(films ? 128px : 216px)),round((self.width - 32px)/1110px * density)));
+    private property <length> step: (self.width - 42px) / cols;
+    private property <length> line: films ? min(270px,step * 1.38) + 86px : min(342px,(step - 14px) * 1.25) + 14px;
     private property <length> limit: max(0px,ceil(items.length/cols)*line + 18px - self.height);
     private property <length> scroll;
     private property <length> offset: clamp(scroll,0px,limit);
@@ -133,7 +133,7 @@ component Cards inherits Rectangle {
         scroll-event(e) => {root.scroll=clamp(root.offset - e.delta-y,0px,root.limit); return accept;}
         for i in root.count: Action {
             private property <AvRow> item: root.items[root.first+i];
-            x: 16px + mod(i,root.cols)*root.step;
+            x: 21px + mod(i,root.cols)*root.step;
             y: 8px + floor((root.first+i)/root.cols)*root.line - root.offset;
             width: root.step; height: root.line - 4px;
             label: item.title; icon-only: true;
@@ -156,8 +156,13 @@ component Cards inherits Rectangle {
             }
             Name { x:root.films ? 6px : 16px; y:root.line - (root.films ? 73px : 83px);
                 color:root.films ? Graphite.ink : Graphite.media-ink;
-                font-size:root.films ? Graphite.body : Graphite.heading; height:23px; width:parent.width - (root.films ? 12px : 32px);
-                text: (!root.films && parent.item.marked ? "★ " : "") + parent.item.title; horizontal-alignment:left; }
+                font-size:root.films ? Graphite.body : 22px; height:23px; width:parent.width - (root.films ? 12px : 32px);
+                text:parent.item.title; horizontal-alignment:left; }
+            if !root.films && item.marked: Rectangle {
+                x:parent.width - 50px; y:14px; width:34px; height:34px; border-radius:17px;
+                background:#121216b8; accessible-role:text; accessible-label:"즐겨찾기";
+                Text {text:"♥"; color:Studio.gold; font-size:17px; vertical-alignment:center; horizontal-alignment:center;}
+            }
             Caption { x:root.films ? 6px : 16px; y:root.line - (root.films ? 50px : 58px); color:root.films ? Graphite.muted : #dddddf; height:20px; width:parent.width - (root.films ? 12px : 32px);
                 text: parent.item.sub; horizontal-alignment:left; }
             Caption { x:root.films ? 6px : 16px; y:root.line - (root.films ? 30px : 38px); color:root.films ? Graphite.muted : #dddddf; height:19px; width:parent.width - (root.films ? 12px : 32px);
@@ -437,29 +442,51 @@ export component PerformerView inherits FocusScope {
     private property <bool> page: Av.person!="";
     private property <int> density: 7;
     TouchArea {scroll-event(e)=>{return accept;}}
+    private property <bool> single-line: self.width >= 720px;
     Rectangle {
-        y:0px; height:Graphite.title-height;
+        y:0px; height:Studio.bar;
         WindowMoveArea {}
-        Action {x:12px; width:36px; height:32px; icon-only:true; label:"뒤로"; icon:"M10 3L5 8L10 13";trigger=>{root.dismiss();}}
-        Name {x:56px;width:parent.width - 252px;font-size:Graphite.heading; text:root.page ? "배우" : "배우  " + Av.people.length;}
-        Rectangle {y:parent.height - 1px; height:1px; background:Graphite.border;}
+        if root.page: Action {x:12px; width:36px; height:32px; icon-only:true; label:"뒤로"; icon:"M10 3L5 8L10 13";trigger=>{root.dismiss();}}
+        Name {x:root.page ? 56px : 28px; width:56px; font-size:19px; text:"배우";}
+        if !root.page: Caption {x:74px; width:44px; text:Av.people.length;}
     }
     if Av.grid: Rectangle {
         visible:!root.page;
-        y:Graphite.title-height; height:parent.height - self.y;
-        Input {x:20px; y:14px; height:34px; width:max(96px,min(252px,parent.width - 557px));
-            hint:"배우 이름 검색";value <=> Av.query;edit=>{Av.filter();people.reset();}}
-        Action {x:parent.width - 521px;y:14px;height:34px;width:95px;label:"즐겨찾기";active:Av.stars;
-            trigger=>{Av.stars=!Av.stars;Av.filter();people.reset();}}
-        SegmentTrack {x:parent.width - 419px;y:14px;height:34px;width:354px;}
-        for name[i] in ["작품 수","이름","나이","키","컵","최근작"]: Action {
-            x:parent.width - 416px + i*58px;y:17px;width:58px;height:28px;active:Av.sort==i;label:name;
-            trigger=>{Av.sort=i;Av.ascending=i==1;Av.filter();people.reset();}
+        y:0px; height:parent.height;
+        SearchFrame {
+            x:116px; y:12px; studio:true; width:min(330px,parent.width - (root.single-line ? 540px : 156px));
+            editing:lookup.has-focus;
+            if lookup.text=="": Caption {x:34px; width:parent.width - 44px; text:"배우 이름 검색";}
+            lookup := TextInput {
+                x:34px; width:parent.width - 48px; text <=> Av.query; single-line:true; color:Graphite.ink;
+                font-size:Graphite.body; vertical-alignment:center; accessible-label:"배우 이름 검색";
+                edited=>{Av.filter();people.reset();}
+            }
         }
-        Action {x:parent.width - 59px;y:14px;width:38px;height:34px;icon-only:true;label:Av.ascending ? "오름차순" : "내림차순";
-            icon:Av.ascending ? "M8 14V2 M3 7L8 2L13 7" : "M8 2V14 M3 9L8 14L13 9";
-            trigger=>{Av.ascending=!Av.ascending;Av.filter();people.reset();}}
-        people := Cards { y:64px;height:parent.height - self.y;items:Av.people;}
+        Rectangle {
+            x:parent.width - 404px; y:root.single-line ? 12px : 58px; width:376px; height:36px;
+            Rectangle {
+                x:0px; width:106px; background:Studio.panel; border-radius:8px;
+                Action {x:4px; width:49px; height:28px; label:"선반"; trigger=>{root.dismiss();}}
+                Action {x:53px; width:49px; height:28px; label:"배우"; active:true; trigger=>{people.reset();}}
+            }
+            StudioSelect {
+                x:116px; width:100px; choices:["작품 수","이름순","나이순","키순","컵순","최근작"]; selected-index:Av.sort;
+                choose(i)=>{Av.sort=i;Av.ascending=i==1;Av.filter();people.reset();}
+            }
+            Action {
+                x:220px; width:36px; height:34px; icon-only:true; label:Av.ascending ? "오름차순" : "내림차순";
+                icon:Av.ascending ? "M8 14V2 M3 7L8 2L13 7" : "M8 2V14 M3 9L8 14L13 9";
+                trigger=>{Av.ascending=!Av.ascending;Av.filter();people.reset();}
+            }
+            Action {
+                x:264px; width:112px; height:30px; border-radius:15px; label:"즐겨찾기"; active:Av.stars;
+                icon:"M8 14L2 8C-1 4 4 0 8 4C12 0 17 4 14 8Z";
+                background:self.active ? Studio.current : self.highlighted ? Graphite.hover : Studio.panel;
+                trigger=>{Av.stars=!Av.stars;Av.filter();people.reset();}
+            }
+        }
+        people := Cards { y:root.single-line ? 60px : 106px; height:parent.height - self.y; items:Av.people;}
     }
     if root.page && Av.profile.id==Av.person: Rectangle {
         y:Graphite.title-height; height:parent.height - self.y;

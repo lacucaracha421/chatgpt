@@ -66,3 +66,16 @@ export component SegmentTrack inherits Rectangle {
     border-color: framed ? Graphite.border : transparent;
     background: framed ? Graphite.surface : transparent;
 }
+
+// Studio V2 uses the Graphite canvas, with its own navigation and toolbar sizes.
+export global Studio {
+    out property <length> bar: 60px;
+    out property <length> pad: 28px;
+    out property <length> tool: 36px;
+    out property <color> panel: Graphite.sidebar;
+    out property <color> up: Graphite.light ? Graphite.surface : #303035;
+    out property <color> current: Graphite.light ? Graphite.selected : #3b3b41;
+    out property <color> low: Graphite.light ? Graphite.muted : #93939d;
+    out property <color> dim: Graphite.light ? Graphite.secondary : #b4b4bc;
+    out property <color> gold: Graphite.light ? Graphite.ochre : #f0bd57;
+}
