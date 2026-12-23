@@ -59,9 +59,11 @@
 .catalog-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,160px),1fr));gap:22px 12px}
 @media (min-width: 840px) {
   body[data-design="graphite"] .catalog-grid {
-    grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
-    row-gap: 18px;
+    grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
+    gap: 22px 14px;
   }
+  body[data-design="graphite"] .catalog-grid .catalog-cover { aspect-ratio: 600 / 850; }
+  body[data-design="graphite"] .catalog-grid .catalog-card strong { font-weight: 650; }
 }
 .catalog-card{display:flex;flex-direction:column;padding:0;border:0;background:transparent;color:inherit;text-align:left;min-width:0;cursor:pointer;font:inherit}
 .catalog-card:disabled{cursor:wait}
