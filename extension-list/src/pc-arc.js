@@ -12,7 +12,7 @@
   --control:#35353a;
   --control-hover:#414146;
   --control-pressed:#4b4b52;
-  --selected:#424248;
+  --selected:#0d0d10;
   --ink:#f5f5f7;
   --secondary:#d6d6dc;
   --muted:#b0b0b8;
@@ -28,21 +28,21 @@
 .left #svg{left:0;right:auto}
 #note{position:absolute;right:12px;top:max(4px,50% - 314px);max-width:min(390px,90vw);padding:6px 11px;border-radius:7px;background:var(--raised);color:var(--ink);pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 10px #0003}
 .left #note{right:auto;left:12px}
-#note.good{color:var(--success)}
 .w{outline:none;cursor:grab;--face:var(--panel);--fg:var(--ink);--hint:var(--muted)}
 .w:hover{--face:var(--hover);--hint:var(--ink)}
-.w.has,.w.path{--face:var(--control);--hint:var(--secondary)}
-.w.on{--face:var(--selected);--hint:var(--ink)}
+.w.path{--face:var(--control);--hint:var(--secondary)}
+.w.on{--face:var(--selected);--fg:#fff;--hint:var(--ink)}
 .w.pull{--face:var(--accent);--fg:var(--on-accent);--hint:var(--on-accent)}
 .w.ready{--face:var(--success);--fg:var(--on-accent)}
-#children .w:not(.on,.path,.has,:hover,.pull){--face:var(--surface)}
+#children .w:not(.on,.path,:hover,.pull){--face:var(--surface)}
 .s,.plate,.charge{fill:var(--face);stroke:var(--face);stroke-width:14;stroke-linejoin:round}
 .s{transition:fill 125ms,stroke 125ms}
 .plate{--face:var(--bg);pointer-events:none}
 .hit{fill:transparent;pointer-events:all}
 .w text{fill:var(--fg);font-size:15px;font-weight:500;text-anchor:middle;dominant-baseline:central;pointer-events:none}
 .w text.long{font-size:14px}
-.w.on text,.w.path text,.w.pull text{font-weight:600}
+.w.path text,.w.pull text{font-weight:600}
+.w.on text{font-weight:700}
 .w:focus-visible .s{stroke:var(--accent);stroke-width:10px}
 .v,.more{pointer-events:none;fill:none;stroke:var(--hint);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .more{stroke:var(--secondary);stroke-width:2.2}
@@ -76,8 +76,6 @@
 #svg.busy,#svg.busy *{cursor:grabbing}
 #svg.busy .w:not(.pull),#svg.busy .plate,#svg.busy .more,#svg.busy .c{opacity:.6}
 .w.pull{filter:drop-shadow(0 2px 5px #0004)}
-.guide,.aim{fill:none;stroke:var(--panel);stroke-width:4}
-.aim{stroke:var(--accent);stroke-linecap:round;opacity:0;transition:opacity 120ms}
 .pad{fill:var(--panel);transition:fill 120ms}
 [data-action]{cursor:pointer;outline:none}
 [data-action]:hover .pad{fill:var(--control-hover)}
@@ -89,10 +87,9 @@
 .symbol{pointer-events:none;color:var(--ink)}
 .symbol path{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
 .symbol text{fill:currentColor;text-anchor:middle;font-size:12px;font-weight:550}
-#save .aim{opacity:1}
 #reveal{pointer-events:none}
 #signal{opacity:0}
-#wash{fill:var(--selected);clip-path:inset(100% 0 0 0);transform-box:fill-box}
+#wash{fill:var(--control-hover);clip-path:inset(100% 0 0 0);transform-box:fill-box}
 #reveal[data-kind=translate] #wash{fill:var(--violet)}
 #reveal[data-kind=download] #wash{fill:var(--success)}
 #reveal:not([data-kind=back]) .symbol{color:var(--on-accent)}
@@ -206,15 +203,6 @@
  </g>`;
     }
 
-    function aim() {
-      const indicator = save.querySelector('.aim');
-      const path = sel && tree.path(sel).map(node => node.id);
-      const root = rings[0].dial;
-      const chosen = path && (root?.nodes.find(node => node.g.dataset.k === sel)
-        || root?.nodes.find(node => path.includes(node.g.dataset.k)));
-      indicator.style.visibility = chosen && !chosen.g.classList.contains('partial') ? 'visible' : 'hidden';
-      if (chosen) indicator.setAttribute('transform', `rotate(${-Number(chosen.g.dataset.a)} ${CX} ${CY})`);
-    }
     function freeze(d) {
       if (!d) return;
       cancelAnimationFrame(d.frame); clearTimeout(d.wait);
@@ -276,7 +264,6 @@
         dots.setAttribute('transform', `translate(${left ? 680 - px : px} ${py})`);
         dots.style.opacity = fade;
       });
-      if (d.host === rings[0]) aim();
 
     }
     function dialAt(g) {
@@ -400,13 +387,9 @@
       if (d.mode === 'save') move(e);
     }
 
-    function bubble(text, good = false) {
+    function bubble(text) {
       note.hidden = !text;
       note.textContent = text;
-      note.classList.toggle('good', good);
-    }
-    function showPath() {
-      bubble(sel ? label(sel) : inFolder() ? label(levels.at(-1).parent) : '');
     }
     // Keep the parent DOM in place for the expanding rim. Beyond three levels
     // start another fan, retaining the previous fan's positions for Back.
@@ -424,16 +407,14 @@
           ring.setAttribute('class', swapping ? 'new switch' : 'new');
         }
       });
-      const ancestors = new Set(tree.path(sel).map(entry => entry.id));
       svg.querySelectorAll('.w').forEach(g => {
         const k = g.dataset.k, on = k === sel, open = levels.some(level => level.parent === k);
         g.classList.toggle('on', on);
         g.classList.toggle('path', open);
-        g.classList.toggle('has', !on && ancestors.has(k));
         g.setAttribute('aria-pressed', on);
         if (items(k).length) g.setAttribute('aria-expanded', open);
       });
-      aim(); refreshCenter(); showPath();
+      refreshCenter(); bubble('');
       if (!shadow.activeElement && host.isConnected) focus(panel);
     }
     function expand(g, select = false) {
@@ -482,11 +463,10 @@
     svg.addEventListener('pointermove', over);
     svg.addEventListener('pointerleave', clearHover);
     function setupCenter() {
-      save.innerHTML = `<g class="hub"><path class="guide" d="${arc(91, 0, 90)}"/><path class="aim" d="${arc(91, 0, 9)}"/></g>
- <g id="actions"></g><g id="reveal" aria-hidden="true"><path id="wash"/><g id="signal"></g></g>`;
+      save.innerHTML = `<g id="actions"></g><g id="reveal" aria-hidden="true"><path id="wash"/><g id="signal"></g></g>`;
     }
     function iconAndText(kind, x, y) {
-      const iconOnly = kind === 'translate' || kind === 'back';
+      const iconOnly = kind !== 'store';
       const caption = iconOnly ? '' : `<text y="20">${names[kind]}</text>`;
       return `<g class="symbol" transform="translate(${x} ${y})"><path transform="translate(-12 ${iconOnly ? -12 : -20})" d="${glyph[kind]}"/>${caption}</g>`;
     }
@@ -631,7 +611,7 @@
       bar.innerHTML = `<g ${flip()}><path class="arc" d="${arc(r1 + 19, deg, h - 2)}"/><circle cx="${bx}" cy="${by}" r="11"/><path class="go" d="M2-5L-3 0L2 5" transform="translate(${bx} ${by}) rotate(${-deg})"/></g><path class="ck" d="M-5 0L-1.5 3.5L5-3.5" transform="translate(${cx} ${by})"/>`;
       svg.append(bar, g);
       Object.assign(d, { slot, ux, uy, deg, h, r0, r1, bar, meter: g.querySelector('.charge') });
-      g.classList.add('pull'); svg.classList.add('busy');
+      g.classList.add('pull'); svg.classList.add('busy'); bubble('');
     }
     function move(e) {
       if (!drag || e.pointerId !== drag.id) return;
@@ -644,7 +624,6 @@
       d.g.setAttribute('transform', `translate(${d.ux * nd} ${d.uy * nd})`);
       d.g.classList.toggle('ready', d.ready); d.bar.classList.toggle('ready', d.ready);
       d.meter.setAttribute('d', progress > .02 ? shape(0, d.h, d.r0, d.r0 + 18 + (d.r1 - d.r0 - 18) * progress) : '');
-      bubble(d.ready ? label(d.k) + '  ·  놓으면 저장' : '', d.ready);
     }
     function chev(r, a) { return `<path class="v" d="M4-7L-3 0L4 7" transform="translate(${P(r, a)}) rotate(${-a})"/>`; }
     function finish(cancel = false) {
@@ -659,9 +638,9 @@
         expand(d.g, true); return;
       }
       d.g.removeAttribute('transform'); d.g.classList.remove('pull', 'ready'); d.bar.remove();
-      d.slot.replaceWith(d.g); svg.classList.remove('busy'); bubble('');
+      d.slot.replaceWith(d.g); svg.classList.remove('busy');
       if (d.dial.pos !== d.prior) rest(d.dial, d.prior);
-      if (cancel) { showPath(); return; }
+      if (cancel) return;
       if (d.ready) void perform('store', null, d.k);
       else {
         // Commit the reinserted wedge's closed rim before starting a click-open transition.
