@@ -34,10 +34,12 @@ WITH RECURSIVE scope(id) AS (
 SELECT target,hash,NULL AS bounds FROM allowed x
 WHERE NOT EXISTS(SELECT 1 FROM character_reference_regions b WHERE b.target_id=x.target AND b.asset_hash=x.hash)
 UNION ALL
+-- Resolve the few references and regions first. Starting with normal
+-- assets here scans the entire library once per manual target.
 SELECT t.id,b.asset_hash,b.bounds_json FROM targets t
 CROSS JOIN character_references r ON r.target_id=t.id
-JOIN character_reference_regions b ON b.target_id=t.id AND b.asset_id=r.asset_id AND b.asset_hash=r.asset_hash
-JOIN assets a ON a.id=r.asset_id AND a.content_hash=b.asset_hash AND a.status='normal' AND a.media_kind='image'
+CROSS JOIN character_reference_regions b ON b.target_id=t.id AND b.asset_id=r.asset_id AND b.asset_hash=r.asset_hash
+CROSS JOIN assets a ON a.id=r.asset_id AND a.content_hash=b.asset_hash AND a.status='normal' AND a.media_kind='image'
 WHERE b.baseline_fingerprint=?3
   AND EXISTS(SELECT 1 FROM asset_classifications ac WHERE ac.asset_id=a.id AND ac.classification_id IN (SELECT id FROM scope))
   AND NOT EXISTS(SELECT 1 FROM asset_classifications ac WHERE ac.asset_id=a.id AND ac.classification_id IN (SELECT id FROM character_excluded_folders))
