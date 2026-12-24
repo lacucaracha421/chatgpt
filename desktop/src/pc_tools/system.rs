@@ -1,7 +1,7 @@
 use super::*;
 use app_lib::pc_workload::{self as mode, Change};
 use slint::winit_030::WinitWindowAccessor;
-use std::{cell::Cell, rc::Weak};
+use std::{cell::Cell, rc::Weak, time::Instant};
 use tray_icon::{
     menu::{Menu, MenuItem, MenuEvent},
     MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
@@ -11,6 +11,8 @@ thread_local! {
     static EDITOR: RefCell<Weak<Session>> = RefCell::default();
     static QUIT: Cell<bool> = const{Cell::new(false)};
     static HIDDEN: Cell<bool> = const{Cell::new(false)};
+    static FORCED: Cell<bool> = const{Cell::new(false)};
+    static STARTED: Cell<bool> = const{Cell::new(false)};
 }
 pub(super) fn bind(state: &Rc<Session>) {
     EDITOR.with(|editor| editor.replace(Rc::downgrade(state)));
@@ -18,10 +20,44 @@ pub(super) fn bind(state: &Rc<Session>) {
 pub(crate) fn pet() -> Option<Rc<super::pet::Controller>> {
     EDITOR.with(|e| e.borrow().upgrade().map(|s| s.pet.clone()))
 }
-pub(crate) fn finish_pet() {
+/// The user chose to quit although work was unfinished.
+pub(crate) fn forced() -> bool {
+    FORCED.get()
+}
+
+fn note(what: &str) {
+    #[cfg(windows)]
+    crate::error_log::note(what);
+    #[cfg(not(windows))]
+    eprintln!("{what}");
+}
+
+const EXIT_LIMIT: Duration = Duration::from_secs(15);
+
+/// The window is closing for good. Saves have ended by now, so what is left is
+/// cleanup that the system repeats on exit. Do not let a stuck driver or worker
+/// keep an invisible process and its library lock alive.
+pub(crate) fn closing() {
     if let Some(controller) = pet() {
         controller.stop();
     }
+    if !STARTED.get() {
+        return;
+    }
+    note("창 닫힘");
+    #[cfg(windows)]
+    std::thread::spawn(|| {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetCurrentProcess() -> isize;
+            fn TerminateProcess(process: isize, code: u32) -> i32;
+        }
+        std::thread::sleep(EXIT_LIMIT);
+        note("종료 지연 · 남은 정리 생략");
+        // SAFETY: the pseudo handle always names this process.
+        // process::exit would run the same library cleanup that is stuck.
+        unsafe { TerminateProcess(GetCurrentProcess(), 0) };
+    });
 }
 fn trim() {
     if let Some(owner) = EDITOR
@@ -179,14 +215,73 @@ pub(super) fn handle(app: &Trial, action: &str) {
     }
 }
 
+fn unfinished(app: &Trial) -> Option<(&'static str, &'static str)> {
+    crate::window_state::unfinished(app)
+        .or_else(|| super::jobs_running(app).then_some(("jobs", "자동 작업")))
+}
+
+/// Short saves get this long to end before the user is asked.
+const QUIT_WAIT: Duration = Duration::from_secs(3);
+
 fn quit(app: &Trial) {
     if HIDDEN.get() {
         restore(app);
     }
-    QUIT.set(true);
+    // Stay set until the window closes or the user cancels. A memo save asks to
+    // close again when it ends, and that must not hide the window in the tray.
+    if QUIT.replace(true) {
+        return;
+    }
+    close(app);
+    wait_to_quit(app, Instant::now());
+}
+
+fn close(app: &Trial) {
     app.window()
         .dispatch_event(slint::platform::WindowEvent::CloseRequested);
-    QUIT.set(false);
+}
+
+fn wait_to_quit(app: &Trial, since: Instant) {
+    if !app.window().is_visible() {
+        return;
+    }
+    let Some((name, label)) = unfinished(app) else {
+        close(app);
+        if app.window().is_visible() {
+            QUIT.set(false);
+        }
+        return;
+    };
+    let weak = app.as_weak();
+    if since.elapsed() < QUIT_WAIT {
+        Timer::single_shot(Duration::from_millis(200), move || {
+            if let Some(app) = weak.upgrade() {
+                wait_to_quit(&app, since);
+            }
+        });
+        return;
+    }
+    note(&format!("종료 확인 ({name})"));
+    // Ask on another thread so the unfinished work can still end meanwhile.
+    std::thread::spawn(move || {
+        let yes = rfd::MessageDialog::new()
+            .set_title("Lakomics 종료")
+            .set_level(rfd::MessageLevel::Warning)
+            .set_description(format!(
+                "'{label}' 단계가 끝나지 않아 종료를 기다리고 있습니다.\n\n지금 종료하면 저장하지 않은 내용이 사라질 수 있습니다.\n그래도 종료하시겠습니까?"
+            ))
+            .set_buttons(rfd::MessageButtons::YesNo)
+            .show()
+            == rfd::MessageDialogResult::Yes;
+        let _ = weak.upgrade_in_event_loop(move |app| {
+            if yes {
+                FORCED.set(true);
+                close(&app);
+            } else {
+                QUIT.set(false);
+            }
+        });
+    });
 }
 
 pub(crate) fn hide_on_close(app: &Trial) -> bool {
@@ -244,6 +339,7 @@ pub(crate) struct System {
     _tray: Option<TrayIcon>,
 }
 pub(crate) fn start(app: &Trial) -> System {
+    STARTED.set(true);
     let tray = tray();
     if let Some(path) = crate::library::comics::machine_file() {
         if let Err(e) = mode::setup(path, tray.is_some()) {

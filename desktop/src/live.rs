@@ -14,7 +14,10 @@ pub fn run(app: &Trial, root: PathBuf, check: bool) -> Result<(), slint::Platfor
         slint::spawn_local(async move { inspect(&view, start, root).await }).unwrap();
         slint::run_event_loop_until_quit()
     } else {
-        app.run()
+        let result = app.run();
+        #[cfg(all(windows, feature = "home-account"))]
+        super::error_log::note("창 정리 끝");
+        result
     }
 }
 

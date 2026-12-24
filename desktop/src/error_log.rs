@@ -28,6 +28,11 @@ impl Drop for Log {
     }
 }
 
+/// Record a step of closing. The last one shows where a stuck exit stopped.
+pub fn note(what: &str) {
+    stamp(what);
+}
+
 fn stamp(what: &str) {
     eprintln!(
         "[{}] {what} · {} · {}",

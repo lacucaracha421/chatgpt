@@ -535,6 +535,95 @@ pub fn restore_from(app: &Trial, path: &Path) {
     restore_window(app, path, None);
 }
 
+/// Work that has to end before the window may close: a name for the log and a
+/// label for the user. Labels stay general because private mode may be on.
+pub(crate) fn unfinished(app: &Trial) -> Option<(&'static str, &'static str)> {
+    let connection = app.global::<super::Connection>();
+    let secrets = app.global::<super::Secrets>();
+    let comics = app.global::<super::Comics>();
+    let metadata = app.global::<super::Metadata>();
+    let board = app.global::<super::Board>();
+    [
+        (
+            app.global::<super::PcTools>().get_busy(),
+            "tools",
+            "설정 저장",
+        ),
+        (
+            connection.get_busy() || connection.get_running(),
+            "server",
+            "서버 작업",
+        ),
+        (
+            secrets.get_pending() || app.global::<super::Vault>().get_busy(),
+            "vault",
+            "보관 내용 저장",
+        ),
+        (
+            secrets.get_dirty() && !secrets.get_read_only_note(),
+            "secret-draft",
+            "보관 내용 저장",
+        ),
+        (
+            app.global::<super::Archive>().get_saving(),
+            "archive",
+            "서고 작업",
+        ),
+        (comics.get_saving(), "comics", "망가 저장"),
+        (comics.get_schedule_busy(), "comics-schedule", "망가 갱신"),
+        (comics.get_policy_busy(), "comics-policy", "망가 표시 설정"),
+        (comics.get_tools_busy(), "comics-tools", "망가 관리 작업"),
+        (comics.get_review_busy(), "comics-review", "망가 검토"),
+        (comics.get_local_busy(), "comics-local", "망가 파일 작업"),
+        (
+            app.global::<super::AssetActions>().get_saving(),
+            "assets",
+            "에셋 저장",
+        ),
+        (
+            app.global::<super::Organizer>().get_saving(),
+            "organizer",
+            "정리 저장",
+        ),
+        (
+            app.global::<super::Promotion>().get_saving(),
+            "promotion",
+            "캐릭터 저장",
+        ),
+        (
+            app.global::<super::Discovery>().get_saving(),
+            "discovery",
+            "캐릭터 저장",
+        ),
+        (
+            app.global::<super::SeriesHub>().get_saving(),
+            "series",
+            "작품 폴더 저장",
+        ),
+        (
+            app.global::<super::Management>().get_saving(),
+            "management",
+            "폴더 저장",
+        ),
+        (
+            app.global::<super::Transfer>().get_saving(),
+            "transfer",
+            "이미지 이동",
+        ),
+        (metadata.get_saving(), "metadata", "출처 정보 저장"),
+        (metadata.get_editing(), "metadata-draft", "출처 정보 편집"),
+        (app.get_folder_saving(), "folder", "폴더 저장"),
+        (
+            app.get_board_open() && (board.get_dirty() || board.get_busy()),
+            "board",
+            "메모 저장",
+        ),
+        (app.get_memo_pending(), "memo", "메모 저장"),
+    ]
+    .into_iter()
+    .find_map(|(busy, name, label)| busy.then_some((name, label)))
+}
+
 fn restore_window(app: &Trial, path: &Path, view: Option<PathBuf>) {
     let size = saved_size(path).unwrap_or(LogicalSize::new(1280., 800.));
     #[cfg(windows)]
@@ -558,55 +647,28 @@ fn restore_window(app: &Trial, path: &Path, view: Option<PathBuf>) {
                     eprintln!("Could not save gallery view settings: {error}");
                 }
             }
-            let connection = app.global::<super::Connection>();
-            let secrets = app.global::<super::Secrets>();
-            if app.global::<super::PcTools>().get_busy()
-                || connection.get_busy()
-                || connection.get_running()
-                || secrets.get_pending()
-                || app.global::<super::Vault>().get_busy()
-            {
-                return CloseRequestResponse::KeepWindowShown;
+            #[cfg(feature = "home-account")]
+            if crate::pc_tools::system::forced() {
+                crate::pc_tools::system::closing();
+                return CloseRequestResponse::HideWindow;
             }
-            if secrets.get_dirty() && !secrets.get_read_only_note() {
-                secrets.invoke_act("save".into(), 0);
-                return CloseRequestResponse::KeepWindowShown;
-            }
-            let archive = app.global::<super::Archive>();
-            if archive.get_saving() {
-                if archive.get_opened() && !app.get_private_mode() {
-                    archive.set_message("서고 작업이 끝나면 창을 닫을 수 있습니다.".into());
+            if let Some((name, _)) = unfinished(&app) {
+                #[cfg(all(windows, feature = "home-account"))]
+                super::error_log::note(&format!("종료 보류 ({name})"));
+                match name {
+                    "secret-draft" => app.global::<super::Secrets>().invoke_act("save".into(), 0),
+                    "archive" => {
+                        let archive = app.global::<super::Archive>();
+                        if archive.get_opened() && !app.get_private_mode() {
+                            archive.set_message("서고 작업이 끝나면 창을 닫을 수 있습니다.".into());
+                        }
+                    }
+                    "board" if !app.get_private_mode() => {
+                        app.invoke_board_navigate(-2);
+                    }
+                    "memo" => app.invoke_close_memos(),
+                    _ => {}
                 }
-                return CloseRequestResponse::KeepWindowShown;
-            }
-            if app.global::<super::Comics>().get_saving()
-                || app.global::<super::Comics>().get_schedule_busy()
-                || app.global::<super::Comics>().get_policy_busy()
-                || app.global::<super::Comics>().get_tools_busy()
-                || app.global::<super::Comics>().get_review_busy()
-                || app.global::<super::Comics>().get_local_busy()
-                || app.global::<super::AssetActions>().get_saving()
-                || app.global::<super::Organizer>().get_saving()
-                || app.global::<super::Promotion>().get_saving()
-                || app.global::<super::Discovery>().get_saving()
-                || app.global::<super::SeriesHub>().get_saving()
-                || app.global::<super::Management>().get_saving()
-                || app.global::<super::Transfer>().get_saving()
-                || app.global::<super::Metadata>().get_saving()
-                || app.global::<super::Metadata>().get_editing()
-                || app.get_folder_saving()
-            {
-                return CloseRequestResponse::KeepWindowShown;
-            }
-            let board = app.global::<super::Board>();
-            if app.get_board_open() && (board.get_dirty() || board.get_busy()) {
-                if !app.get_private_mode() {
-                    app.invoke_board_navigate(-2);
-                }
-                return CloseRequestResponse::KeepWindowShown;
-            }
-            if app.get_memo_pending() {
-                app.invoke_close_memos();
                 return CloseRequestResponse::KeepWindowShown;
             }
             #[cfg(feature = "home-account")]
@@ -618,7 +680,7 @@ fn restore_window(app: &Trial, path: &Path, view: Option<PathBuf>) {
             }
         }
         #[cfg(feature = "home-account")]
-        crate::pc_tools::system::finish_pet();
+        crate::pc_tools::system::closing();
         CloseRequestResponse::HideWindow
     });
 }
