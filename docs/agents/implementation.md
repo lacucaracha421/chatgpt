@@ -115,16 +115,16 @@ For Rust/Slint, choose a [focused gallery check](../../desktop/README.md#choose-
 | Android frontend | `./scripts/check-project.ps1 -Suite tablet-vitest,tablet-tsc` |
 | Cloud API | `./scripts/check-project.ps1 -Suite server` |
 | Browser collector | `./scripts/check-project.ps1 -Suite collector` |
-| Optional PC preset when all three suites apply | `./scripts/check-project.ps1 -PCRelease` |
+| Optional PC preset when both suites apply | `./scripts/check-project.ps1 -PCRelease` |
 | Full project | `pwsh -NoProfile -File scripts/check-project.ps1` |
 
 For PC work, follow the [verification policy](../../AGENTS.md#verification). Select only affected checks, including for releases. For example, use `./scripts/check-project.ps1 -Suite ui-copy` for Korean copy and the targeted Rust wrapper for a shared backend change. If a PC change affects server behavior or an API contract, select the relevant server tests. The `-Suite server` option runs the entire server suite.
 
-The optional PC preset selects `ui-copy`, `rust` and `perf`, including the full shared Rust library suite. The preset does not build the Slint app, and the runner never changes the installation. Keep the [native executable check](../../desktop/README.md#windows-releases) before replacing an installation.
+The optional PC preset selects `ui-copy` and `rust`, including the full shared Rust library suite. The preset does not build the Slint app, and the runner never changes the installation. Keep the [native executable check](../../desktop/README.md#windows-releases) before replacing an installation.
 
 The targeted wrapper checks concurrent processes, reports lock waits and slow tests, and enforces a timeout. Pass multiple filters after `-- --`. See `AGENTS.md` for the worker target directory and verification cadence.
 
-The full runner checks [Korean PC copy](../../desktop/check-ui-copy.mjs) and runs shared `src/` and tablet Vitest, both TypeScript checks, workspace Rust library tests, the Slint app build and unit tests, [server discovery](../../server/lakomics-api/tests/README.md), performance kit tests and collector tests. It continues after a failed suite, prints exit codes and durations, and returns a nonzero exit code on failure. It keeps stdout and stderr separately under `.tmp/check-project/`. Targeted Rust logs go to `.tmp/cargo-test/`. In PowerShell 7, `./scripts/check-project.ps1 -Suite ui-copy,perf,collector` selects only those groups. A subset provides evidence only for those groups.
+The full runner checks [Korean PC copy](../../desktop/check-ui-copy.mjs) and runs shared `src/` and tablet Vitest, both TypeScript checks, workspace Rust library tests, the Slint app build and unit tests, [server discovery](../../server/lakomics-api/tests/README.md) and collector tests. It continues after a failed suite, prints exit codes and durations, and returns a nonzero exit code on failure. It keeps stdout and stderr separately under `.tmp/check-project/`. Targeted Rust logs go to `.tmp/cargo-test/`. In PowerShell 7, `./scripts/check-project.ps1 -Suite ui-copy,collector` selects only those groups. A subset provides evidence only for those groups.
 
 The default timeout is 900 seconds per group (`CHECK_TIMEOUT_SECONDS`), and at least 2,400 for `pc-app`. Both scripts warn below 20 GiB free and default to two Cargo jobs. Set `SERVER_PYTHON` to override `server/lakomics-api/.venv/Scripts/python.exe`. The scripts use installed dependencies and the working tree, including current edits. Native UI, device and production checks need separate evidence.
 
@@ -140,12 +140,11 @@ The default timeout is 900 seconds per group (`CHECK_TIMEOUT_SECONDS`), and at l
 
 For Rust/Slint, use the gallery's [scroll and paging benchmark](../../desktop/README.md#check-wheel-motion-and-continuous-paging), [visible step sampling](../../desktop/README.md#sample-visible-scroll-steps) or [memory comparison](../../desktop/README.md#compare-private-memory) as relevant.
 
-Use the [PC render kit](../../_tools/app/scripts/perf/README.md), [tablet/device kit](../../android/tools/PERFORMANCE.md) and [local API kit](../../server/lakomics-api/tools/PERFORMANCE.md). Run these PowerShell commands from the repository root.
+Use the [shared backend probes](../../_tools/app/scripts/perf/README.md), [tablet/device kit](../../android/tools/PERFORMANCE.md) and [local API kit](../../server/lakomics-api/tools/PERFORMANCE.md). Run these PowerShell commands from the repository root.
 
 ```powershell
 Push-Location -LiteralPath _tools/app
 try {
-    node scripts/perf/run.mjs --out "$env:TEMP/pc-perf.json"
     npm.cmd run mobile:test -- --maxWorkers=2 --reporter=verbose mobile-client/perf.test.ts mobile-client/Collections.perf.test.tsx mobile-client/thumbnailWarm.perf.test.ts
 } finally { Pop-Location }
 Push-Location -LiteralPath server/lakomics-api
@@ -154,9 +153,7 @@ try {
 } finally { Pop-Location }
 ```
 
-For a Windows release session follow the [Windows setup and cleanup steps](../../_tools/app/scripts/perf/README.md#windows-session-release-app-on-the-main-pc) for the opt-in timing log and WebView2 DevTools. In a second PowerShell session in `_tools/app/`, run `node scripts/perf/windows-session.mjs --seconds 30 --cpu-profile --scroll`.
-
-The React render kit accepts `--baseline <previous-json>` for descriptive deltas. PC/tablet counters describe
+Tablet counters describe
 mocked render/request/bridge work; Android logs measure media operation phases and DOM
 commit; server bytes/request counts accompany in-process median/p95. None substitutes
 for latency on the target platform. Unsupported measurements are not zero, failed

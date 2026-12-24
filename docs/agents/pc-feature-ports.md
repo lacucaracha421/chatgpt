@@ -24,7 +24,7 @@ For example, check the [scene search switch](../../_tools/app/nl-search-runtime/
 
 ### Example of a bounded first unit
 
-Suppose the request is to open a character from Ctrl+Q. Trace [Tauri destinations](../../_tools/app/src/layout/navigationEntries.tsx) and [native search](../../desktop/src/find.rs). With two series containing characters of the same name, search for that name, distinguish the results by series, press Enter and verify the selected character's gallery. Keep the existing visibility rules. Track group and Extras destinations separately if they remain unverified.
+Suppose the request is to open a character from Ctrl+Q. Trace [native search](../../desktop/src/find.rs). With two series containing characters of the same name, search for that name, distinguish the results by series, press Enter and verify the selected character's gallery. Keep the existing visibility rules. Track group and Extras destinations separately if they remain unverified.
 
 ## Implement and verify each unit
 

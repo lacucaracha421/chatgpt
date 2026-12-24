@@ -8,7 +8,7 @@ import { configDefaults } from "vitest/config";
 export default defineConfig({
   plugins: [react()],
   test: {
-    exclude: [...configDefaults.exclude, "**/.tmp/**", "mobile-client/**", "scripts/**/*.test.mjs"], // node --test suites for the perf kit
+    exclude: [...configDefaults.exclude, "**/.tmp/**", "mobile-client/**"],
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
     // Timeouts only bound a genuine hang on a loaded host, they never wait on a pass (HOME-OPT-001).

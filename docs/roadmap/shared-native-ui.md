@@ -628,7 +628,7 @@ the prototype depend on a running Tauri window or an Android JavaScript bridge.
    Start with scroll frame time at the 95th percentile and record the number
    of frames over the display budget. Define a useful improvement before the
    comparison. Keep time to a sharp image and memory after return as safeguards.
-   The [Windows recorder](../../_tools/app/scripts/perf/windows-session.mjs)
+   The Windows recorder (`windows-session.mjs`, removed after `624dd73c`)
    attaches to a running WebView2 session. Verify an isolated test profile and
    library before launching a measurement build. Keep the user's session intact.
    Prepare a disposable
@@ -678,8 +678,7 @@ strategy before extending it to other screens.
 ## Evidence for each phase
 
 Use the [measurement rules](../agents/implementation.md#performance-work) and
-[Windows](../../_tools/app/scripts/perf/README.md),
-[Linux](../../_tools/app/scripts/native-check/README.md) and
+[shared backend](../../_tools/app/scripts/perf/README.md) and
 [Android](../../android/tools/PERFORMANCE.md) kits where applicable. Existing
 WebView counters can explain the current app. Measure presented frames with
 the same system tool for both renderers. Do not compare browser animation

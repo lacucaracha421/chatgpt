@@ -3,7 +3,7 @@
 [CmdletBinding(DefaultParameterSetName='Suites')]
 param(
     [Parameter(ParameterSetName='Suites')]
-    [ValidateSet('ui-copy','pc-vitest','tablet-vitest','pc-tsc','tablet-tsc','rust','pc-app','server','perf','collector')]
+    [ValidateSet('ui-copy','pc-vitest','tablet-vitest','pc-tsc','tablet-tsc','rust','pc-app','server','collector')]
     [string[]]$Suite,
     [Parameter(Mandatory, ParameterSetName='PCRelease')]
     [switch]$PCRelease
@@ -11,7 +11,7 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($PCRelease) {
     # The installer checks the staged Slint executable separately on generated media.
-    $Suite = @('ui-copy', 'rust', 'perf')
+    $Suite = @('ui-copy', 'rust')
 }
 $root = Split-Path -Parent $PSScriptRoot
 $app = Join-Path $root '_tools/app'
@@ -84,7 +84,6 @@ if (!$Suite -or 'server' -in $Suite) {
         $env:LAKOMICS_FFPROBE = $savedFfprobe
     }
 }
-Invoke-LakomicsCheck perf $root node @('--test','--test-isolation=none','_tools/app/scripts/native-check/perf.test.mjs','_tools/app/scripts/perf/report.test.mjs')
 Invoke-LakomicsCheck collector (Join-Path $root 'extension-list') $env:ComSpec @('/d','/c','npm.cmd','test')
 $results | Format-Table -AutoSize
 Write-Host "Total: $([int]$total.Elapsed.TotalSeconds)s. Logs: $logs"

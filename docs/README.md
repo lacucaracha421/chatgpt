@@ -49,7 +49,7 @@ Both PC clients and the [Cloud API](../server/lakomics-api/tests/README.md) targ
 
 ### Specialist guides
 
-- For performance, match the target to the [Rust/Slint gallery](../desktop/README.md#choose-a-focused-check), [Tauri and backend probes](../_tools/app/scripts/perf/README.md), [tablet measurements](../android/tools/PERFORMANCE.md) or [local API kit](../server/lakomics-api/tools/PERFORMANCE.md).
+- For performance, match the target to the [Rust/Slint gallery](../desktop/README.md#choose-a-focused-check), [shared backend probes](../_tools/app/scripts/perf/README.md), [tablet measurements](../android/tools/PERFORMANCE.md) or [local API kit](../server/lakomics-api/tools/PERFORMANCE.md).
 - For character recognition, start with the [runtime](../_tools/app/character-runtime/README.md), [classifier](../_tools/app/character-runtime/CLASSIFIER.md) and [holdout](../_tools/app/character-runtime/HOLDOUT.md). [Natural-language search](../_tools/app/nl-search-runtime/README.md) is paused independently.
 - For server work, use [test setup](../server/lakomics-api/tests/README.md), the [offline Collection baseline](../server/lakomics-api/tools/COLLECTION_BASELINE.md), [tag search](../server/lakomics-api/ASSET_SEARCH.md) and [thumbnail upload](../server/lakomics-api/THUMBNAIL_UPLOAD.md). The [query plan audit](../server/lakomics-api/tools/QUERY_PLAN_AUDIT.md) records October 2026 results.
 - For Companion, check [browser actions](../extension-list/README.md#image-translation-and-browser-menus), [provider data flows](../PRIVACY.md#optional-providers) and the optional [local speech service](../_tools/asr/README.md).

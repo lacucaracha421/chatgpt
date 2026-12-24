@@ -24,7 +24,6 @@ def refuse_active_build():
 
 refuse_active_build()
 target = Path(args.repo) / "_tools/app/src-tauri/target"
-native = Path.home() / ".cache/lakomics-native-check/target"
 cutoff = time.time() - 7 * 24 * 60 * 60
 protected = {".git", "node_modules", "keystores"}
 
@@ -52,15 +51,6 @@ candidates = [(target / "debug/incremental", False)]
 if target.is_dir() and target.resolve() == target.absolute():
     candidates.extend((p, True) for p in sorted(target.iterdir())
                       if p.is_dir() and p.name not in {"debug", "release"})
-# Cargo's native-check layout is target/<profile>/incremental (including triples).
-if native.is_dir() and native.resolve() == native.absolute():
-    for root, dirs, _ in os.walk(native, followlinks=False, onerror=walk_error):
-        dirs[:] = [name for name in dirs if name not in protected
-                   and not (Path(root) / name).is_symlink()
-                   and not os.path.ismount(Path(root) / name)]
-        if "incremental" in dirs:
-            candidates.append((Path(root) / "incremental", True))
-            dirs.remove("incremental")
 
 selected = []
 for path, stale_only in candidates:
