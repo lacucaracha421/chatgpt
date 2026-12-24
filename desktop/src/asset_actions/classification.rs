@@ -1,4 +1,6 @@
 //! One selection of stable asset IDs drives all three PC classification views.
+//! Opened from a series page it covers that series and searches the others on
+//! demand. Opened from anywhere else, or the viewer, it covers every series.
 use super::{notice, notify, Library};
 use crate::{AssetActions, ClassPerson, Classification, Promotion, SeriesHub, Trial};
 use app_lib::library::{characters::Error, AssignmentUndo};
@@ -21,6 +23,13 @@ fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
 }
 fn target(v: &Value) -> Value {
     json!({"targetId":v["id"],"expectedFingerprint":v["fingerprint"]})
+}
+/// Empty extras buckets have no ID until something is assigned to them.
+fn key(row: &Value) -> String {
+    match text(row, "id") {
+        "" => format!("extras:{}:{}", text(row, "seriesId"), text(row, "groupId")),
+        id => id.to_owned(),
+    }
 }
 fn assignment_label(row: &Value) -> String {
     let group = text(row, "groupName");
@@ -54,7 +63,17 @@ enum Receipt {
 
 #[derive(Default)]
 struct Panel {
+    // The open series page, or empty.
+    home: String,
+    // The series listed first. Changing to another one also moves the folder
+    // when the images are known to be in this one.
     series: String,
+    located: bool,
+    // Where a new character goes when no series is known yet.
+    fallback: String,
+    all: bool,
+    widening: bool,
+    entered: bool,
     ids: Vec<String>,
     source: String,
     group: String,
@@ -82,7 +101,64 @@ impl Panel {
     fn row(&self, id: &str) -> Option<&Value> {
         list(&self.choices, "targets")
             .iter()
-            .find(|r| !id.is_empty() && r["seriesId"] == self.series && r["id"] == id)
+            .find(|r| !id.is_empty() && key(r) == id)
+    }
+    /// The series of an image selection made outside a series page.
+    fn locate(&mut self, folder: &str) {
+        let folders = list(&self.choices, "folders");
+        let registered = list(&self.choices, "series");
+        let known = |id: &str| registered.iter().any(|s| s["id"] == id);
+        let source = self
+            .row(&self.source)
+            .map(|r| text(r, "seriesId").to_owned());
+        let mut at = folder;
+        let mut path = vec![];
+        while let Some(row) = folders.iter().find(|r| !at.is_empty() && r["id"] == at) {
+            if path.len() > folders.len() {
+                break;
+            }
+            path.push(row);
+            at = text(row, "parentId");
+        }
+        let inside = path
+            .iter()
+            .map(|r| text(r, "id"))
+            .find(|id| known(id))
+            .map(str::to_owned);
+        let suggested = list(&self.choices, "targets")
+            .iter()
+            .max_by_key(|r| r["matched"].as_u64())
+            .filter(|r| r["matched"].as_u64() > Some(0))
+            .map(|r| text(r, "seriesId").to_owned());
+        let place = source.or(inside);
+        self.located = place.is_some();
+        self.series = place.or(suggested).unwrap_or_default();
+        self.fallback = if !self.series.is_empty() {
+            self.series.clone()
+        } else if let Some(row) = path.first() {
+            if row["isContainer"] == true {
+                registered
+                    .iter()
+                    .find(|s| s["parentId"] == folder)
+                    .or(registered.first())
+                    .map(|s| text(s, "id").to_owned())
+                    .unwrap_or_default()
+            } else {
+                folder.to_owned()
+            }
+        } else {
+            registered
+                .first()
+                .map(|s| text(s, "id").to_owned())
+                .unwrap_or_default()
+        };
+    }
+    fn series_name(&self) -> String {
+        list(&self.choices, "series")
+            .iter()
+            .find(|s| s["id"] == self.series)
+            .map(|s| text(s, "name").to_owned())
+            .unwrap_or_default()
     }
     fn group_name(&self, id: &str) -> String {
         list(&self.choices, "groups")
@@ -166,39 +242,69 @@ impl Panel {
             .iter()
             .map(|m| (m.id.to_string(), m.count))
             .collect();
+        let moving = ui.get_mode() == "move";
         let mut people = Vec::new();
+        let mut matched = HashMap::new();
         for row in list(&self.choices, "targets") {
-            let id = text(row, "id");
-            if row["seriesId"] != self.series || row["kind"] != "character" {
+            let id = key(row);
+            let local = self.series.is_empty() || row["seriesId"] == self.series;
+            let extras = row["kind"] != "character";
+            if !local && !moving || extras && (!moving || q.is_empty()) {
                 continue;
             }
+            let hint = row["matched"].as_u64().unwrap_or_default();
             if checking {
                 if text(row, "groupId") != self.group {
                     continue;
                 }
             } else {
-                if ui.get_mode() == "move" && id == self.source {
+                if (moving && id == self.source) || (!local && q.is_empty() && hint == 0) {
                     continue;
                 }
-                if ![text(row, "name"), text(row, "groupName")]
-                    .iter()
-                    .any(|s| s.to_lowercase().contains(&q))
+                let place = format!(
+                    "{} {}",
+                    if local && !self.series.is_empty() {
+                        ""
+                    } else {
+                        text(row, "seriesName")
+                    },
+                    text(row, "groupName")
+                )
+                .to_lowercase();
+                let name = if extras {
+                    String::new()
+                } else {
+                    text(row, "name").to_lowercase()
+                };
+                if !q
+                    .split_whitespace()
+                    .all(|w| name.contains(w) || place.contains(w))
                 {
                     continue;
                 }
             }
+            matched.insert(id.clone(), hint);
             people.push(ClassPerson {
-                id: id.into(),
-                name: text(row, "name").into(),
+                name: if extras { "기타" } else { text(row, "name") }.into(),
                 group: text(row, "groupName").into(),
-                count: counts.get(id).copied().unwrap_or(-1),
-                photo: self.portraits.get(id).cloned().unwrap_or_default(),
-                chosen: self.selected.contains(id),
+                place: if local && !self.series.is_empty() {
+                    Default::default()
+                } else {
+                    text(row, "seriesName").into()
+                },
+                extras,
+                count: counts.get(&id).copied().unwrap_or(-1),
+                photo: self.portraits.get(&id).cloned().unwrap_or_default(),
+                chosen: self.selected.contains(&id),
+                id: id.into(),
             });
         }
         people.sort_by_key(|p| {
             (
                 p.name.to_lowercase() != q,
+                !self.series.is_empty() && !p.place.is_empty(),
+                p.extras,
+                std::cmp::Reverse(matched.get(p.id.as_str()).copied()),
                 self.recent
                     .iter()
                     .position(|id| id == p.id.as_str())
@@ -212,18 +318,23 @@ impl Panel {
 }
 
 impl Controller {
-    fn open(self: &Rc<Self>, app: &Trial, rows: ModelRc<i32>, kind: &str) {
+    /// `source` is the character the images leave. Without it, use the open page's.
+    fn open(self: &Rc<Self>, app: &Trial, rows: ModelRc<i32>, kind: &str, source: Option<&str>) {
         let hub = app.global::<SeriesHub>();
         let ui = app.global::<Classification>();
         let a = app.global::<AssetActions>();
+        let home = app.get_series_id();
         if !app.get_allow_asset_edit()
-            || !hub.get_editable()
             || app.get_private_mode()
             || app.get_loading()
             || app.get_series_loading()
             || hub.get_saving()
             || !a.get_op().is_empty()
-            || app.get_series_id().is_empty()
+            || if home.is_empty() {
+                rows.row_count() == 0
+            } else {
+                !hub.get_editable()
+            }
         {
             return;
         }
@@ -250,11 +361,53 @@ impl Controller {
             .filter_map(|i| app.get_previews().row_data(i as usize))
             .collect();
         let current = hub.get_current();
-        let from = matches!(current.kind.as_str(), "character" | "extras") && !hub.get_at_root();
+        let page = !home.is_empty()
+            && matches!(current.kind.as_str(), "character" | "extras")
+            && !hub.get_at_root();
+        let source = match source {
+            Some(id) => id.to_owned(),
+            None if page => current.id.to_string(),
+            None => String::new(),
+        };
+        let from = !source.is_empty();
+        // Another series can own a link shown on this page.
+        let all = home.is_empty()
+            || (from
+                && source != current.id.as_str()
+                && !hub
+                    .get_members()
+                    .iter()
+                    .chain(hub.get_cards().iter())
+                    .any(|m| m.id.as_str() == source));
+        let name = if page && source == current.id.as_str() {
+            if current.kind == "extras" {
+                "기타".into()
+            } else {
+                current.name.clone()
+            }
+        } else {
+            app.get_facts()
+                .characters
+                .iter()
+                .chain(app.global::<crate::InspectorData>().get_common().iter())
+                .find(|l| l.id.as_str() == source)
+                .map(|l| l.name)
+                .unwrap_or_default()
+        };
+        let facts = app.get_facts();
+        let estimate = from
+            && rows.row_count() == 1
+            && rows.row_data(0) == Some(app.get_facts_owner())
+            && facts.class_state == "estimated"
+            && facts.class_target.as_str() == source;
         let requested_group = kind.strip_prefix("group:");
-        let group = requested_group
-            .map(str::to_owned)
-            .unwrap_or_else(|| hub.get_selected_group().to_string());
+        let group = requested_group.map(str::to_owned).unwrap_or_else(|| {
+            if home.is_empty() {
+                String::new()
+            } else {
+                hub.get_selected_group().to_string()
+            }
+        });
         let mut s = self.state.borrow_mut();
         let ticket = s.ticket + 1;
         let recent = std::mem::take(&mut s.recent);
@@ -262,27 +415,26 @@ impl Controller {
             ticket,
             recent,
             ids,
-            series: app.get_series_id().to_string(),
+            home: home.to_string(),
+            series: home.to_string(),
+            located: !home.is_empty(),
+            fallback: home.to_string(),
+            all,
             session: app.get_session(),
             group: group.clone(),
-            source: if from {
-                current.id.to_string()
-            } else {
-                String::new()
-            },
+            source,
             ..Default::default()
         };
         hub.invoke_fold();
         ui.set_loading(true);
         ui.set_correcting(from && !s.ids.is_empty());
-        ui.set_source(if from {
-            if current.kind == "extras" {
-                "기타".into()
-            } else {
-                current.name
-            }
-        } else {
+        ui.set_source(name);
+        ui.set_wide(home.is_empty());
+        ui.set_estimate(estimate);
+        ui.set_place(if home.is_empty() {
             Default::default()
+        } else {
+            hub.get_name()
         });
         ui.set_previews(model(previews));
         ui.set_count(s.ids.len() as i32);
@@ -308,7 +460,9 @@ impl Controller {
         a.set_message(Default::default());
         a.set_op("classification".into());
         ui.set_opened(true);
-        app.global::<Promotion>().set_embedded(true);
+        let form = app.global::<Promotion>();
+        form.set_embedded(true);
+        form.set_free(home.is_empty());
         drop(s);
         self.load(
             app,
@@ -331,9 +485,10 @@ impl Controller {
         let ticket = s.ticket;
         let owner = self.clone();
         let kind = op.to_owned();
+        let scope = if s.all { "choices" } else { "series-choices" };
         self.db.write(
             app,
-            move |e| e.inner.character_action("series-choices", &data),
+            move |e| e.inner.character_action(scope, &data),
             move |app, result| {
                 let ui = app.global::<Classification>();
                 let mut s = owner.state.borrow_mut();
@@ -351,6 +506,15 @@ impl Controller {
                     return;
                 };
                 s.choices = data;
+                if s.home.is_empty() {
+                    let folder = if app.get_area() == 0 {
+                        app.get_folder_id()
+                    } else {
+                        Default::default()
+                    };
+                    s.locate(&folder);
+                    ui.set_place(s.series_name().into());
+                }
                 if !s.source.is_empty() && s.row(&s.source).is_none() {
                     drop(s);
                     owner.close(&app);
@@ -405,6 +569,40 @@ impl Controller {
             },
         );
     }
+    /// A search on a series page also reaches the other series.
+    fn widen(self: &Rc<Self>, app: &Trial) {
+        let mut s = self.state.borrow_mut();
+        if s.all || s.widening || app.global::<Classification>().get_mode() != "move" {
+            return;
+        }
+        s.widening = true;
+        let data = json!({"assetIds":s.ids,"targetId":s.source});
+        let ticket = s.ticket;
+        let owner = self.clone();
+        self.db.write(
+            app,
+            move |e| e.inner.character_action("choices", &data),
+            move |app, result| {
+                let mut s = owner.state.borrow_mut();
+                if s.ticket != ticket || app.get_private_mode() {
+                    return;
+                }
+                s.widening = false;
+                let Ok(data) = result else {
+                    s.entered = false;
+                    return;
+                };
+                s.choices = data;
+                s.all = true;
+                s.render(&app);
+                let entered = std::mem::take(&mut s.entered);
+                drop(s);
+                if entered {
+                    owner.run(&app, "enter", -1);
+                }
+            },
+        );
+    }
     fn form(&self, app: &Trial, id: &str, name: &str) {
         let mut s = self.state.borrow_mut();
         let ui = app.global::<Classification>();
@@ -435,8 +633,10 @@ impl Controller {
         };
         crate::promotion::create(
             app,
-            s.series.clone(),
-            {
+            s.fallback.clone(),
+            if s.home.is_empty() {
+                String::new()
+            } else {
                 let current = app.global::<SeriesHub>().get_selected_group();
                 if s.group_name(&current).is_empty() {
                     String::new()
@@ -486,7 +686,8 @@ impl Controller {
         s.undo = receipt;
         let undo = s.undo.is_some();
         ui.set_undo(undo);
-        let stay = ui.get_stay() && ui.get_mode() == "move";
+        let stay =
+            ui.get_stay() && ui.get_mode() == "move" && !s.home.is_empty() && app.get_current() < 0;
         drop(s);
         self.close(app);
         notice(app, msg, vec![], String::new());
@@ -504,13 +705,31 @@ impl Controller {
             ui.set_feedback("현재 위치와 같은 대상입니다.".into());
             return;
         }
-        if ui.get_correcting() && !confirmed {
-            let Some(source) = s.row(&s.source) else {
-                ui.set_feedback("출발 캐릭터 다시 선택 필요".into());
-                return;
+        let crossing = s.located && row["seriesId"] != s.series;
+        if (ui.get_correcting() || crossing) && !confirmed {
+            let place = |r: &Value| {
+                let label = assignment_label(r);
+                if crossing {
+                    format!("{} › {label}", text(r, "seriesName"))
+                } else {
+                    label
+                }
             };
-            ui.set_move_from(assignment_label(source).into());
-            ui.set_move_to(assignment_label(&row).into());
+            ui.set_move_from(if ui.get_correcting() {
+                let Some(source) = s.row(&s.source) else {
+                    ui.set_feedback("출발 캐릭터 다시 선택 필요".into());
+                    return;
+                };
+                place(source).into()
+            } else {
+                ui.get_place()
+            });
+            ui.set_move_to(place(&row).into());
+            ui.set_crossing(if crossing {
+                text(&row, "seriesName").into()
+            } else {
+                Default::default()
+            });
             s.pending = row;
             ui.set_overlay("confirm".into());
             return;
@@ -525,7 +744,9 @@ impl Controller {
         } else {
             Value::Null
         };
-        let data = json!({"seriesId":s.series,"assetIds":s.ids,"source":source,"targets":[target],"includeEstimates":true});
+        // Images already in the series keep their folder. Others follow the character.
+        let data = json!({"seriesId":row["seriesId"],"assetIds":s.ids,"source":source,"targets":[target],
+            "includeEstimates":true,"follow":row["seriesId"] != s.home});
         let name = if row["kind"] == "extras" {
             "기타"
         } else {
@@ -572,6 +793,48 @@ impl Controller {
                         drop(s);
                         owner.done(&app, &msg, undo.map(Receipt::Assignment));
                     }
+                }
+            },
+        );
+    }
+    fn unlink(self: &Rc<Self>, app: &Trial) {
+        let ui = app.global::<Classification>();
+        let s = self.state.borrow();
+        if s.ids.is_empty() || s.source.is_empty() {
+            return;
+        }
+        if ui.get_estimate() {
+            drop(s);
+            self.close(app);
+            app.global::<SeriesHub>().invoke_classify("reject".into());
+            return;
+        }
+        let mut data = s.source_payload();
+        data["assetIds"] = json!(s.ids);
+        let msg = format!("{}장  ·  {} 연결 해제 완료", s.ids.len(), ui.get_source());
+        let ticket = s.ticket;
+        drop(s);
+        ui.set_writing(true);
+        let owner = self.clone();
+        self.db.write(
+            app,
+            move |e| {
+                e.inner.unlink_character(&data).map_err(|e| match e {
+                    Error::Invalid(msg) => msg,
+                    Error::Stale => "연결된 이미지만 해제 가능 · 다시 선택 필요",
+                    _ => "연결 해제 실패 · 다시 선택 필요",
+                })
+            },
+            move |app, result| {
+                let ui = app.global::<Classification>();
+                if owner.state.borrow().ticket != ticket {
+                    app.set_pending_refresh(true);
+                    return;
+                }
+                ui.set_writing(false);
+                match result {
+                    Err(msg) => ui.set_feedback(msg.into()),
+                    Ok(undo) => owner.done(&app, &msg, undo.map(Receipt::Assignment)),
                 }
             },
         );
@@ -754,6 +1017,10 @@ impl Controller {
             return;
         }
         if op == "saved" {
+            if p.get_register() && !p.get_editing() {
+                app.set_folders_ready(false);
+                app.invoke_request_folders();
+            }
             self.done(
                 app,
                 if p.get_editing() {
@@ -767,7 +1034,7 @@ impl Controller {
         }
         let mut s = self.state.borrow_mut();
         if app.get_session() != s.session
-            || app.get_series_id().as_str() != s.series
+            || app.get_series_id().as_str() != s.home
             || app.get_safe_only()
         {
             drop(s);
@@ -827,7 +1094,19 @@ impl Controller {
                 ui.set_overlay("selector".into());
                 ui.set_query(Default::default());
             }
-            "filter" => {}
+            "filter" => {
+                if !ui.get_query().trim().is_empty() {
+                    s.render(app);
+                    drop(s);
+                    self.widen(app);
+                    return;
+                }
+            }
+            "unlink" => {
+                drop(s);
+                self.unlink(app);
+                return;
+            }
             "clear-form" => {
                 drop(s);
                 self.form(app, "", "");
@@ -845,12 +1124,29 @@ impl Controller {
             }
             "enter" => {
                 let q = ui.get_query().trim().to_owned();
-                let hit = ui
-                    .get_people()
+                let people: Vec<_> = ui.get_people().iter().collect();
+                // One match, first in this series and then in the others.
+                let sole = |here: bool| {
+                    let mut found = people
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, p)| !p.extras && (!here || p.place.is_empty()));
+                    found.next().filter(|_| found.next().is_none()).map(|p| p.0)
+                };
+                let hit = people
                     .iter()
-                    .position(|m| m.name.eq_ignore_ascii_case(&q));
+                    .position(|m| m.name.eq_ignore_ascii_case(&q))
+                    .or_else(|| sole(true))
+                    .or_else(|| sole(false));
+                if hit.is_none() && !q.is_empty() && !s.all && ui.get_overlay().is_empty() {
+                    // The other series are still loading.
+                    s.entered = true;
+                    drop(s);
+                    self.widen(app);
+                    return;
+                }
                 drop(s);
-                if let Some(n) = hit.or_else(|| (ui.get_people().row_count() == 1).then_some(0)) {
+                if let Some(n) = hit {
                     self.run(
                         app,
                         if ui.get_overlay() == "selector" {
@@ -934,11 +1230,16 @@ impl Controller {
                 return;
             }
             "duplicate" => {
+                // Outside a series page the form picks the series itself.
+                let series = p.get_series_name();
                 let Some(row) = list(&s.choices, "targets")
                     .iter()
                     .find(|r| {
-                        r["seriesId"] == s.series
-                            && r["kind"] == "character"
+                        (if s.home.is_empty() {
+                            r["seriesName"] == series.as_str()
+                        } else {
+                            r["seriesId"] == s.series
+                        }) && r["kind"] == "character"
                             && text(r, "name").eq_ignore_ascii_case(p.get_name().trim())
                             && r["id"] != s.edit
                     })
@@ -1086,7 +1387,10 @@ pub(super) fn attach(app: &Trial, db: Rc<Library>) {
     });
     let (weak, c) = (app.as_weak(), owner.clone());
     app.global::<SeriesHub>()
-        .on_classify_batch(move |rows, kind| c.open(&weak.unwrap(), rows, &kind));
+        .on_classify_batch(move |rows, kind| c.open(&weak.unwrap(), rows, &kind, None));
+    let (weak, c) = (app.as_weak(), owner.clone());
+    app.global::<Classification>()
+        .on_start(move |rows, source| c.open(&weak.unwrap(), rows, "classify", Some(&source)));
     let (weak, c) = (app.as_weak(), owner.clone());
     app.global::<Classification>()
         .on_run(move |op, i| c.run(&weak.unwrap(), &op, i));

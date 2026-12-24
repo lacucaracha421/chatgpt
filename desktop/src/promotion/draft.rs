@@ -137,7 +137,7 @@ impl Draft {
         ui.set_automatic(row["automatic"] == true);
         ui.set_register(row["registered"] != true);
         ui.set_fixed(
-            ui.get_embedded()
+            (ui.get_embedded() && !ui.get_free())
                 || !self.edit_id.is_empty()
                 || !self.source.is_empty()
                 || !self.child.is_empty(),

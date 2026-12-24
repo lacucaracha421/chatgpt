@@ -470,7 +470,7 @@ impl Dialog {
             app.set_pending_refresh(true);
             return;
         }
-        if app.get_current() >= 0 {
+        if visit && app.get_current() >= 0 {
             app.invoke_close_viewer();
         }
         if register {
@@ -492,10 +492,6 @@ impl Dialog {
             app.invoke_visit(2, series.into(), title);
         } else if visit {
             ui.invoke_visit(id.into());
-        } else if app.get_series_id().is_empty() && !app.get_home_open() {
-            app.set_folders_ready(false);
-            app.invoke_request_counts();
-            app.invoke_reload_assets();
         } else {
             ui.invoke_updated();
         }

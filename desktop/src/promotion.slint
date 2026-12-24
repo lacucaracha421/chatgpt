@@ -9,6 +9,8 @@ import { Organizer, PromotionTile } from "organizer.slint";
 export { PromotionTile }
 export global Promotion {
     in property <bool> embedded;
+    // Opened outside a series page, so the form can still change the series.
+    in property <bool> free;
     in property <string> correction;
     in-out property <int> menu-index:-1;
     callback reset-form();
@@ -187,7 +189,7 @@ component Photos inherits Flickable {
     }
 }
 export component Details inherits Rectangle {
-    private property <bool> compact:Promotion.embedded && !Promotion.proposing;
+    private property <bool> compact:Promotion.embedded && !Promotion.free && !Promotion.proposing;
     private property <length> name-y:self.height - (compact ? 137px : 210px);
     private property <int> portrait:Promotion.proposing?Organizer.portrait:Promotion.cover;
     callback privacy();

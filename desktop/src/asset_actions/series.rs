@@ -1044,24 +1044,6 @@ fn attach_classification(app: &Trial, library: Rc<Library>) {
             if actions.invoke_asset_id(index) != facts.class_asset || facts.class_asset.is_empty() {
                 return;
             }
-            if op == "pick" {
-                let replace = facts.class_state == "confirmed" && facts.can_clear;
-                actions.invoke_character_source(
-                    if replace {
-                        "character-correct"
-                    } else {
-                        "character"
-                    }
-                    .into(),
-                    ModelRc::new(VecModel::from(vec![index])),
-                    if replace {
-                        facts.class_target
-                    } else {
-                        Default::default()
-                    },
-                );
-                return;
-            }
         } else if !ui.get_can_undo() && !undo_reject {
             return;
         }

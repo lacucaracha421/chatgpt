@@ -2554,30 +2554,22 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     press(app, Key::Escape);
     assert!(actions.get_op().is_empty());
     assert_eq!(app.get_facts_index(), 0);
-    actions.invoke_character_source("character-correct".into(), rows(), next.id.clone());
-    wait_for(app, "replacement list", || !actions.get_busy()).await;
-    assert!(!actions.get_safe_blocked(), "{}", actions.get_problem());
+    panel.invoke_start(rows(), next.id.clone());
+    wait_for(app, "replacement list", || panel.get_opened() && !panel.get_busy()).await;
+    assert!(panel.get_correcting() && !panel.get_wide(), "{}", panel.get_feedback());
+    assert_eq!(panel.get_source(), next.name);
     capture(app, &folder.join("replace-picker.jpg"));
-    let target = actions
-        .get_names()
-        .iter()
-        .position(|s| s.contains("이 시리즈로 지정"))
-        .unwrap();
-    actions.invoke_character_command("quick".into(), target as i32);
-    assert!(actions.get_confirming());
+    panel.invoke_run("group-extra".into(), -1);
+    assert_eq!(panel.get_overlay(), "confirm");
     capture(app, &folder.join("replace-confirm.jpg"));
     press(app, Key::Escape);
-    assert!(!actions.get_confirming());
-    actions.invoke_cancel();
-    actions.invoke_character_source("character-extras".into(), rows(), next.id.clone());
-    wait_for(app, "extras destination", || !actions.get_busy()).await;
-    assert!(!actions.get_safe_blocked(), "{}", actions.get_problem());
-    actions.invoke_submit();
+    assert!(panel.get_opened() && panel.get_overlay().is_empty());
+    panel.invoke_run("group-extra".into(), -1);
+    panel.invoke_run("confirm".into(), -1);
     wait_for(app, "move to extras", || {
-        !actions.get_busy() && !app.get_loading() && !app.get_series_loading()
+        !panel.get_opened() && !app.get_loading() && !app.get_series_loading()
     })
     .await;
-    assert!(actions.get_op().is_empty(), "{}", actions.get_problem());
     app.set_info_open(false);
     assert_eq!(hub.get_extras(), 0);
     hub.invoke_select("group".into(), group.id.clone());
@@ -2637,43 +2629,54 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     let index = (0..app.get_total())
         .find(|&i| actions.invoke_asset_id(i) == asset)
         .unwrap();
-    actions.invoke_begin(
-        "character".into(),
+    panel.invoke_start(
         slint::ModelRc::new(slint::VecModel::from(vec![index])),
+        "".into(),
     );
-    wait_for(app, "character picker", || !actions.get_busy()).await;
-    assert!(actions.get_can_create(), "{}", actions.get_problem());
+    wait_for(app, "character picker", || panel.get_opened() && !panel.get_busy()).await;
+    assert!(!panel.get_correcting(), "{}", panel.get_feedback());
     capture(app, &folder.join("character-picker.jpg"));
-    let group_only = || actions.get_names().iter().any(|s| s.contains("이 그룹으로 지정"));
-    assert!(!group_only());
-    actions.invoke_character_command("quick".into(), 0);
-    assert!(group_only() && actions.get_choice().is_empty());
-    capture(app, &folder.join("character-picker-expanded.jpg"));
-    actions.invoke_character_command("create".into(), -1);
-    wait_for(app, "picker draft", || !promo.get_busy()).await;
-    assert!(promo.get_ready(), "{}", promo.get_problem());
-    promo.set_name("여울".into());
+    // Nobody has this name in any series, so Enter starts a new character.
+    panel.set_query("여울".into());
+    panel.invoke_run("filter".into(), -1);
+    panel.invoke_run("enter".into(), -1);
+    wait_for(app, "picker draft", || promo.get_ready() && !promo.get_busy()).await;
+    assert_eq!(promo.get_name(), "여울");
     promo.invoke_run("clear".into(), -1);
     capture(app, &folder.join("character-create.jpg"));
     promo.invoke_run("submit".into(), -1);
-    wait_for(app, "save from picker", || !promo.get_busy()).await;
-    assert!(promo.get_done(), "{}", promo.get_problem());
-    promo.invoke_run("visit".into(), -1);
     wait_for(app, "create from picker", || {
-        !actions.get_busy() && !app.get_loading() && !app.get_series_loading()
+        !panel.get_opened()
+            && !app.get_loading()
+            && !app.get_series_loading()
+            && hub.get_members().iter().any(|m| m.name == "여울")
     })
     .await;
-    assert!(actions.get_op().is_empty(), "{}", actions.get_problem());
-    assert_eq!(hub.get_current().name, "여울");
-    actions.invoke_begin("character-remove".into(), rows());
-    wait_for(app, "remove character link", || !actions.get_busy()).await;
-    assert!(!actions.get_safe_blocked(), "{}", actions.get_problem());
-    actions.invoke_submit();
-    wait_for(app, "link removed", || {
-        !actions.get_busy() && !app.get_loading() && !app.get_series_loading()
+    let made = hub.get_members().iter().find(|m| m.name == "여울").unwrap();
+    hub.invoke_select("character".into(), made.id.clone());
+    wait_for(app, "created character", || {
+        !app.get_loading() && !app.get_series_loading()
     })
     .await;
-    assert!(actions.get_op().is_empty(), "{}", actions.get_problem());
+    assert_eq!(app.get_total(), 1);
+    // Unlinking applies at once and can be undone.
+    for undo in [true, false] {
+        panel.invoke_start(rows(), made.id.clone());
+        wait_for(app, "remove character link", || panel.get_opened() && !panel.get_busy()).await;
+        panel.invoke_run("unlink".into(), -1);
+        wait_for(app, "link removed", || {
+            !panel.get_opened() && !app.get_loading() && !app.get_series_loading() && app.get_total() == 0
+        })
+        .await;
+        if undo {
+            assert!(actions.get_batch_undo());
+            panel.invoke_run("undo".into(), -1);
+            wait_for(app, "link restored", || {
+                !app.get_loading() && !app.get_series_loading() && app.get_total() == 1
+            })
+            .await;
+        }
+    }
     assert_eq!(app.get_total(), 0);
 
     manager.invoke_open(
@@ -2920,6 +2923,62 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         .await;
     }
     println!("All Assets character strip retained during refresh, trash and undo");
+    // From the viewer, outside any series page. The viewer stays on the image.
+    let linked = |asset: &str| -> i64 {
+        review_db
+            .query_row(
+                "SELECT count(*) FROM character_relations WHERE asset_id=?1 AND target_id=?2",
+                [asset, first.id.as_str()],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    let spare = (0..app.get_total())
+        .find(|&i| linked(&actions.invoke_asset_id(i)) == 0)
+        .unwrap();
+    let asset = actions.invoke_asset_id(spare);
+    let place = || {
+        review_db
+            .query_row(
+                "SELECT group_concat(classification_id) FROM asset_classifications WHERE asset_id=?1",
+                [asset.as_str()],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .unwrap()
+    };
+    let before = place();
+    app.invoke_open_at(spare);
+    app.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: "c".into() });
+    wait_for(app, "viewer assignment", || panel.get_opened() && !panel.get_busy()).await;
+    assert!(panel.get_wide(), "{}", panel.get_feedback());
+    delay(200).await;
+    capture(app, &folder.join("viewer-assign.jpg"));
+    let name: String = review_db
+        .query_row(
+            "SELECT display_name FROM character_targets WHERE id=?1",
+            [first.id.as_str()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    panel.set_query(name.into());
+    panel.invoke_run("filter".into(), -1);
+    let row = panel.get_people().iter().position(|p| p.id == first.id).unwrap();
+    panel.invoke_run("assign".into(), row as i32);
+    wait_for(app, "viewer assignment saved", || !panel.get_opened()).await;
+    assert_eq!(app.get_current(), spare);
+    assert_eq!(linked(&asset), 1);
+    delay(200).await;
+    capture(app, &folder.join("viewer-assigned.jpg"));
+    panel.invoke_run("undo".into(), -1);
+    wait_for(app, "viewer assignment undo", || {
+        !panel.get_writing() && !actions.get_saving()
+    })
+    .await;
+    assert_eq!((linked(&asset), place()), (0, before));
+    app.invoke_close_viewer();
+    wait_for(app, "page after viewer assignment", arrived).await;
+    println!("Assignment from the viewer, folder move and undo passed");
     hub.set_directory(true);
     capture(app, &folder.join("all-people.jpg"));
     hub.invoke_select("character".into(), first.id.clone());

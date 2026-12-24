@@ -59,11 +59,22 @@ fn select(app: &Trial, source: &str, choice: Suggestion) {
 fn refresh(app: &Trial, target: Option<SharedString>) {
     app.set_folders_ready(false);
     app.invoke_request_counts();
-    if !editable(app) || app.get_loading() {
+    let viewing = app.get_current() >= 0;
+    let page = !app.get_series_id().is_empty();
+    if viewing
+        || app.get_loading()
+        || app.get_private_mode()
+        || app.get_home_open()
+        || (page && !editable(app))
+    {
+        // An open viewer stays on its image. Its page reloads on close.
         app.set_pending_refresh(true);
+        if viewing && app.get_facts_index() >= 0 {
+            app.invoke_read_facts(app.get_facts_index());
+        }
         return;
     }
-    if let Some(target) = target.filter(|t| !t.is_empty()) {
+    if let Some(target) = target.filter(|t| page && !t.is_empty()) {
         app.global::<SeriesHub>()
             .set_filter(format!("target:{target}").into());
     }
@@ -198,11 +209,7 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
             return;
         }
         if !(1..=200).contains(&indices.row_count()) {
-            notify(
-                &app,
-                "같은 캐릭터의 이미지 1~200장 선택",
-                vec![],
-            );
+            notify(&app, "같은 캐릭터의 이미지 1~200장 선택", vec![]);
             return;
         }
         let actions = app.global::<AssetActions>();

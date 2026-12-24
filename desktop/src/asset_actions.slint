@@ -15,32 +15,8 @@ export global AssetActions {
     in-out property <[bool]> checked;
     in-out property <string> choice;
     callback choose(int);
-    callback character-source(string,[int],string);
-    callback character-command(string,int);
-    callback portrait-range(int,int);
-    in-out property <string> correcting;
-    in-out property <[int]> correcting-rows;
-    in-out property <[string]> character-rows;
-    in-out property <[image]> portraits;
-    in-out property <bool> can-create;
-    in-out property <bool> container;
-    in-out property <bool> confirming;
-    in-out property <bool> pending;
-    in property <bool> crossing;
-    in property <string> origin;
-    in property <[int]> remaining;
-    in property <string> destination;
     in property <bool> reject-undo;
-    callback visit-destination();
-    pure callback matches([string],[image],bool)->[MatchRow];
-    in property <int> series-count;
-    in-out property <bool> safe-blocked;
-    in-out property <string> character-stage;
-    in-out property <string> scope;
-    in-out property <string> context;
-    in-out property <string> child-name;
-    out property <bool> characters:op=="character" || op=="character-correct" || op=="character-remove" || op=="character-extras";
-    out property <bool> creating:character-stage=="create";
+    pure callback matches([string])->[MatchRow];
     pure callback asset-id(int) -> string;
     pure callback links([int]) -> string;
     in-out property <string> query;
@@ -48,10 +24,9 @@ export global AssetActions {
     in-out property <length> anchor-x: -1px;
     in-out property <length> anchor-y: -1px;
     in-out property <string> anchor-source;
-    out property <bool> picking: op=="album-add" || op=="folder-move" || op=="character" || op=="character-correct" || op=="artist";
-    out property <string> heading: creating ? "캐릭터 만들기" : op=="character-correct" ? "캐릭터 변경" :
-        op=="character-remove" ? "연결 해제" : op=="character-extras" ? "그룹으로 지정" : op=="album-add" ? "앨범에 추가" : op=="album-remove" ? "이 앨범에서 빼기" :
-        op=="folder-move" ? "이동할 폴더 선택" : op=="character" ? "캐릭터 지정" : op=="artist" ? "작가 지정" :
+    out property <bool> picking: op=="album-add" || op=="folder-move" || op=="artist";
+    out property <string> heading: op=="album-add" ? "앨범에 추가" : op=="album-remove" ? "이 앨범에서 빼기" :
+        op=="folder-move" ? "이동할 폴더 선택" : op=="artist" ? "작가 지정" :
         op=="restore" ? "휴지통에서 복원" : op=="like" ? "좋아요" : op=="unlike" ? "좋아요 해제" : "휴지통으로";
     callback copy(string) -> bool;
     callback begin(string,[int]);
@@ -76,14 +51,8 @@ export component AssetBar inherits Rectangle {
     in property <int> total;
     in property <bool> more;
     in property <bool> editable;
-    in property <bool> folders;
-    in property <int> video-count;
-    in property <bool> series;
     callback command(string);
     callback shortcut(KeyEvent) -> EventResult;
-    private property <bool> extras: series && SeriesHub.current.kind=="extras";
-    private property <bool> individual: series && SeriesHub.current.id!="" && (extras || SeriesHub.current.kind=="character");
-    private property <bool> compact: self.width < (individual ? 960px : series ? 720px : folders ? 650px : 560px);
     background: Graphite.raised; border-radius: Graphite.dialog-radius;
     border-width: 1px; border-color: Graphite.strong;
     drop-shadow-blur: 16px; drop-shadow-offset-y: 5px; drop-shadow-color: #00000040;
@@ -101,26 +70,17 @@ export component AssetBar inherits Rectangle {
         for item in [
             {key:"album-add",name:"앨범 추가",icon:"M2 6H14V14H2Z M3 4H13 M5 2H11"},
             {key:"classify",name:"분류 관리",icon:"M5 5A3 3 0 1 1 11 5A3 3 0 1 1 5 5 M2 14Q3 8 8 9Q13 8 14 14"},
-            {key:"character-correct",name:root.extras ? "옮기기" : "캐릭터 변경",icon:"M2 5H14L11 2 M14 11H2L5 14"},
-            {key:"character-remove",name:root.extras ? "소속 해제" : "이 캐릭터에서 빼기",icon:"M2 8H14"},
-            {key:"promote",name:"캐릭터로",icon:"M3 5A3 3 0 1 1 9 5A3 3 0 1 1 3 5 M1 14Q2 9 6 9L9 10 M12 8V14 M9 11H15"},
-            {key:"series",name:"시리즈 관리",icon:"M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 11H15 M12 8V14"},
             {key:"folder-move",name:"폴더 이동",icon:"M1 4V2H6L8 4H15V14H1Z M8 6V12 M5 9L8 12L11 9"},
-            {key:"compare-video",name:"영상 비교",icon:"M1 3H7V13H1Z M9 3H15V13H9Z"},
             {key:"view",name:"선택 감상",icon:"M1 8Q8 -2 15 8Q8 18 1 8Z M6 8A2 2 0 1 0 10 8A2 2 0 1 0 6 8"},
-            {key:"artist",name:"작가 지정",icon:"M3 5A3 3 0 1 1 9 5A3 3 0 1 1 3 5 M1 14Q2 9 6 9L9 10 M12 8V14 M9 11H15"},
             {key:"trash",name:"휴지통으로",icon:"M2 4H14 M6 2H10 M4 4L5 14H11L12 4 M7 6V12 M9 6V12"},
             {key:"all",name:root.more ? "불러온 항목 선택" : "전체 선택",icon:"M2 2H14V14H2Z M4 8L7 11L12 5"},
             {key:"clear",name:"선택 해제",icon:"M3 3L13 13 M3 13L13 3"}
         ]: Action {
-            visible:item.key=="album-add" || item.key=="folder-move" || item.key=="view" || item.key=="trash" || item.key=="all" || item.key=="clear" ||
-                (item.key=="classify" && root.series) || (item.key=="compare-video" && root.video-count==root.count && root.video-count>=2 && root.video-count<=100);
-            enabled: self.visible && (root.count<=200 || (item.key!="promote" && item.key!="character-correct" && item.key!="character-remove" && item.key!="classify")) && (root.editable || item.key=="view" || item.key=="all" || item.key=="clear");
-            min-width: self.visible ? 28px : 0px;
-            max-width: !self.visible ? 0px : self.icon-only ? 36px : item.key=="character-remove" ? 158px :
-                item.key=="character-correct" ? 114px : item.key=="album-add" ? 108px : 94px;
-            icon-only: root.width<464px || item.key=="artist" || item.key=="trash" || item.key=="all";
-            label: item.name; icon: item.icon; destructive: item.key=="trash"; active: item.key=="promote" || (item.key=="all" && root.count==root.total);
+            enabled: item.key=="view" || item.key=="all" || item.key=="clear" || (root.editable && (item.key!="classify" || root.count<=200));
+            min-width: 28px;
+            max-width: self.icon-only ? 36px : item.key=="album-add" ? 108px : 94px;
+            icon-only: root.width<464px || item.key=="trash" || item.key=="all";
+            label: item.name; icon: item.icon; destructive: item.key=="trash"; active: item.key=="all" && root.count==root.total;
             trigger => {
                 if item.key == "album-add" {
                     AssetActions.anchor-x = self.absolute-position.x;
@@ -148,23 +108,22 @@ export component AssetMenu inherits ContextPanel {
     callback close();
     callback privacy();
     private property <int> cursor: -1;
-    in property <bool> compare;
     private property <bool> grouped:series && SeriesHub.selected-group!="";
-    private property <int> last: (album || series ? 4 : 3) + (compare ? 1 : 0) + (series && SeriesHub.filter!="excluded" ? (grouped?2:1):0);
+    // One place-specific row, then Trash at the end.
+    private property <int> local: album ? 5 : grouped ? 6 : -1;
+    private property <int> last: local>=0 ? 6 : 5;
     private property <[{key:string,name:string,enabled:bool,icon:string}]> items: [
         {key:"copy",name:"출처 복사",enabled:sources>0,icon:"M6 5H13Q14 5 14 6V13Q14 14 13 14H6Q5 14 5 13V6Q5 5 6 5Z M3 11H2V2H11V3"},
         {key:"album-add",name:"앨범에 추가",enabled:editable,icon:"M2 6H14V14H2Z M3 4H13 M5 2H11"},
         {key:"info",name:"정보 열기",enabled:true,icon:"M1 8A7 7 0 1 0 15 8A7 7 0 1 0 1 8 M8 7V12 M8 4V5"},
-        {key:series ? (SeriesHub.filter=="excluded"?"restore-classification":"classify") : "album-remove",name:series ? (SeriesHub.filter=="excluded"?"분류 제외 해제":"분류 관리") : "이 앨범에서 빼기",enabled:editable && (!series || count<=200),
-            icon:series ? "M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 11H15 M12 8V14" : "M2 8H14"},
-        {key:"compare-video",name:"선택한 영상 비교",enabled:editable,icon:"M1 3H7V13H1Z M9 3H15V13H9Z"},
-        {key:"trash",name:"휴지통으로",enabled:editable,icon:"M2 4H14 M6 2H10 M4 4L5 14H11L12 4 M7 6V12 M9 6V12"},
+        {key:"classify",name:"분류 관리",enabled:editable && count<=200,icon:"M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 11H15 M12 8V14"},
+        {key:"artist",name:"작가 지정",enabled:editable,icon:"M3 5A3 3 0 1 1 9 5A3 3 0 1 1 3 5 M1 14Q2 9 6 9L9 10 M12 8V14 M9 11H15"},
+        {key:"album-remove",name:"이 앨범에서 빼기",enabled:editable,icon:"M2 8H14"},
         {key:"group-extra",name:SeriesHub.group-name+" 기타로",enabled:editable && count<=200,icon:"M2 8H14L10 4 M14 8L10 12"},
-        {key:"exclude-classification",name:"분류에서 제외",enabled:editable && count<=200,icon:"M8 2A6 6 0 1 0 8 14A6 6 0 1 0 8 2 M4 4L12 12"}
+        {key:"trash",name:"휴지통으로",enabled:editable,icon:"M2 4H14 M6 2H10 M4 4L5 14H11L12 4 M7 6V12 M9 6V12"}
     ];
     pure function entry(i:int) -> int {
-        let k=compare?i - 1:i;
-        return i==last ? 5 : k<0 ? 4 : k<4 ? k : i==last - 1 ? 7 : 6;
+        return i==last ? 7 : i<5 ? i : local;
     }
     function dispatch(key:string, row:int) {
         if key == "album-add" {
@@ -189,13 +148,13 @@ export component AssetMenu inherits ContextPanel {
         private property <bool> enabled: root.items[idx].enabled;
         x:5px; y:36px+i*32px+(i==root.last ? 8px : 0px); height:32px; width:parent.width - 10px;
         background: !enabled || (root.cursor != i && !hit.pressed) ? transparent :
-            idx == 5 ? Graphite.danger.with-alpha(hit.pressed ? 0.19 : 0.11) :
+            idx == 7 ? Graphite.danger.with-alpha(hit.pressed ? 0.19 : 0.11) :
             hit.pressed ? Graphite.pressed : Graphite.hover;
         border-radius:Graphite.control-radius; opacity:enabled ? 1 : 0.55;
         Path {x:8px; width:15px; height:15px; viewbox-width:16; viewbox-height:16; commands:root.items[parent.idx].icon;
-            stroke:parent.idx==5 ? Graphite.danger : Graphite.secondary; stroke-width:1.3px; fill:transparent;}
+            stroke:parent.idx==7 ? Graphite.danger : Graphite.secondary; stroke-width:1.3px; fill:transparent;}
         name := Text {x:31px; width:min(self.preferred-width, parent.width - 44px);overflow:elide; text:root.items[parent.idx].name; vertical-alignment:center;
-            color:parent.idx==5 ? Graphite.danger : Graphite.ink; font-size:Graphite.body; font-weight:500;}
+            color:parent.idx==7 ? Graphite.danger : Graphite.ink; font-size:Graphite.body; font-weight:500;}
         if idx==1: Path {x:name.x+name.width+6px; width:12px; height:12px; viewbox-width:12; viewbox-height:12;
             commands:"M4 3L7 6L4 9"; stroke:Graphite.ink; stroke-width:1.4px; fill:transparent;}
         hit := TouchArea {enabled:parent.enabled; accessible-role:button; accessible-label:name.text; accessible-enabled:parent.enabled; mouse-cursor:pointer;
@@ -213,11 +172,10 @@ export component AssetMenu inherits ContextPanel {
                 let up = e.text==Key.UpArrow;
                 let next = mod(root.cursor + (up ? (root.cursor<0 ? -2 : -1) : 1)+root.last+1,root.last+1);
                 // In read-only mode only Copy and Info are available.
-                let copy = root.compare ? 1 : 0;
                 if !root.editable {
-                    root.cursor = root.sources>0 && (root.cursor==copy+2 || (root.cursor<0 && !up)) ? copy : copy+2;
+                    root.cursor = root.sources>0 && (root.cursor==2 || (root.cursor<0 && !up)) ? 0 : 2;
                 } else {
-                    root.cursor = root.items[root.entry(next)].enabled ? next : up ? (root.compare ? 0 : root.last) : next+1;
+                    root.cursor = root.items[root.entry(next)].enabled ? next : up ? (next==0 ? root.last : next - 1) : next+1;
                 }
             }
             else if e.text==Key.Return || e.text==Key.Space {
@@ -403,70 +361,27 @@ component QuickAlbumMenu inherits Rectangle {
     }
 }
 
+// Artist assignment uses this list. Folder moves use the shared palette.
 component AssetModal inherits Rectangle {
-    in property <bool> estimate;
-    in property <image> preview;
-    private property <bool> searching;
-    private property <bool> docked: picking-character;
-    private property <length> art: docked && preview.width>0 ? min(156px,self.height * 0.22) : 0px;
-    function commit() {
-        if picking-character && !AssetActions.confirming && (AssetActions.op=="character-correct" || AssetActions.crossing || AssetActions.count>1) {
-            AssetActions.confirming=true;
-        } else if picking-character {AssetActions.pending=true;}
-        else {AssetActions.submit();}
-    }
-    function search() {
-        if picking-character {searching=true;AssetActions.confirming=false;}
-        else {query.focus();query.select-all();}
-    }
-    function stop-search() {
-        searching=false;AssetActions.query="";AssetActions.filter("");cursor=-1;scroll=0px;keys.focus();
-    }
-    progress := BusyDelay { active: AssetActions.busy; }
-    save-progress := BusyDelay { active: AssetActions.saving; }
     callback privacy();
-    background: docked ? #00000020 : #00000080;
     private property <int> cursor: -1;
     private property <length> scroll;
-    private property <bool> picking-character: AssetActions.characters && AssetActions.picking && !AssetActions.creating;
-    private property <bool> can-save: !AssetActions.busy && (!AssetActions.characters || !AssetActions.safe-blocked) &&
-        (AssetActions.creating || !AssetActions.picking || AssetActions.choice != "");
-    private property <int> first: floor(scroll/34px);
-    private property <int> stop: min(rows, first + ceil(list.height/34px) + 1);
-    private property <bool> scoped: picking-character && AssetActions.scope!="";
-    function restart() {scroll=0px;cursor=-1;if docked {keys.focus();} else {query.focus();}}
-    changed picking-character => {if AssetActions.picking {restart();}}
-    portrait := Timer {
-        interval:60ms;running:false;
-        triggered=>{self.running=false;if root.picking-character {AssetActions.portrait-range(root.first,root.stop);}}
-    }
-    changed first=>{if picking-character {portrait.running=true;portrait.restart();}}
-    changed stop=>{if picking-character {portrait.running=true;portrait.restart();}}
-    private property <[string]> portraits:AssetActions.character-rows;
-    changed portraits=>{if picking-character {portrait.running=true;portrait.restart();}}
+    private property <bool> can-save: !AssetActions.busy && (!AssetActions.picking || AssetActions.choice != "");
     private property <bool> new-artist: AssetActions.op=="artist" && AssetActions.query != "";
     private property <int> rows: AssetActions.names.length + (new-artist ? 1 : 0);
+    progress := BusyDelay { active: AssetActions.busy; }
+    save-progress := BusyDelay { active: AssetActions.saving; }
+    background: #00000080;
     function handle(e:KeyEvent) -> EventResult {
         if e.text == Key.F8 {root.privacy();}
-        else if e.modifiers.control && (e.text=="q" || e.text=="Q" || e.text=="F" || e.text=="f") && AssetActions.picking && !AssetActions.creating {search();}
-        else if e.text==Key.Escape && picking-character && searching {stop-search();}
-        else if e.text==Key.Escape && AssetActions.confirming {AssetActions.confirming=false;cursor=-1;}
-        else if e.text == Key.Escape && AssetActions.creating {AssetActions.character-command("back",-1);}
+        else if e.modifiers.control && (e.text=="q" || e.text=="Q" || e.text=="F" || e.text=="f") && AssetActions.picking {query.focus();query.select-all();}
         else if e.text == Key.Escape {AssetActions.cancel();}
-        else if e.text == Key.Backspace && scoped && AssetActions.query=="" {AssetActions.character-command("all",-1);restart();}
         else if e.text == Key.Return {
             if e.repeat {return accept;}
-            if picking-character && !AssetActions.confirming && (cursor>=0 || (rows>0 && AssetActions.choice=="")) {
-                if e.modifiers.control {AssetActions.choose(max(cursor,0));}
-                else {AssetActions.character-command("quick",max(cursor,0));}
-                cursor=-1;
-            } else if AssetActions.op=="folder-move" && rows>0 && AssetActions.choice=="" {
-                AssetActions.choose(max(cursor,0));
-                cursor = -1;
-            } else if cursor>=0 && cursor<rows {
+            if cursor>=0 && cursor<rows {
                 AssetActions.choose(cursor);
                 cursor = -1;
-            } else if can-save {commit();}
+            } else if can-save {AssetActions.submit();}
         }
         else if (e.text == Key.UpArrow || e.text == Key.DownArrow) && rows>0 {
             cursor = clamp(cursor + (e.text==Key.UpArrow ? -1 : 1),0,rows - 1);
@@ -474,7 +389,7 @@ component AssetModal inherits Rectangle {
         } else {return reject;}
         return accept;
     }
-    init => {if AssetActions.picking && !docked {query.focus();} else {keys.focus();}}
+    init => {if AssetActions.picking {query.focus();} else {keys.focus();}}
     TouchArea {
         clicked => {AssetActions.cancel();}
         scroll-event(_) => {return accept;}
@@ -482,83 +397,40 @@ component AssetModal inherits Rectangle {
     keys := FocusScope {width:0px; key-pressed(e) => {root.handle(e)}}
     Rectangle {
         visible:AssetActions.op!="folder-move";
-        x:root.docked ? parent.width - self.width : (parent.width - self.width)/2;
-        y:root.docked ? 52px : (parent.height - self.height)/2;
-        width:root.docked ? clamp(parent.width*0.26,324px,390px) : min(640px,parent.width - 40px);
-        height:root.docked ? parent.height - 52px : AssetActions.creating && !AssetActions.container ? 228px : AssetActions.picking ? min(502px,parent.height - 36px) : 198px;
+        x:(parent.width - self.width)/2;
+        y:(parent.height - self.height)/2;
+        width:min(640px,parent.width - 40px);
+        height:AssetActions.picking ? min(502px,parent.height - 36px) : 198px;
         background:Graphite.panel; border-color:Graphite.strong; border-width:1px; border-radius:Graphite.dialog-radius;
         TouchArea {scroll-event(_) => {return accept;}}
         Text {x:20px; y:14px; height:32px; text:AssetActions.heading; font-size:Graphite.heading; font-weight:600; color:Graphite.ink; vertical-alignment:center;}
         Text {x:20px; y:50px; width:parent.width - 40px; height:26px; color:Graphite.secondary; font-size:Graphite.body;
             overflow:elide;
-            text:AssetActions.confirming ? "선택한 "+AssetActions.count+"장 모두 적용" : "에셋 " + AssetActions.count + "개" + (AssetActions.characters ? " · "+AssetActions.context :
-                AssetActions.op=="folder-move" ? " · 기존 폴더 지정 변경" :
+            text:"에셋 " + AssetActions.count + "개" + (
                 AssetActions.op=="trash" ? "를 휴지통으로 옮깁니다." :
                 AssetActions.op=="album-remove" ? "를 이 앨범에서 뺍니다. 원본은 유지됩니다." : "");
         }
-        if root.art>0px: Rectangle {
-            x:16px;y:80px;width:parent.width - 32px;height:root.art - 6px;
-            background:Graphite.control;clip:true;border-radius:8px;
-            Image {width:100%;height:100%;source:root.preview;image-fit:contain;}
-        }
-        if root.docked && !AssetActions.confirming && AssetActions.op=="character-correct" && !AssetActions.safe-blocked && !AssetActions.busy: Action {
-            x:16px;y:parent.height - 52px;height:34px;width:104px;
-            label:root.estimate ? "이 인물 아님" : "연결 해제";
-            trigger=>{
-                let id=AssetActions.correcting;
-                let indices=AssetActions.correcting-rows;
-                let estimate=root.estimate;
-                AssetActions.cancel();
-                if estimate {SeriesHub.classify("reject");}
-                else {AssetActions.character-source("character-remove",indices,id);}
-            }
-            shortcut(e)=>{root.handle(e)}
-        }
-        if root.picking-character && !AssetActions.confirming && AssetActions.can-create && !AssetActions.safe-blocked: Action {
-            x:root.docked ? parent.width - 176px : parent.width - 148px; width:112px; y:14px; height:32px;
-            label:AssetActions.op=="character-correct" ? "+ 새 인물로 변경" : "+ 새 캐릭터"; enabled:!AssetActions.busy;
-            trigger=>{AssetActions.character-command("create",-1);} shortcut(e)=>{root.handle(e)}
-        }
         Rectangle {
-            visible:AssetActions.picking && !root.docked;
+            visible:AssetActions.picking;
             x:20px; y:80px; height:36px; width:parent.width - 40px;
             background:Graphite.bg; border-radius:Graphite.control-radius;
             border-color:query.has-focus ? Graphite.border-hover : Graphite.strong; border-width:1px;
-            property <length> inset:root.scoped ? min(parent.width*0.4,174px) : 12px;
-            if root.scoped:Action {x:4px;y:3px;width:parent.inset - 10px;height:30px;label:AssetActions.scope+"  ×";active:true;
-                trigger=>{AssetActions.character-command("all",-1);root.restart();}shortcut(e)=>{root.handle(e)}}
-            Text {visible:query.text==""; x:parent.inset; text:AssetActions.creating?"캐릭터 이름":root.picking-character?"변경할 캐릭터 또는 그룹":AssetActions.op=="folder-move"?"이동할 폴더 선택":"검색"; color:Graphite.muted; vertical-alignment:center;}
+            Text {visible:query.text==""; x:12px; text:"검색"; color:Graphite.muted; vertical-alignment:center;}
             query := TextInput {
-                x:parent.inset; width:parent.width - parent.inset - 12px; single-line:true; enabled:AssetActions.picking && !AssetActions.saving;
+                x:12px; width:parent.width - 24px; single-line:true; enabled:AssetActions.picking && !AssetActions.saving;
                 accessible-label:AssetActions.heading + " 검색";
                 text <=> AssetActions.query; color:Graphite.ink; vertical-alignment:center;
                 selection-foreground-color:Graphite.on-accent; selection-background-color:Graphite.accent;
-                edited => {
-                    root.scroll=0px; AssetActions.filter(self.text);
-                    root.cursor = AssetActions.op=="folder-move" && root.rows>0 ? 0 : -1;
-                }
+                edited => {root.scroll=0px; AssetActions.filter(self.text); root.cursor=-1;}
                 key-pressed(e) => {
                     if self.preedit-text!="" && (e.text==Key.Return || e.text==Key.Escape) {return accept;}
                     return root.handle(e);
                 }
             }
         }
-        if AssetActions.creating && AssetActions.container: Rectangle {
-            x:20px;y:124px;width:parent.width - 40px;height:36px;border-radius:Graphite.control-radius;background:Graphite.bg;
-            Text {x:12px;text:AssetActions.child-name==""?"새 하위 시리즈 이름 또는 아래 목록에서 선택":"";color:Graphite.muted;vertical-alignment:center;}
-            TextInput {x:12px;width:parent.width - 24px;single-line:true;enabled:!AssetActions.saving;
-                text<=>AssetActions.child-name;color:Graphite.ink;vertical-alignment:center;
-                accessible-label:"새 하위 시리즈 이름";
-                edited=>{AssetActions.character-command("child",-1);}
-                key-pressed(e)=>{
-                    if self.preedit-text!="" && (e.text==Key.Return || e.text==Key.Escape) {return accept;}
-                    return root.handle(e);
-                }
-            }
-        }
         list := Rectangle {
-            visible:AssetActions.picking && !AssetActions.confirming && (!AssetActions.creating || AssetActions.container); clip:true;
-            x:20px; y:root.docked ? 80px + root.art : AssetActions.creating?166px:124px; height:max(0px,parent.height - self.y - 102px); width:parent.width - 40px;
+            visible:AssetActions.picking; clip:true;
+            x:20px; y:124px; height:max(0px,parent.height - self.y - 102px); width:parent.width - 40px;
             TouchArea {
                 scroll-event(e) => {
                     root.scroll=clamp(root.scroll - e.delta-y,0px,max(0px,root.rows*34px - self.height));
@@ -577,24 +449,14 @@ component AssetModal inherits Rectangle {
                 x:0px; y:idx*34px - root.scroll; width:parent.width - 5px; height:32px;
                 border-radius:Graphite.control-radius;
                 background: checked ? Graphite.selected : hit.has-hover || idx==root.cursor ? Graphite.hover : transparent;
-                if root.picking-character && idx<AssetActions.portraits.length: Image {
-                    x:4px;y:2px;width:28px;height:28px;source:AssetActions.portraits[parent.idx];image-fit:cover;
-                }
-                Text {x:root.picking-character ? 40px : 10px; width:parent.width - self.x - 26px; overflow:elide; vertical-alignment:center; color:Graphite.ink;
+                Text {x:10px; width:parent.width - self.x - 26px; overflow:elide; vertical-alignment:center; color:Graphite.ink;
                     text:parent.new-entry ? "+  새 작가로 지정 · " + AssetActions.query : parent.idx<AssetActions.names.length ? AssetActions.names[parent.idx] : "";
                 }
                 if checked: Path {x:parent.width - 24px; width:14px; height:14px; viewbox-width:16; viewbox-height:16;
                     commands:"M2 8L6 12L14 4"; stroke:Graphite.orange; stroke-width:1.6px; fill:transparent;}
                 hit := TouchArea {
                     enabled:!AssetActions.busy; mouse-cursor:pointer;
-                    private property <bool> multi;
-                    pointer-event(e)=>{if e.kind==PointerEventKind.down {multi=e.modifiers.control || e.modifiers.meta;}}
-                    clicked => {
-                        root.cursor = -1;
-                        if root.docked {keys.focus();} else {query.focus();}
-                        if root.picking-character && !multi {AssetActions.character-command("quick",parent.idx);}
-                        else {AssetActions.choose(parent.idx);}
-                    }
+                    clicked => {root.cursor = -1; query.focus(); AssetActions.choose(parent.idx);}
                 }
             }
             if root.rows*34px>self.height: Rectangle {
@@ -603,70 +465,32 @@ component AssetModal inherits Rectangle {
                 background:Graphite.border-hover; border-radius:1px;
             }
         }
-        if root.docked && AssetActions.confirming: Rectangle {
-            x:20px;width:parent.width - 40px;y:84px + root.art;height:parent.height - self.y - 64px;
-            VerticalLayout {
-                spacing:10px;
-                Text {text:AssetActions.count+"장   ·   "+(AssetActions.origin!=""?"캐릭터 변경":"인물 추가");color:Graphite.ink;font-weight:600;font-size:Graphite.heading;}
-                if AssetActions.origin!="":Text {text:"변경 전     "+AssetActions.origin;wrap:char-wrap;color:Graphite.secondary;}
-                Text {text:(AssetActions.origin!=""?"변경 후     ":"추가할 인물     ")+AssetActions.choice;wrap:char-wrap;color:Graphite.ink;}
-                Text {text:AssetActions.crossing?"다른 시리즈의 인물을 선택했습니다. 폴더 지정도 함께 변경됩니다.":"다른 인물과의 연결은 유지됩니다.";wrap:char-wrap;color:Graphite.muted;}
-                Rectangle {}
-            }
-        }
-        if AssetActions.remaining.length>0: Action {
-            x:16px;y:parent.height - 150px;width:parent.width - 32px;height:38px;label:"레퍼런스 제외 · 나머지 "+AssetActions.remaining.length+"장만 계속";
-            trigger=>{let op=AssetActions.op;let id=AssetActions.correcting;let rows=AssetActions.remaining;AssetActions.cancel();AssetActions.character-source(op,rows,id);}
-        }
-        if AssetActions.confirming:Action {x:16px;y:parent.height - 52px;width:86px;height:34px;label:"다시 선택";trigger=>{AssetActions.confirming=false;root.cursor=-1;keys.focus();}}
         Text {x:20px; y:parent.height - 96px; height:34px; width:parent.width - 40px;
-            text:AssetActions.problem != "" ? AssetActions.problem : AssetActions.confirming ? "" : AssetActions.choice;
+            text:AssetActions.problem != "" ? AssetActions.problem : AssetActions.choice;
             color:AssetActions.problem != "" ? Graphite.danger : Graphite.secondary;
             vertical-alignment:center; font-size:Graphite.label; overflow:elide;
         }
-        if AssetActions.creating:Action {x:20px;y:parent.height - 52px;width:76px;height:34px;label:"뒤로";enabled:!AssetActions.saving;
-            trigger=>{AssetActions.character-command("back",-1);}shortcut(e)=>{root.handle(e)}}
         Action {x:parent.width - 198px; y:parent.height - 52px; width:58px; height:34px;
             label:"취소"; enabled:!AssetActions.saving; trigger => {AssetActions.cancel();} shortcut(e) => {root.handle(e)}}
         Action {x:parent.width - 134px; y:parent.height - 52px; width:118px; height:34px;
-            label:save-progress.shown && AssetActions.saving ? "저장 중…" : AssetActions.creating ? "다음" : AssetActions.series-count > 1 ? AssetActions.series-count + "개 시리즈에 지정" : AssetActions.op=="folder-move" ? "이동" : AssetActions.heading; active:true; enabled:root.can-save;
-            trigger => {root.commit();} shortcut(e) => {root.handle(e)}}
+            label:save-progress.shown && AssetActions.saving ? "저장 중…" : AssetActions.heading; active:true; enabled:root.can-save;
+            trigger => {AssetActions.submit();} shortcut(e) => {root.handle(e)}}
     }
-    if (root.searching && root.picking-character) || AssetActions.op=="folder-move": Palette {
+    if AssetActions.op=="folder-move": Palette {
         compact:true;
         purpose:AssetActions.problem!="" ? AssetActions.problem : AssetActions.heading+"  ·  "+AssetActions.count+"장";
         loading:AssetActions.busy;
-        rows:AssetActions.matches(AssetActions.names,AssetActions.portraits,root.picking-character);
+        rows:AssetActions.matches(AssetActions.names);
         init=>{self.begin();}
-        search(q,scope)=>{AssetActions.query=q;AssetActions.filter(q);if root.picking-character {AssetActions.portrait-range(0,15);}}
-        pick(i,excluded)=>{
-            if root.picking-character {
-                AssetActions.character-command("quick",i);
-                if AssetActions.confirming {root.stop-search();}
-            } else {AssetActions.choose(i);if AssetActions.choice!="" {AssetActions.submit();}}
-        }
-        dismiss=>{if root.picking-character {root.stop-search();} else {AssetActions.cancel();}}
+        search(q,scope)=>{AssetActions.query=q;AssetActions.filter(q);}
+        pick(i,excluded)=>{AssetActions.choose(i);if AssetActions.choice!="" {AssetActions.submit();}}
+        dismiss=>{AssetActions.cancel();}
         privacy=>{root.privacy();}
     }
 }
 
 export component AssetDialog inherits Rectangle {
-    in property <bool> estimate;
-    in property <image> preview;
     callback privacy();
     if AssetActions.op == "album-add": QuickAlbumMenu { privacy => { root.privacy(); } }
-    private property <bool> removing:(AssetActions.pending || AssetActions.op=="character-remove") && AssetActions.problem=="";
-    if removing: Rectangle {
-        y:parent.height - 136px; width:min(560px,parent.width - 36px); height:58px;
-        background:Graphite.panel; border-radius:Graphite.control-radius; border-width:1px; border-color:Graphite.strong;
-        Text { x:16px; width:parent.width - 238px; height:parent.height; vertical-alignment:center; color:Graphite.ink;
-            text:AssetActions.busy ? (AssetActions.saving ? "저장 중" : "레퍼런스 확인 중") : AssetActions.count + "장 · 8초 후 적용   "+AssetActions.choice;
-            overflow:elide; }
-        Action { x:parent.width - 108px; y:12px; width:94px; height:34px;
-            label:"되돌리기"; enabled:!AssetActions.saving; trigger=>{AssetActions.cancel();} }
-        Action {x:parent.width - 212px;y:12px;width:98px;height:34px;label:"지금 적용";enabled:!AssetActions.busy && !AssetActions.safe-blocked;trigger=>{AssetActions.submit();}}
-        Timer {interval:8s; running:!AssetActions.busy && !AssetActions.safe-blocked;
-            triggered=>{AssetActions.submit();}}
-    }
-    if AssetActions.op != "album-add" && !removing: AssetModal { preview:root.preview;estimate:root.estimate;privacy => { root.privacy(); } }
+    if AssetActions.op != "album-add": AssetModal { privacy => { root.privacy(); } }
 }

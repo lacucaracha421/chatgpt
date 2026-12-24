@@ -229,12 +229,10 @@ fn assign(lib: &Library, data: &Value) -> Result<u64> {
     Ok(count as u64)
 }
 
-fn remove(lib: &Library, data: &Value) -> Result<u64> {
+fn remove_in(lib: &Library, tx: &rusqlite::Connection, data: &Value) -> Result<u64> {
     let source: CharacterMoveTarget = serde_json::from_value(data.clone())?;
     let ids: Vec<String> = serde_json::from_value(data["assetIds"].clone())?;
-    let mut db = lib.connection()?;
-    let tx = db.transaction()?;
-    let target = lib.read_character_target(&tx, &source.target_id)?;
+    let target = lib.read_character_target(tx, &source.target_id)?;
     if has_reference(&target, &ids) {
         return Err(Error::Invalid(
             "참조 설정에서 먼저 레퍼런스를 제거하거나 교체하십시오.",
@@ -254,9 +252,7 @@ fn remove(lib: &Library, data: &Value) -> Result<u64> {
     } else {
         DecisionKind::ClassificationExcluded
     };
-    let count = lib.write_character_decisions(&tx, decision(source, ids, kind))?;
-    tx.commit()?;
-    Ok(count)
+    lib.write_character_decisions(tx, decision(source, ids, kind))
 }
 
 fn create(lib: &Library, data: &Value) -> Result<Value> {
@@ -328,7 +324,6 @@ fn action(lib: &Library, op: &str, data: &Value) -> Result<Value> {
         "inspect" => creation::inspect(lib, data),
         "compose" => creation::save(lib, data),
         "assign" => Ok(json!({"count":assign(lib,data)?})),
-        "remove" => Ok(json!({"count":remove(lib,data)?})),
         "ensure" => Ok(json!(lib.ensure_character_extras(
             required(data, "seriesId")?,
             optional(data, "groupId")

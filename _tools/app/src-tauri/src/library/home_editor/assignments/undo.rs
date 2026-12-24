@@ -1,17 +1,26 @@
-//! In-memory receipt for one same-series move or addition. Never accept a
-//! client-supplied history snapshot, undo a file move, or erase a decision.
-use super::{decision, optional, required, MemoEditor};
+//! In-memory receipt for one move, addition or removal, including the folder of
+//! images that came from outside the series. Never accept a client-supplied
+//! history snapshot, or erase a decision.
+use super::{decision, optional, remove_in, required, MemoEditor};
 use crate::library::{
-    character_autotag, character_extras,
+    character_autotag, character_extras, character_hub,
     characters::{CharacterMoveTarget, DecisionKind, Error, Result},
     library_id_on,
+    models::SetAssetClassification,
+    Library,
 };
 use rusqlite::{params, Connection, TransactionBehavior};
 use serde_json::Value;
 
 pub struct AssignmentUndo {
     library: String,
-    series: String,
+    series: Vec<String>,
+    before: Before,
+    after: String,
+}
+
+/// What an edit may replace, read before it in the same transaction.
+struct Before {
     ids: String,
     source: Option<String>,
     prior: i64,
@@ -19,7 +28,7 @@ pub struct AssignmentUndo {
     routing: String,
     references: String,
     portrait: Option<String>,
-    after: String,
+    folders: Vec<(String, Option<String>)>,
 }
 
 fn maximum(db: &Connection) -> Result<i64> {
@@ -49,8 +58,93 @@ fn stamp(db: &Connection, ids: &str, prior: i64, source: Option<&str>) -> Result
         )",params![ids,prior,source],|r|r.get(0))?)
 }
 
+fn folders(db: &Connection, ids: &str) -> Result<Vec<(String, Option<String>)>> {
+    Ok(db
+        .prepare(
+            "SELECT a.value,c.classification_id FROM json_each(?1) a
+             LEFT JOIN asset_classifications c ON c.asset_id=a.value ORDER BY a.key",
+        )?
+        .query_map([ids], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+fn series_of(db: &Connection, target: &str) -> Result<String> {
+    use rusqlite::OptionalExtension;
+    db.query_row(
+        "SELECT series_classification_id FROM character_targets WHERE id=?1",
+        [target],
+        |r| r.get::<_, Option<String>>(0),
+    )
+    .optional()?
+    .flatten()
+    .ok_or(Error::Stale)
+}
+
+impl Before {
+    fn read(
+        tx: &Connection,
+        selected: &[String],
+        from: Option<&str>,
+        dest: Option<&str>,
+    ) -> Result<Self> {
+        let ids = serde_json::to_string(selected)?;
+        let tags=tx.query_row("SELECT json_group_array(json_array(target_id,asset_id,asset_hash,reason,pixai_score,canary_score,created_at))
+            FROM character_tagger_candidates WHERE asset_id IN (SELECT value FROM json_each(?1)) AND target_id IN (?2,?3)",
+            params![ids,from,dest],|r|r.get(0))?;
+        let routing = tx.query_row(
+            "SELECT json_group_array(json_array(a.value,r.assignment_source,r.updated_at))
+            FROM json_each(?1) a LEFT JOIN asset_routing_state r ON r.asset_id=a.value",
+            [&ids],
+            |r| r.get(0),
+        )?;
+        let references: String = tx.query_row(
+            "SELECT json_group_array(json_array(a.value,b.slot,coalesce(b.asset_hash,l.asset_hash),
+             l.provenance,l.created_at,p.baseline_fingerprint,p.bounds_json,x.created_at))
+            FROM json_each(?1) a
+            LEFT JOIN character_references b ON b.target_id=?2 AND b.asset_id=a.value
+            LEFT JOIN character_learned_references l ON l.target_id=?2 AND l.asset_id=a.value
+            LEFT JOIN character_reference_regions p ON p.target_id=?2 AND p.asset_id=a.value
+            LEFT JOIN character_reference_exclusions x ON x.target_id=?2 AND x.asset_id=a.value
+            WHERE b.slot IS NOT NULL OR l.asset_id IS NOT NULL",
+            params![ids, from],
+            |r| r.get(0),
+        )?;
+        let portrait = tx.query_row(
+            "SELECT (SELECT thumbnail_asset_id FROM character_targets WHERE id=?1)",
+            [from],
+            |r| r.get(0),
+        )?;
+        Ok(Self {
+            prior: maximum(tx)?,
+            folders: folders(tx, &ids)?,
+            ids,
+            source: from.map(str::to_owned),
+            tags,
+            routing,
+            references,
+            portrait,
+        })
+    }
+
+    /// Nothing changed when the person had already made the same decisions.
+    fn receipt(mut self, tx: &Connection, series: Vec<String>) -> Result<Option<AssignmentUndo>> {
+        let now = folders(tx, &self.ids)?;
+        self.folders.retain(|row| !now.contains(row));
+        if maximum(tx)? == self.prior && self.references == "[]" && self.folders.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(AssignmentUndo {
+            library: library_id_on(tx)?,
+            series,
+            after: stamp(tx, &self.ids, self.prior, self.source.as_deref())?,
+            before: self,
+        }))
+    }
+}
+
 impl MemoEditor {
-    /// The single destination may be an empty (virtual) 기타. Resolve it in
+    /// Images already in the destination series keep their folder. With `follow`,
+    /// images from elsewhere move into it. The single destination may be an empty (virtual) 기타. Resolve it in
     /// the same transaction, so a stale move cannot leave a partial edit.
     pub fn assign_in_series(&self, data: &Value) -> Result<(String, Option<AssignmentUndo>)> {
         let series = required(data, "seriesId")?;
@@ -87,43 +181,21 @@ impl MemoEditor {
         };
         let source: Option<CharacterMoveTarget> = serde_json::from_value(data["source"].clone())?;
         let dest = destination.target_id.clone();
-        let from = source.as_ref().map(|s| s.target_id.clone());
-        for id in std::iter::once(&dest).chain(&from) {
-            if !tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM character_targets WHERE id=?1 AND series_classification_id=?2)",
-                params![id, series],
-                |r| r.get::<_, bool>(0),
-            )? {
-                return Err(Error::Stale);
+        if series_of(&tx, &dest)? != series {
+            return Err(Error::Stale);
+        }
+        let mut touched = vec![series.to_owned()];
+        if let Some(source) = &source {
+            let owner = series_of(&tx, &source.target_id)?;
+            if owner != series {
+                touched.push(owner);
             }
         }
-        let prior = maximum(&tx)?;
-        let ids = serde_json::to_string(&selected)?;
-        let tags=tx.query_row("SELECT json_group_array(json_array(target_id,asset_id,asset_hash,reason,pixai_score,canary_score,created_at))
-            FROM character_tagger_candidates WHERE asset_id IN (SELECT value FROM json_each(?1)) AND target_id IN (?2,?3)",
-            params![ids,from,dest],|r|r.get(0))?;
-        let routing = tx.query_row(
-            "SELECT json_group_array(json_array(a.value,r.assignment_source,r.updated_at))
-            FROM json_each(?1) a LEFT JOIN asset_routing_state r ON r.asset_id=a.value",
-            [&ids],
-            |r| r.get(0),
-        )?;
-        let references: String = tx.query_row(
-            "SELECT json_group_array(json_array(a.value,b.slot,coalesce(b.asset_hash,l.asset_hash),
-             l.provenance,l.created_at,p.baseline_fingerprint,p.bounds_json,x.created_at))
-            FROM json_each(?1) a
-            LEFT JOIN character_references b ON b.target_id=?2 AND b.asset_id=a.value
-            LEFT JOIN character_learned_references l ON l.target_id=?2 AND l.asset_id=a.value
-            LEFT JOIN character_reference_regions p ON p.target_id=?2 AND p.asset_id=a.value
-            LEFT JOIN character_reference_exclusions x ON x.target_id=?2 AND x.asset_id=a.value
-            WHERE b.slot IS NOT NULL OR l.asset_id IS NOT NULL",
-            params![ids, from],
-            |r| r.get(0),
-        )?;
-        let portrait = tx.query_row(
-            "SELECT (SELECT thumbnail_asset_id FROM character_targets WHERE id=?1)",
-            [&from],
-            |r| r.get(0),
+        let before = Before::read(
+            &tx,
+            &selected,
+            source.as_ref().map(|s| s.target_id.as_str()),
+            Some(&dest),
         )?;
         if let Some(source) = source {
             self.0.correct_character_placement_in(
@@ -135,39 +207,68 @@ impl MemoEditor {
                 data["source"]["referenceRevision"].as_i64(),
             )?;
         } else {
-            self.0.write_character_decisions(
-                &tx,
-                decision(destination, selected, DecisionKind::Accepted),
-            )?;
+            let (inside, outside): (Vec<_>, Vec<_>) = selected.into_iter().partition(|id| {
+                data["follow"] != true
+                    || character_hub::candidate_media_mode(&tx, series, id, false, true).is_ok()
+            });
+            if !outside.is_empty() {
+                self.0.move_assets_to_characters_in(
+                    &tx,
+                    vec![destination.clone()],
+                    outside,
+                    DecisionKind::Accepted,
+                    false,
+                )?;
+            }
+            if !inside.is_empty() {
+                self.0.write_character_decisions(
+                    &tx,
+                    decision(destination, inside, DecisionKind::Accepted),
+                )?;
+            }
         }
-        let undo = if maximum(&tx)? == prior && references == "[]" {
-            None
-        } else {
-            Some(AssignmentUndo {
-                library: library_id_on(&tx)?,
-                series: series.into(),
-                after: stamp(&tx, &ids, prior, from.as_deref())?,
-                ids,
-                source: from,
-                prior,
-                tags,
-                routing,
-                references,
-                portrait,
-            })
-        };
+        let undo = before.receipt(&tx, touched.clone())?;
         tx.commit()?;
-        self.0.character_changes.series_analysed(Some(series));
+        self.0
+            .character_changes
+            .series_analysed(touched.iter().map(String::as_str));
         Ok((dest, undo))
     }
 
-    pub fn undo_assignment(&self, undo: AssignmentUndo) -> Result<()> {
+    /// Take images out of one character and nothing else.
+    pub fn unlink_character(&self, data: &Value) -> Result<Option<AssignmentUndo>> {
+        let selected: Vec<String> = serde_json::from_value(data["assetIds"].clone())?;
+        let source = required(data, "targetId")?;
         let mut db = self.0.connection()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if library_id_on(&tx)? != undo.library
-            || stamp(&tx, &undo.ids, undo.prior, undo.source.as_deref())? != undo.after
+        let series = series_of(&tx, source)?;
+        let before = Before::read(&tx, &selected, Some(source), None)?;
+        remove_in(&self.0, &tx, data)?;
+        let undo = before.receipt(&tx, vec![series.clone()])?;
+        tx.commit()?;
+        self.0
+            .character_changes
+            .series_analysed(Some(series.as_str()));
+        Ok(undo)
+    }
+
+    pub fn undo_assignment(&self, receipt: AssignmentUndo) -> Result<()> {
+        let undo = &receipt.before;
+        let mut db = self.0.connection()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if library_id_on(&tx)? != receipt.library
+            || stamp(&tx, &undo.ids, undo.prior, undo.source.as_deref())? != receipt.after
         {
             return Err(Error::Stale);
+        }
+        for (id, folder) in &undo.folders {
+            Library::set_asset_classification_in(
+                &tx,
+                &SetAssetClassification {
+                    asset_ids: vec![id.clone()],
+                    classification_id: folder.clone(),
+                },
+            )?;
         }
         // Replay the previous effective decision for each changed pair. Restore
         // extras last because accepting a person clears the matching bucket.
@@ -206,12 +307,12 @@ impl MemoEditor {
         tx.commit()?;
         self.0
             .character_changes
-            .series_analysed(Some(undo.series.as_str()));
+            .series_analysed(receipt.series.iter().map(String::as_str));
         Ok(())
     }
 }
 
-impl AssignmentUndo {
+impl Before {
     fn restore_references(&self, db: &Connection, now: &str) -> Result<()> {
         let pair = params![self.source, self.references];
         db.execute(
@@ -292,5 +393,48 @@ mod tests {
             f.library.character_relations_for_asset("asset-0").unwrap(),
             vec![extra]
         );
+    }
+
+    #[test]
+    fn undo_returns_images_from_another_series_to_their_folder_and_character() {
+        let f = Fixture::new();
+        let e = MemoEditor(f.library.clone());
+        let create = |series: &str, name: &str, asset: &str| {
+            e.character_action(
+                "create",
+                &json!({"seriesId":series,"displayName":name,"assetIds":[asset]}),
+            )
+            .unwrap()
+        };
+        let here = create(&f.series, "Here", "asset-0");
+        let there = create(&f.outside, "There", "asset-6");
+        let pair = |t: &Value| json!({"targetId":t["id"],"expectedFingerprint":t["fingerprint"]});
+        let place = || {
+            let folder = f.library.get_asset_classifications("asset-6").unwrap();
+            (
+                folder.into_iter().map(|c| c.id).collect::<Vec<_>>(),
+                f.library.character_relations_for_asset("asset-6").unwrap(),
+            )
+        };
+        let original = place();
+        assert_eq!(original.0, vec![f.outside.clone()]);
+        for source in [Value::Null, pair(&there)] {
+            let (_, undo) = e
+                .assign_in_series(&json!({"seriesId":f.series,"assetIds":["asset-6"],
+                    "source":source,"targets":[pair(&here)],"follow":true}))
+                .unwrap();
+            let moved = place();
+            assert_eq!(moved.0, vec![f.series.clone()]);
+            assert!(moved.1.iter().any(|id| here["id"] == id.as_str()));
+            e.undo_assignment(undo.unwrap()).unwrap();
+            assert_eq!(place(), original);
+        }
+
+        let mut request = pair(&there);
+        request["assetIds"] = json!(["asset-6"]);
+        let undo = e.unlink_character(&request).unwrap();
+        assert_eq!(place(), (vec![f.outside.clone()], vec![]));
+        e.undo_assignment(undo.unwrap()).unwrap();
+        assert_eq!(place(), original);
     }
 }

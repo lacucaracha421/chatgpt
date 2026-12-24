@@ -1057,7 +1057,7 @@ export component Trial inherits Window {
         else if op == "all" {select-page();}
         else if op == "refresh" {folders-ready = false; request-counts(); reload-assets();}
         else if op == "compare-video" {show-cleanup(2);}
-        else if in-series && SeriesHub.editable && (op=="classify" || op=="quick-extra" || op=="group-extra") {SeriesHub.classify-batch(rows,op);}
+        else if op=="classify" || (in-series && SeriesHub.editable && (op=="quick-extra" || op=="group-extra")) {SeriesHub.classify-batch(rows,op);}
         else if in-series && SeriesHub.editable && !series-loading && !SeriesHub.saving &&
                 (op=="restore-classification" || op=="exclude-classification") {
             series-selection(rows);
@@ -1772,6 +1772,7 @@ export component Trial inherits Window {
                 if (root.hidden-item) { return reject; }
                 if root.allow-asset-edit && !root.post-mode && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta {
                     if event.text == Key.Delete {root.asset-command("trash",root.current); return accept;}
+                    if event.text == "c" || event.text == "C" {root.asset-command("classify",root.current); return accept;}
                     if event.text == "f" || event.text == "F" {
                         root.asset-command(root.likes[root.current] ? "unlike" : "like",root.current);
                         return accept;
@@ -1825,12 +1826,7 @@ export component Trial inherits Window {
                         if root.in-series && SeriesHub.editable && (event.text=="e" || event.text=="E") {
                             root.asset-command("quick-extra",focus);return accept;
                         }
-                        if event.text == "c" || event.text == "C" {
-                            if root.in-series && SeriesHub.editable {root.asset-command("classify",focus);return accept;}
-                            root.info-open=true;
-                            let replace=root.in-series && (SeriesHub.current.kind=="character" || SeriesHub.current.kind=="extras");
-                            root.asset-command(replace?"character-correct":"character",focus);return accept;
-                        }
+                        if event.text == "c" || event.text == "C" {root.asset-command("classify",focus);return accept;}
                         if event.text == "f" || event.text == "F" {
                             let liked = focus < 0 ? AssetActions.all-liked(root.marked-indices,root.likes) : root.likes[focus];
                             root.asset-command(liked ? "unlike" : "like",focus);
@@ -2472,8 +2468,6 @@ export component Trial inherits Window {
         x: grid.x + (grid.width - self.width) / 2; y: grid.y + grid.height - root.bar-offset;
         width: min(550px,grid.width - 12px);
         count: root.marked-count; total: root.total; more: root.more; editable: root.allow-asset-edit;
-        video-count:Recovery.videos(root.marked-indices,root.video-lengths);
-        folders: true; series: root.in-series && SeriesHub.editable;
         command(op) => {root.asset-command(op,-1);}
         shortcut(e) => {root.nav-key(e)}
     }
@@ -2576,10 +2570,10 @@ export component Trial inherits Window {
         classification: root.allow-asset-edit && !root.safe-only && !root.private-mode && (!root.in-series || (SeriesHub.editable && SeriesHub.filter != "excluded")) && !root.post-mode && !root.series-loading && !root.loading;
         classify(op,id) => {
             if root.multi-info {
-                AssetActions.character-source(op,root.marked-indices,id);
+                Classification.start(root.marked-indices,id);
             } else if root.reveal-info && root.facts-owner == root.info-index {
                 if op=="character-edit" {SeriesHub.revise(id);}
-                else {AssetActions.character-source(op,[root.info-index],id);}
+                else {Classification.start([root.info-index],id);}
             }
         }
         facts: root.facts;
@@ -2621,7 +2615,6 @@ export component Trial inherits Window {
             x: clamp(root.menu-x,6px,parent.width - self.width - 6px);
             y: clamp(root.menu-y,6px,parent.height - self.height - 6px);
             count: root.menu-rows.length;
-            compare: root.menu-rows.length>=2 && root.menu-rows.length<=100 && Recovery.videos(root.menu-rows,root.video-lengths)==root.menu-rows.length;
             sources: AssetActions.source-count(root.menu-rows);
             editable: root.allow-asset-edit;
             album: root.area == 2 && root.group-id != "";
@@ -2635,8 +2628,6 @@ export component Trial inherits Window {
         AssetActions.op == "trash" || AssetActions.op == "restore" || AssetActions.op == "album-remove" || AssetActions.op == "album-add");
     if root.quick-save: TouchArea { scroll-event(_) => {return accept;} }
     if AssetActions.op != "" && !Classification.opened && !root.quick-save && !root.private-mode: AssetDialog {
-        preview:AssetActions.correcting-rows.length>0 && AssetActions.correcting-rows[0]!=root.masked-index ? root.previews[AssetActions.correcting-rows[0]] : root.blank-picture;
-        estimate:AssetActions.correcting-rows.length==1 && AssetActions.correcting-rows[0]==root.info-index && !root.multi-info && root.facts-owner==root.info-index && root.facts.class-state=="estimated" && root.facts.class-target==AssetActions.correcting;
         privacy => {root.toggle-privacy();}
     }
     if Management.op != "" && !root.private-mode: ManagementLayer {
@@ -2645,14 +2636,9 @@ export component Trial inherits Window {
     if !root.private-mode: TransferLayer { privacy => {root.toggle-privacy();} }
     if AssetActions.message != "" && !Transfer.open && Management.op == "" && !root.private-mode && !root.comics-open && !root.home-open && !root.works-open: Rectangle {
         x: (parent.width - self.width)/2; y: parent.height - 142px;
-        width: toast.preferred-width + (AssetActions.can-undo || AssetActions.reject-undo ? 110px : AssetActions.destination!="" ? 160px : 36px); height: 38px;
+        width: toast.preferred-width + (AssetActions.can-undo || AssetActions.reject-undo ? 110px : 36px); height: 38px;
         background: Graphite.control; border-radius: Graphite.dialog-radius;
         TouchArea {}
-        if !AssetActions.can-undo && AssetActions.destination!="":Action {
-            x:parent.width - 132px;width:124px;height:30px;label:"옮긴 그림 보기";active:true;
-            enabled:!root.loading && AssetActions.op=="";
-            trigger=>{AssetActions.visit-destination();}
-        }
         if AssetActions.can-undo || AssetActions.reject-undo: Action {
             x:parent.width - 80px; width:74px; height:30px;
             enabled: !root.loading && (root.current < 0 || AssetActions.batch-undo || AssetActions.undo-ids.length > 0) && AssetActions.op == "" &&
