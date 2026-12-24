@@ -33,7 +33,7 @@ pub(super) struct Draft {
     pub target: Value,
     pub session: i32,
     pub requested: HashSet<String>,
-    start: Value,
+    pub(super) start: Value,
 }
 
 impl Draft {
