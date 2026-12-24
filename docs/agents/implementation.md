@@ -105,11 +105,12 @@ Keep coverage for real risks such as data loss, recovery, sync conflicts, creden
 
 ## Project health commands
 
-For Rust/Slint, choose a [focused gallery check](../../desktop/README.md#choose-a-focused-check) in `desktop/`. The commands below run from the repository root and omit `gallery-native`. For shared changes, follow [verification](../../AGENTS.md#verification) for both scopes.
+For Rust/Slint, choose a [focused gallery check](../../desktop/README.md#choose-a-focused-check) in `desktop/`. The commands below run from the repository root. Only the full check and `pc-app` build `gallery-native`, and neither opens it. For shared changes, follow [verification](../../AGENTS.md#verification) for both scopes.
 
 | Scope | Windows (PowerShell 7.2+) |
 | --- | --- |
 | Targeted Rust in `src-tauri` | `pwsh -NoProfile -File scripts/cargo-test.ps1 -- <filter>` |
+| Rust/Slint build and unit tests | `./scripts/check-project.ps1 -Suite pc-app` |
 | Tauri frontend | `./scripts/check-project.ps1 -Suite pc-vitest,pc-tsc` |
 | Android frontend | `./scripts/check-project.ps1 -Suite tablet-vitest,tablet-tsc` |
 | Cloud API | `./scripts/check-project.ps1 -Suite server` |
@@ -119,13 +120,13 @@ For Rust/Slint, choose a [focused gallery check](../../desktop/README.md#choose-
 
 For PC work, follow the [verification policy](../../AGENTS.md#verification). Select only affected checks, including for releases. For example, use `./scripts/check-project.ps1 -Suite ui-copy` for Korean copy and the targeted Rust wrapper for a shared backend change. If a PC change affects server behavior or an API contract, select the relevant server tests. The `-Suite server` option runs the entire server suite.
 
-The optional PC preset selects `ui-copy`, `rust` and `perf`, including the full shared Rust library suite. The runner neither builds the Slint app nor changes the installation. Keep the [native executable check](../../desktop/README.md#windows-releases) before replacing an installation.
+The optional PC preset selects `ui-copy`, `rust` and `perf`, including the full shared Rust library suite. The preset does not build the Slint app, and the runner never changes the installation. Keep the [native executable check](../../desktop/README.md#windows-releases) before replacing an installation.
 
 The targeted wrapper checks concurrent processes, reports lock waits and slow tests, and enforces a timeout. Pass multiple filters after `-- --`. See `AGENTS.md` for the worker target directory and verification cadence.
 
-The full runner checks [Korean PC copy](../../desktop/check-ui-copy.mjs) and runs Tauri frontend and tablet Vitest, both TypeScript checks, workspace Rust library tests, [server discovery](../../server/lakomics-api/tests/README.md), performance kit tests and collector tests. It continues after a failed suite, prints exit codes and durations, and returns a nonzero exit code on failure. It keeps stdout and stderr separately under `.tmp/check-project/`. Targeted Rust logs go to `.tmp/cargo-test/`. In PowerShell 7, `./scripts/check-project.ps1 -Suite ui-copy,perf,collector` selects only those groups. A subset provides evidence only for those groups.
+The full runner checks [Korean PC copy](../../desktop/check-ui-copy.mjs) and runs Tauri frontend and tablet Vitest, both TypeScript checks, workspace Rust library tests, the Slint app build and unit tests, [server discovery](../../server/lakomics-api/tests/README.md), performance kit tests and collector tests. It continues after a failed suite, prints exit codes and durations, and returns a nonzero exit code on failure. It keeps stdout and stderr separately under `.tmp/check-project/`. Targeted Rust logs go to `.tmp/cargo-test/`. In PowerShell 7, `./scripts/check-project.ps1 -Suite ui-copy,perf,collector` selects only those groups. A subset provides evidence only for those groups.
 
-The default timeout is 900 seconds per group (`CHECK_TIMEOUT_SECONDS`). Both scripts warn below 20 GiB free and default to two Cargo jobs. Set `SERVER_PYTHON` to override `server/lakomics-api/.venv/Scripts/python.exe`. The scripts use installed dependencies and the working tree, including current edits. Native UI, device and production checks need separate evidence.
+The default timeout is 900 seconds per group (`CHECK_TIMEOUT_SECONDS`), and at least 2,400 for `pc-app`. Both scripts warn below 20 GiB free and default to two Cargo jobs. Set `SERVER_PYTHON` to override `server/lakomics-api/.venv/Scripts/python.exe`. The scripts use installed dependencies and the working tree, including current edits. Native UI, device and production checks need separate evidence.
 
 ## Performance work
 

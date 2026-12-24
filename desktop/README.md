@@ -8,7 +8,7 @@ The gallery targets Windows only and has its own Cargo package. The window start
 ## Choose a focused check
 
 For changes confined to this gallery, run the affected checks once.
-The repository suite checks Korean copy but does not build or run this Cargo package.
+The repository suite checks Korean copy, builds this package and runs its unit tests (`-Suite pc-app`). It does not open the app.
 
 | Change | Check |
 | --- | --- |
@@ -72,6 +72,8 @@ The exchange and upload checks use generated data without live transports.
 | `archive` | Folder previews, nested image and video counts, the viewer and recursive video filtering |
 | `picks` | Archive sources, exclusions and reset |
 | `activity`, `jobs` | Task controls, job history, local backup and exclusive optimization |
+| `gif` | GIF listing under the image filter, playback in the viewer and the app information page |
+| `upkeep` | Automatic metadata backup and expired Trash removal, about 70 seconds after the start |
 | `issues`, `uploads` | Sync notices and local queue recovery |
 | `exchange-settings`, `exchange` | Credential and firewall prompts, device selection, drops and transfer history |
 | `pet` | Separate window, playback, placement and activity feedback |

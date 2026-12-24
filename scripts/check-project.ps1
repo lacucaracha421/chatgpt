@@ -3,7 +3,7 @@
 [CmdletBinding(DefaultParameterSetName='Suites')]
 param(
     [Parameter(ParameterSetName='Suites')]
-    [ValidateSet('ui-copy','pc-vitest','tablet-vitest','pc-tsc','tablet-tsc','rust','server','perf','collector')]
+    [ValidateSet('ui-copy','pc-vitest','tablet-vitest','pc-tsc','tablet-tsc','rust','pc-app','server','perf','collector')]
     [string[]]$Suite,
     [Parameter(Mandatory, ParameterSetName='PCRelease')]
     [switch]$PCRelease
@@ -25,7 +25,7 @@ $total = [Diagnostics.Stopwatch]::StartNew()
 Write-Host "Logs: $logs"
 if ((Get-Item -LiteralPath $root).PSDrive.Free -lt 20GB) { Write-Warning 'Less than 20 GiB free' }
 
-function Invoke-LakomicsCheck([string]$Name, [string]$Directory, [string]$Program, [string[]]$Arguments) {
+function Invoke-LakomicsCheck([string]$Name, [string]$Directory, [string]$Program, [string[]]$Arguments, [int]$Limit = $timeout) {
     if ($Suite -and $Name -notin $Suite) { return }
     Write-Host "Running $Name..."
     $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -37,12 +37,12 @@ function Invoke-LakomicsCheck([string]$Name, [string]$Directory, [string]$Progra
         # All arguments are fixed relative paths or switches without spaces.
         $process = Start-Process -FilePath $Program -ArgumentList $Arguments -WorkingDirectory $Directory `
             -WindowStyle Hidden -PassThru -RedirectStandardOutput $log -RedirectStandardError $errLog
-        if ($process.WaitForExit($timeout * 1000)) {
+        if ($process.WaitForExit($Limit * 1000)) {
             $process.WaitForExit()
             $code = $process.ExitCode
         } else {
             $code = 124
-            Write-Warning "$Name exceeded ${timeout}s"
+            Write-Warning "$Name exceeded ${Limit}s"
             $process.Kill($true)
             if (-not $process.WaitForExit(10000)) { throw "$Name did not stop" }
         }
@@ -69,6 +69,8 @@ Invoke-LakomicsCheck tablet-vitest $app $env:ComSpec @('/d','/c','npm.cmd','run'
 Invoke-LakomicsCheck pc-tsc $app node @('node_modules/typescript/bin/tsc','--noEmit')
 Invoke-LakomicsCheck tablet-tsc $app node @('node_modules/typescript/bin/tsc','-p','tsconfig.mobile.json','--noEmit')
 Invoke-LakomicsCheck rust (Join-Path $app 'src-tauri') cargo @('test','--workspace','--lib')
+# The release profile reuses the dependencies of an ordinary gallery build.
+Invoke-LakomicsCheck pc-app (Join-Path $root 'desktop') cargo @('test','--release','--locked','--no-default-features','--features','home-account','--bin','gallery-native') ([math]::Max($timeout, 2400))
 if (!$Suite -or 'server' -in $Suite) {
     # The encoder accepts explicit tool paths. Resolve them in the test runner only.
     $savedFfmpeg = $env:LAKOMICS_FFMPEG

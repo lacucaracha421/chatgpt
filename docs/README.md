@@ -13,7 +13,7 @@ Start with [AGENTS.md](../AGENTS.md) for permissions and working rules. Choose t
 
 | Task | References |
 | --- | --- |
-| Port a Tauri feature to the native PC app | [Scope, evidence and resuming work](agents/pc-feature-ports.md) |
+| Port a Tauri feature to the native PC app | [Scope, evidence and resuming work](agents/pc-feature-ports.md), [current differences](agents/pc-client-comparison.md) |
 | Shared UI and design review | [Graphite sidebar and control states](agents/graphite-workspace.md#left-sidebar-reference), [corners by role](agents/graphite-workspace.md#corners-by-role), [shared behavior](../DESIGN.md#12-foundation-pc-and-tablet), [PC interactions](agents/pc-design-reference.md) |
 | Home and saved images | [Calendar and date panel](../DESIGN.md#home-accepted-2026-10-02), [Slint Home](../desktop/src/home.rs), [Tauri Home](../_tools/app/src/home/), [tablet Home](../_tools/app/mobile-client/Home.tsx) |
 | Manga browser and bookmarks | [Sources and indexes](agents/manga-index-contract.md), [Somi state](agents/somi-state-contract.md), [Catalog operations](agents/catalog-troubleshooting.md) |
@@ -43,9 +43,9 @@ Research is scoped evidence or design input, not runtime activation or an execut
 
 ## Operations and verification
 
-Use [verification by scope](../AGENTS.md#verification) and [implementation checks](agents/implementation.md#project-health-commands). The repository suites omit the standalone Slint package. For shared backend changes, include affected gallery behavior. See [performance measurements](agents/implementation.md#how-to-measure) for the individual kits.
+Use [verification by scope](../AGENTS.md#verification) and [implementation checks](agents/implementation.md#project-health-commands). The full project check builds the Slint package and runs its unit tests without opening it. For shared backend changes, include affected gallery behavior. See [performance measurements](agents/implementation.md#how-to-measure) for the individual kits.
 
-Both PC clients and the [Cloud API](../server/lakomics-api/tests/README.md) target Windows only. Follow [Windows](operations/windows-desktop.md) and [migration](operations/pc-migration.md) instructions for the selected client. Installed builds, deployments and production sync require separate evidence. A recovery record grants no permission to backfill or replace a catalog.
+Both PC clients and the [Cloud API](../server/lakomics-api/tests/README.md) target Windows only. The production API still runs on a Linux host and has to keep working there. Follow [Windows](operations/windows-desktop.md) and [migration](operations/pc-migration.md) instructions for the selected client. Installed builds, deployments and production sync require separate evidence. A recovery record grants no permission to backfill or replace a catalog.
 
 ### Specialist guides
 

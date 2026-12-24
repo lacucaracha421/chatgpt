@@ -1,6 +1,6 @@
 # PC / Galaxy Tab feature parity
 
-This comparison covers the Tauri desktop and Android tablet at the cited checkpoints. For Rust/Slint, inspect the [gallery feature](../../.agents/skills/lakomics-development/SKILL.md#choose-the-pc-client) separately. Use the [source review](#current-source-status) and current backlog before treating a difference as open.
+This comparison covers the Tauri desktop and Android tablet at the cited checkpoints. For Rust/Slint, see the [PC client comparison](pc-client-comparison.md) and inspect the [gallery feature](../../.agents/skills/lakomics-development/SKILL.md#choose-the-pc-client). Use the [source review](#current-source-status) and current backlog before treating a difference as open.
 
 The original 2026-10-22 audit at `9cc31809` assigned the U, D and I identifiers. Its counts, file line references and proposed batches describe that audit. Later notes within each row preserve the work completed since then.
 
