@@ -447,23 +447,36 @@ sidebar opens release dates, manga releases and the album. Generated media
 includes five example cards. With a real library, both album shortcuts show
 the configured server. HTTPS is supported, as is a shared IPv4 address
 when Windows routes it through the Tailscale adapter without an HTTP proxy.
-Choose 앨범 불러오기 to request that album. Each
+Opening the album requests its first page. The Home card pack requests the
+pack list instead. Each
 page shows up to twelve characters at their highest matching tier. 더 불러오기
 adds another server page to the series and tier filters. Changed revisions
 restart the list. Select a character for other tiers, first draw, card back,
 original asset and character folder. 원화 보기 uses the local image or a
-signed remote ticket when needed. With asset editing enabled, trash and
+signed remote ticket when needed.
+
+Card faces follow the finished React design (`_tools/app/src/cards`). `home_album/face.rs`
+composes the 630 x 880 plate, backdrop and tier materials off the UI thread. N, R
+and SR use a matte. SSR, UR and LR fill the card and lift a separated subject out of
+the art. This PC's cutout cache is tried first, then the server's signed copy. A
+failed separation keeps the illustration. Only UR and LR may leave the frame, and
+only with clear room above the head. Lists use one half-size picture. The opened
+card loads full-size layers for pointer light and parallax. Names, tier and serial
+are live text. With asset editing enabled, trash and
 restore move all copies of one tier. Pack mutations also require asset editing.
 Choose 카드팩 to request the sealed packs and unfinished results from the
-displayed origin. Before connecting, the Home shortcut uses already loaded
-day previews. After approval the wrapper uses up to seven images from the
+displayed origin. This also wakes the cutout job. Before connecting, the Home shortcut uses already loaded
+day previews. Once connected, the wrapper uses up to seven images from the
 server's daily cover, preferring local thumbnails. Safe mode hides this art.
 Click a sealed thumbnail for the large preview. Tap the seal, press Enter or
 Space, or drag the seal to the right to open the pack. A short, slow drag
 snaps back without opening. The 개봉 button starts the same tear directly.
 The five cards rise out of the wrapper and spread face down. Reduced motion
 shows the results immediately. Turn individual cards, reveal all but the
-best, or skip the animation. Select cards and confirm the keep,
+best, or skip the animation. Resting on a hidden SR or better card hints at its
+tier. 모두 공개 turns the lowest tier first, 200 ms apart. SR and above flash when
+turned, and an LR card plays its own scene. The finished row lists tier counts
+and new cards. Select cards and confirm the keep,
 choose 나중에 or explicitly finish without keeping any. Opening and keeping
 use separate retry IDs stored under the desktop configuration directory
 before the request. The service owns the result. The local record contains

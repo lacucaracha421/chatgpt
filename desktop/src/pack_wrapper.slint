@@ -124,6 +124,8 @@ export component Wrapper inherits Rectangle {
     }
 }
 
-export component CardBack inherits Image {
-    source: @image-url("pack/back-a-art.svg"); image-fit: fill;
+export component CardBack inherits Rectangle {
+    // The height keeps the corners steady while a turning card narrows.
+    border-radius: min(root.width / 2, root.height * 0.026); clip: true;
+    Image { width: 100%; height: 100%; source: @image-url("pack/back-a-art.svg"); image-fit: fill; }
 }

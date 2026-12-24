@@ -4,6 +4,7 @@ import { Action } from "controls.slint";
 
 import {AlbumFace, AlbumCard} from "album_face.slint";
 import {Packs, PackPanel} from "home_pack.slint";
+import { CardBack } from "pack_wrapper.slint";
 export {AlbumCard}
 
 export struct CardSeries {name:string,count:int}
@@ -42,7 +43,7 @@ export component AlbumPanel inherits Rectangle {
     callback privacy();
 
     private property <int> selected <=> CardIndex.index;
-    changed selected=>{CardIndex.face=0;}
+    changed selected=>{CardIndex.face=0;if selected>=0 {CardIndex.act("sharp","");}}
     private property <int> requested;
     private property <bool> ready: connected && error == "" && rows.length > 0;
     private property <bool> detail: ready && selected >= 0 && selected < rows.length;
@@ -51,6 +52,7 @@ export component AlbumPanel inherits Rectangle {
     changed page => { selected = -1; }
     public function back() {
         if Packs.opened {
+            if Packs.cutin >= 0 {Packs.cutin = -1;return;}
             if Packs.preview != "" && !Packs.busy {
                 Packs.opening = false;
                 Packs.preview = "";
@@ -58,7 +60,7 @@ export component AlbumPanel inherits Rectangle {
             }
             if Packs.confirm {Packs.confirm=false;return;}
             if Packs.cards.length>0 { Packs.act("list",""); }
-            else { Packs.reset(); if connected {CardIndex.act("refresh","");} }
+            else { Packs.reset(); if connected {CardIndex.act("refresh","");} else {fetch(0);} }
         }
         else if choosing {choosing=false;}
         else if CardIndex.face!=0 {CardIndex.face=0;}
@@ -154,7 +156,7 @@ export component AlbumPanel inherits Rectangle {
             text: root.loading ? (progress.shown ? "앨범 불러오는 중…" : "") : root.error != "" ? root.error
                 : root.origin == "" ? "Lakomics 서버 설정과 Tailscale 연결을 확인하십시오."
                 : !root.connected && Packs.wanted ? "카드팩과 미정리 결과를 확인합니다. 개봉할 팩은 직접 선택합니다."
-                : !root.connected ? "이 서버에서 카드 앨범을 불러옵니다. 카드팩은 개봉하지 않습니다."
+                : !root.connected ? "이 서버의 카드 앨범을 표시합니다. 카드팩은 개봉하지 않습니다."
                 : CardIndex.tier!="" || CardIndex.series!="" ? "조건에 맞는 카드 없음"
                 : CardIndex.trashed ? "카드 휴지통 비어 있음" : "보유 카드 없음";
             wrap: word-wrap; color: root.error != "" ? Graphite.danger : Graphite.muted;
@@ -181,7 +183,10 @@ export component AlbumPanel inherits Rectangle {
             icon-only: true; busy: root.loading;
             label: root.rows[i].name + " · " + root.rows[i].tier;
             trigger => {root.selected = i;} shortcut(e) => {root.key(e)}
-            AlbumFace { width: parent.width - 4px; height: parent.height - 4px; card: root.rows[i]; }
+            AlbumFace {
+                width: parent.width - 4px; height: self.width * 1.397; card: root.rows[i]; copies: true;
+                still: root.reduced-motion; lit: parent.highlighted; light-x: parent.highlighted ? 0.74 : 0.2;
+            }
         }
     }
     if root.detail: Rectangle {
@@ -190,20 +195,22 @@ export component AlbumPanel inherits Rectangle {
         face := Rectangle {
             x:0px;width:parent.width - 380px;
             private property <float> turn:CardIndex.face==1 ? 1:0;
-            animate turn {duration:root.reduced-motion ? 0ms:260ms;easing:ease-in-out;}
+            animate turn {duration:root.reduced-motion ? 0ms:420ms;easing:ease-in-out;}
             private property <AlbumCard> item:parent.card;
+            // Leave room above the plate for a head that leaves the frame.
+            private property <length> card-width:min(self.width,self.height/1.48);
             Rectangle {
-                width:max(1px,parent.width*abs(1 - 2*face.turn));
-                if face.turn<0.5: AlbumFace {card:face.item;large:true;}
-                if face.turn>=0.5: Rectangle {
-                    background:@linear-gradient(160deg,#383552,#151428);
-                    border-radius:Graphite.dialog-radius;border-width:1px;border-color:#bca478;
-                    Info {y:parent.height*0.32;height:44px;text:"◆";horizontal-alignment:center;color:#e6d0a4;font-size:26px;}
-                    Info {y:parent.height*0.51;height:30px;text:face.item.serial;horizontal-alignment:center;color:#fcf1d6;}
-                    Info {y:parent.height*0.59;height:30px;text:face.item.first;horizontal-alignment:center;color:#fcf1d6;}
+                y:parent.height - self.height;height:face.card-width*1.397;
+                width:max(1px,face.card-width*abs(cos(face.turn*180deg)));
+                if face.turn<0.5: AlbumFace {
+                    card:face.item;large:true;still:root.reduced-motion;
+                    lit:light.has-hover && !root.reduced-motion;
+                    light-x:clamp((light.mouse-x - (face.width - self.width)/2)/self.width,0,1);
+                    light-y:clamp((light.mouse-y - (face.height - self.height))/self.height,0,1);
                 }
+                if face.turn>=0.5: CardBack { width:parent.width;height:parent.height; }
             }
-            TouchArea {mouse-cursor:pointer;clicked=>{CardIndex.face=CardIndex.face==1?0:1;}}
+            light := TouchArea {mouse-cursor:pointer;clicked=>{CardIndex.face=CardIndex.face==1?0:1;}}
         }
         Rectangle {
             x:parent.width - 352px;width:352px;height:396px;
@@ -213,7 +220,7 @@ export component AlbumPanel inherits Rectangle {
                 x:i*57px;y:78px;width:54px;height:32px;label:t;active:t==face.item.tier;
                 enabled:!root.loading;trigger=>{CardIndex.act("variant",t);}shortcut(e)=>{root.key(e)}
             }
-            Info {x:0px;y:130px;height:24px;text:"보유 " + face.item.count + "장    ·    Lv." + face.item.level + "    " + face.item.serial;}
+            Info {x:0px;y:130px;height:24px;text:"보유 " + face.item.count + "장    ·    Lv." + face.item.level + (face.item.serial!="" ? "    ·    #" + face.item.serial : "");}
             Info {x:0px;y:156px;height:24px;text:"첫 획득    " + (face.item.first!="" ? face.item.first:"기록 없음");}
             for name[i] in [CardIndex.face==1?"앞면":"뒤집기","원화 보기","원본 열기","캐릭터 폴더"]: Action {
                 x:mod(i,2)*176px;y:204px + floor(i/2)*38px;width:168px;height:Graphite.row-height;filled:true;label:name;

@@ -1,62 +1,237 @@
 import { Graphite } from "graphite.slint";
+import { CardBack } from "pack_wrapper.slint";
+import "../../_tools/app/src/styles/fonts/CinzelVariable.ttf";
 
 export struct AlbumCard {
-    name: string, series: string, tier: string, level: int, count: int, art: image, serial: string,
+    name: string, series: string, tier: string, level: int, count: int, serial: string,
+    // The whole face at half size, with 52/630 of its width above the plate.
+    art: image,
+    // Full-size layers of the opened card. The subject has 16/630 spare around it.
+    plate: image, subject: image, front: image,
+    blank: string, fresh: bool,
     character:string, asset:string, first:string, day:string, tiers:[string],
 }
 
+// Proportions follow cards.css: one `cq` is a hundredth of the card width. Text
+// is live, so small cards can keep it readable.
 export component AlbumFace inherits Rectangle {
     in property <AlbumCard> card;
     in property <bool> large;
-    out property <string> rank: card.tier == "lr" ? "LR" : card.tier == "ur" ? "UR"
-        : card.tier == "ssr" ? "SSR" : card.tier == "sr" ? "SR"
-        : card.tier == "r" ? "R" : card.tier == "n" ? "N" : card.tier;
-    out property <color> tone: rank == "LR" ? Graphite.ochre : rank == "UR" ? Graphite.orange
-        : rank == "SSR" ? Graphite.violet : rank == "SR" ? Graphite.teal
-        : rank == "R" ? Graphite.moss : Graphite.secondary;
-    background: Graphite.bg;
-    border-radius: Graphite.frame-radius;
-    clip: true;
-    if root.card.art.width > 0: Image {
-        width: parent.width; height: parent.height;
-        source: root.card.art; image-fit: root.large ? ImageFit.contain : ImageFit.cover;
+    in property <bool> copies;
+    in property <bool> still;
+    // Light and parallax follow the pointer, both from 0 to 1.
+    in property <bool> lit;
+    in property <float> light-x: 0.3;
+    in property <float> light-y: 0.22;
+    private property <length> cq: self.width / 100;
+    private property <length> px: self.width / 630;
+    private property <string> tier: card.tier;
+    private property <bool> gold: tier == "UR" || tier == "LR";
+    private property <bool> full: gold || tier == "SSR";
+    private property <float> lx: lit ? light-x : 0.3;
+    private property <float> ly: lit ? light-y : 0.22;
+    private property <float> glow: lit ? 1 : 0;
+    animate lx, ly { duration: root.still ? 0ms : root.lit ? 90ms : 600ms; easing: ease-out; }
+    animate glow { duration: root.still ? 0ms : 240ms; easing: ease-out; }
+    private property <length> margin: (full ? 6 : 3.8) * cq;
+    private property <length> name-size: max(6 * cq, min(13px, 6.8 * cq));
+    private property <length> series-size: max(3.15 * cq, min(10.5px, 5 * cq));
+    private property <length> tier-size: max((tier == "LR" ? 5.05 : 4.45) * cq, min(11px, 5.6 * cq));
+    private property <length> foot: name-size * 1.2 + series-size * 1.3 + 3.2 * cq;
+    private property <bool> numbered: gold && card.serial != "" && self.width >= 300px;
+
+    if !(root.large && root.card.plate.width > 0): Image {
+        x: 0px; y: -52 * root.px; width: root.width; height: 932 * root.px;
+        source: root.card.art; image-fit: fill;
     }
-    if root.card.art.width == 0: Text {
-        text: "이미지 없음"; font-size: Graphite.meta; color: Graphite.muted;
-        horizontal-alignment: center; vertical-alignment: center;
+    if root.large && root.card.plate.width > 0: Rectangle {
+        Image { width: 100%; height: 100%; source: root.card.plate; image-fit: fill; }
+        if root.card.subject.width > 0: Rectangle {
+            x: 0px; y: -52 * root.px; height: 932 * root.px; clip: true;
+            border-bottom-left-radius: 3.6 * root.cq; border-bottom-right-radius: 3.6 * root.cq;
+            Image {
+                x: -16 * root.px + (root.lx - 0.5) * 2.4 * root.cq;
+                y: (root.ly - 0.5) * 1.6 * root.cq;
+                width: 662 * root.px; height: 948 * root.px;
+                source: root.card.subject; image-fit: fill;
+            }
+        }
+        if root.card.front.width > 0: Image { width: 100%; height: 100%; source: root.card.front; image-fit: fill; }
     }
-    if !root.large: Rectangle {
-        y: parent.height - 80px; height: 80px;
-        background: @linear-gradient(180deg, transparent, #101014ed 64%, #101014fa);
-        Text {
-            x: 10px; y: 30px; width: parent.width - 20px; height: 24px;
-            text: root.card.name; color: #f5f5f7; font-size: Graphite.body; font-weight: 600;
-            overflow: elide; vertical-alignment: center;
+    if root.glow > 0: Rectangle {
+        clip: true; border-radius: 3.6 * root.cq; opacity: root.glow;
+        Rectangle {
+            width: parent.width * 1.7; height: self.width;
+            x: root.lx * parent.width - self.width / 2; y: root.ly * parent.height - self.height / 2;
+            background: @radial-gradient(circle, #ffffff40, #ffffff14 36%, transparent 68%);
+        }
+        if root.tier != "N": Rectangle {
+            width: parent.width * 2; height: parent.height; x: (root.lx - 1) * parent.width;
+            background: root.gold
+                ? @linear-gradient(112deg, transparent 34%, #ffd27a24 44%, #fff4cf4a 50%, #ffc65a24 56%, transparent 66%)
+                : root.tier == "R" ? @linear-gradient(112deg, transparent 38%, #cfe3ff38 50%, transparent 62%)
+                : @linear-gradient(112deg, transparent 34%, #ff8cc82e 42%, #ffe88c38 47%, #8cffd72e 53%, #8cbeff2e 59%, transparent 68%);
+        }
+    }
+    if root.card.blank != "": Text {
+        y: root.height * 0.38; height: 20px; text: root.card.blank;
+        font-size: Graphite.meta; color: #c4c6ce; horizontal-alignment: center;
+    }
+    Rectangle {
+        x: root.margin; width: parent.width - 2 * root.margin;
+        y: root.full ? parent.height - 5 * root.cq - root.foot
+            : parent.height - 21.9 * root.cq + (21.9 * root.cq - root.foot) / 2 - 0.6 * root.cq;
+        height: root.foot;
+        if root.full: Rectangle {
+            y: 0px; height: max(1px, 0.16 * root.cq);
+            background: root.tier == "LR" ? #ffe08cbf : root.tier == "UR" ? #f5cc6c8c : #ffffff3d;
         }
         Text {
-            x: 10px; y: 54px; width: parent.width - 20px; height: 18px;
-            text: root.card.series; color: #d6d6dc; font-size: Graphite.meta;
-            overflow: elide; vertical-alignment: center;
+            x: 0px; y: 2.2 * root.cq; height: root.name-size * 1.2;
+            width: parent.width - rank.width - 2.5 * root.cq;
+            text: root.card.name; font-size: root.name-size; font-weight: 700;
+            color: root.tier == "LR" ? @linear-gradient(180deg, #fffdf4, #f8dc8c 65%, #e3b75c)
+                : root.tier == "N" ? #ebe7dc : root.tier == "R" ? #f1f5fa : root.tier == "SR" ? #f4f6ff : white;
+            vertical-alignment: center; overflow: elide;
+        }
+        Text {
+            x: 0px; y: 2.8 * root.cq + root.name-size * 1.2; height: root.series-size * 1.3;
+            width: parent.width - (root.numbered ? number.width + 2 * root.cq : 14 * root.cq);
+            text: root.card.series; font-size: root.series-size; font-weight: 500;
+            color: root.tier == "N" ? #b5b0a6 : root.tier == "R" ? #b2bfd2 : root.tier == "SR" ? #b4bfe0 : #f2f5fae0;
+            vertical-alignment: center; overflow: elide;
+        }
+        rank := Text {
+            x: parent.width - self.width; y: 2.2 * root.cq; height: root.name-size * 1.2;
+            width: self.preferred-width;
+            text: root.tier; font-family: "Cinzel"; font-size: root.tier-size; font-weight: 700;
+            letter-spacing: root.tier-size * 0.1;
+            color: root.tier == "LR" ? @linear-gradient(180deg, #ffffff, #ffe69a 45%, #d99f32)
+                : root.tier == "UR" ? @linear-gradient(180deg, #fff7d6, #f3c453 55%, #c98f2e)
+                : root.tier == "SSR" ? #f6e7c4 : root.tier == "SR" ? #c6d4ff
+                : root.tier == "R" ? #d4e0f2 : #bfb9ac;
+            vertical-alignment: center;
+        }
+        number := Text {
+            x: parent.width - self.width; y: 2.8 * root.cq + root.name-size * 1.2; height: root.series-size * 1.3;
+            width: self.preferred-width; visible: root.numbered;
+            text: (root.tier == "LR" ? "LIMITED · #" : "#") + root.card.serial;
+            font-size: max(2.38 * root.cq, 9px); font-weight: 600; letter-spacing: 0.24 * root.cq;
+            color: #fff0c8db; vertical-alignment: center;
+        }
+        if !root.numbered: Rectangle {
+            private property <int> pips: root.tier == "N" ? 1 : root.tier == "R" ? 2 : root.tier == "SR" ? 3 : 4;
+            private property <length> size: max(1.25 * root.cq, 3px);
+            x: parent.width - self.width; y: 2.8 * root.cq + root.name-size * 1.2; height: root.series-size * 1.3;
+            width: self.pips * self.size * 1.7;
+            for i in self.pips: Rectangle {
+                x: parent.width - (i + 1) * parent.size * 1.7 + parent.size * 0.35;
+                width: parent.size; height: self.width; transform-rotation: 45deg;
+                background: root.tier == "N" ? #8c887e : root.tier == "R" ? #c9d7ec : root.tier == "SR" ? #a9bfff
+                    : root.tier == "SSR" ? #f0d7a0 : root.tier == "UR" ? #f4c44e : #ffe799;
+            }
         }
     }
-    if !root.large: Rectangle {
-        x: 8px; y: 8px; width: tier.preferred-width + 12px; height: 21px;
-        border-radius: Graphite.mark-radius; background: #111116e0;
-        tier := Text {
-            text: root.rank; color: root.tone; font-size: Graphite.meta; font-weight: 700;
-            horizontal-alignment: center; vertical-alignment: center;
+    if root.large && root.tier == "LR" && !root.still: Rectangle {
+        clip: true; border-radius: 3.6 * root.cq;
+        for i in 10: Rectangle {
+            private property <float> t: mod(animation-tick() / 1ms + i * 850, 7000 + mod(i * 7, 4) * 1000) / (7000 + mod(i * 7, 4) * 1000);
+            x: (0.08 + mod(i * 37, 84) / 100) * parent.width;
+            y: (0.44 + mod(i * 23, 48) / 100) * parent.height - self.t * 44 * root.cq;
+            width: 1.6 * root.cq; height: self.width;
+            background: @radial-gradient(circle, white, #ffe6a0 38%, transparent 70%);
+            opacity: self.t < 0.18 ? self.t * 4.8 : 0.88 * (1 - self.t) / 0.82;
         }
     }
-    if !root.large && root.card.count > 1: Rectangle {
-        x: parent.width - self.width - 8px; y: 8px; width: copies.preferred-width + 12px; height: 21px;
-        border-radius: Graphite.mark-radius; background: #111116e0;
-        copies := Text {
+    if root.copies && root.card.count > 1: Rectangle {
+        x: parent.width - self.width - 5px; y: 5px; width: amount.preferred-width + 12px; height: 20px;
+        border-radius: Graphite.mark-radius; background: #111116d9;
+        amount := Text {
             text: "×" + root.card.count; color: #f5f5f7; font-size: Graphite.meta;
             horizontal-alignment: center; vertical-alignment: center;
         }
     }
-    Rectangle {
-        border-width: 1px; border-radius: Graphite.frame-radius;
-        border-color: root.tone.with-alpha(0.65);
+}
+
+// The back hints at SR and above while the pointer rests on it.
+export component HintBack inherits Rectangle {
+    in property <string> tier;
+    in property <bool> hinting;
+    in property <bool> still;
+    private property <bool> gold: tier == "UR" || tier == "LR";
+    private property <color> tone: gold ? #ffd36b : tier == "SSR" ? #8a6cff : #dfe8ff;
+    private property <float> hint: hinting && (gold || tier == "SSR" || tier == "SR") ? 1 : 0;
+    animate hint { duration: root.still ? 0ms : root.hinting ? 450ms : 150ms; easing: ease-in-out; }
+    if root.hint > 0 && root.tier == "LR": Rectangle {
+        width: parent.width * 1.7; height: parent.height * 1.5;
+        opacity: root.hint * (root.still ? 0.8 : 0.75 + 0.25 * sin(animation-tick() / 1ms * 0.2deg));
+        background: @radial-gradient(circle, #ffe4a08c, #ffc85a33 42%, transparent 68%);
+    }
+    if root.hint > 0: Rectangle {
+        border-radius: root.width * 0.036; opacity: root.hint; background: root.tone;
+        drop-shadow-color: root.gold ? #ffb228b0 : root.tone.with-alpha(root.tier == "SR" ? 0.5 : 0.7);
+        drop-shadow-blur: root.width * (root.gold ? 0.12 : root.tier == "SSR" ? 0.09 : 0.06);
+    }
+    CardBack { width: parent.width; height: parent.height; }
+    if root.hint > 0: Rectangle {
+        border-radius: root.width * 0.036; opacity: root.hint;
+        border-width: max(1.5px, root.width * 0.009); border-color: root.tone;
+        background: @radial-gradient(circle, root.tone.with-alpha(0.34), root.tone.with-alpha(0.05) 70%);
+    }
+}
+
+// The flash of a turned SR or better card. One copy sits below the cards
+// (light and rays), another above them (ring, sparks and foil).
+export component RevealFlash inherits Rectangle {
+    in property <string> tier;
+    in property <bool> up;
+    in property <bool> enabled;
+    in property <bool> below;
+    private property <int> rank: tier == "SR" ? 1 : tier == "SSR" ? 2 : tier == "UR" ? 3 : tier == "LR" ? 4 : 0;
+    private property <duration> length: 480ms + rank * 130ms;
+    private property <duration> start;
+    private property <bool> running;
+    private property <float> t: running ? (animation-tick() - start) / length : 0;
+    private property <float> fade: clamp(min(t / 0.1, 1) * (1 - t), 0, 1);
+    private property <length> reach: self.width * 0.75;
+    private property <color> first: rank == 1 ? #dfe8ff : rank == 2 ? #c9bbff : rank == 3 ? #ffe3a0 : #fff3cf;
+    private property <color> second: rank == 1 ? #9fb4ff : rank == 2 ? #8a6cff : rank == 3 ? #ffb21e : #ffcf5a;
+    changed up => {
+        if up && enabled && rank > 0 { start = animation-tick(); running = true; }
+    }
+    Timer { interval: root.length; running: root.running; triggered => { root.running = false; } }
+    if root.running && root.below: Rectangle {
+        opacity: root.fade;
+        Rectangle {
+            width: root.reach * 3.4; height: self.width; opacity: 0.8;
+            background: @radial-gradient(circle, root.first, root.second.with-alpha(0.4) 34%, transparent 68%);
+        }
+        for i in (root.rank < 2 ? 0 : 6 + root.rank * 5): Rectangle {
+            x: parent.width / 2; y: parent.height / 2 - self.height / 2;
+            width: root.reach * (1.2 + root.t * 0.9); height: 3px + mod(i, 3) * 2px;
+            transform-origin: { x: 0px, y: self.height / 2 };
+            transform-rotation: i * 360deg / (6 + root.rank * 5) + root.t * 12deg;
+            background: @linear-gradient(90deg, (mod(i, 2) == 0 ? root.first : root.second).with-alpha(0.6), transparent);
+        }
+    }
+    if root.running && !root.below: Rectangle {
+        for i in (root.rank == 4 ? 2 : 1): Rectangle {
+            private property <float> p: 1 - pow(1 - clamp((root.t - i * 0.12) / 0.6, 0, 1), 3);
+            width: root.reach * 2 * (0.55 + 1.1 * self.p); height: self.width; border-radius: self.width / 2;
+            border-width: 1px + 3px * (1 - self.p); border-color: i == 0 ? root.first : root.second;
+            opacity: (1 - self.p) * 0.7;
+        }
+        for i in 12 + root.rank * 11: Rectangle {
+            private property <angle> way: i * 137.5deg;
+            private property <float> speed: (80 + mod(i * 37, 180)) * root.t * (root.length / 1s);
+            private property <bool> foil: root.rank > 2 && mod(i, 4) == 0;
+            x: parent.width / 2 + cos(self.way) * (root.reach * 0.6 + self.speed * 1px) - self.width / 2;
+            y: parent.height / 2 + sin(self.way) * (root.reach * 0.85 + self.speed * 1px)
+                + root.t * root.t * 90px - self.height / 2;
+            width: self.foil ? 7px : 9px; height: self.foil ? 4px : 1.4px + mod(i, 3) * 0.5px;
+            transform-rotation: self.foil ? self.way + root.t * 320deg : self.way;
+            background: mod(i, 2) == 0 ? root.first : root.second;
+            opacity: 1 - root.t;
+        }
     }
 }

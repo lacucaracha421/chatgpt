@@ -2953,7 +2953,7 @@ async fn check_packs(app: &Trial, folder: &std::path::Path) {
     app.set_library(true);
     let before = app.get_allow_asset_edit();
     app.set_allow_asset_edit(true);
-    packs::check_session(app, folder);
+    packs::check_session(app, folder, "ur");
     click(
         app,
         72.,
@@ -3016,13 +3016,26 @@ async fn check_packs(app: &Trial, folder: &std::path::Path) {
     .await;
     assert_eq!(packs.get_cards().row_count(), 5, "{}", packs.get_note());
     act("flip", "0");
+    // The row is centered. Rest the pointer on the hidden UR card.
+    let hint = LogicalPosition::new(w / 2., (h + 52.) / 2.);
+    app.window().dispatch_event(WindowEvent::PointerMoved { position: hint });
+    delay(560).await;
+    capture(app, &folder.join("pack-hint.jpg"));
     act("best", "");
-    assert_eq!(packs.get_revealed(), 4);
+    // The lowest tier turns first and the best card waits.
+    assert_eq!(packs.get_revealed(), 2);
+    assert_eq!(packs.get_shown().row_data(1), Some(true));
+    wait("paced reveal", || packs.get_revealed() == 4).await;
     assert_eq!(packs.get_shown().row_data(2), Some(false));
-    delay(360).await;
+    delay(240).await;
+    capture(app, &folder.join("pack-flash.jpg"));
+    delay(620).await;
     capture(app, &folder.join("pack-reveal.jpg"));
     act("flip", "2");
     assert!(packs.get_can_choose() && packs.get_selected() == 0);
+    assert!(packs.get_summary().starts_with("UR 1") && packs.get_summary().contains("새 카드 3장"));
+    delay(360).await;
+    capture(app, &folder.join("pack-best.jpg"));
     act("list", "");
     wait("pending keep", idle).await;
     assert_eq!(packs.get_choices().row_data(0).unwrap().caption, "정리하기");
@@ -3049,7 +3062,7 @@ async fn check_packs(app: &Trial, folder: &std::path::Path) {
     packs.invoke_reset();
     assert_eq!(packs.get_cover().size().width, 0);
     // The list button starts the tear without another click on the seal.
-    packs::check_session(app, folder);
+    packs::check_session(app, folder, "ur");
     act("list", "");
     wait("automatic pack", || {
         idle() && packs.get_cover().size().width == 640
@@ -3065,8 +3078,26 @@ async fn check_packs(app: &Trial, folder: &std::path::Path) {
     })
     .await;
     packs.invoke_reset();
+    // An LR card plays its own scene and then returns to the row.
+    packs::check_session(app, folder, "lr");
+    act("list", "");
+    wait("LR pack", idle).await;
+    act("open", &choice.id);
+    wait("LR deal", || {
+        idle() && !packs.get_opening() && packs.get_cards().row_count() == 5
+    })
+    .await;
+    act("flip", "2");
+    assert_eq!(packs.get_cutin(), 2);
+    delay(1240).await;
+    capture(app, &folder.join("pack-lr-turn.jpg"));
+    delay(900).await;
+    capture(app, &folder.join("pack-lr.jpg"));
+    wait("LR return", || packs.get_cutin() == -1).await;
+    assert_eq!(packs.get_revealed(), 1);
+    packs.invoke_reset();
     // A direct open with motion disabled reveals all five immediately.
-    packs::check_session(app, folder);
+    packs::check_session(app, folder, "ur");
     app.set_motion_choice(2);
     act("list", "");
     wait("reduced motion pack", idle).await;
@@ -3121,6 +3152,9 @@ async fn check_album(app: &Trial, folder: &std::path::Path) {
     assert_eq!(best.tier, "UR");
     assert_eq!(best.tiers.row_count(), 2);
     assert_eq!(best.first, "2026.10.21");
+    ui.set_index(-1);
+    delay(80).await;
+    capture(app, &folder.join("card-grid.jpg"));
     ui.set_index(0);
     delay(100).await;
     act("variant", "N");
@@ -3128,8 +3162,13 @@ async fn check_album(app: &Trial, folder: &std::path::Path) {
     assert_eq!(app.get_album_rows().row_data(0).unwrap().tier, "N");
     act("variant", "UR");
     wait("return to UR", idle).await;
+    let layered = || {
+        let card = app.get_album_rows().row_data(0).unwrap();
+        card.plate.size().width == 630 && card.subject.size().width > 0
+    };
+    wait("full-size layers", layered).await;
     ui.set_face(1);
-    delay(330).await;
+    delay(500).await;
     capture(app, &folder.join("card-back.jpg"));
     act("art", "");
     wait("sharp art", || !ui.get_art_loading()).await;
@@ -3137,7 +3176,7 @@ async fn check_album(app: &Trial, folder: &std::path::Path) {
     assert!(ui.get_original().size().width > 0);
     ui.set_face(0);
     app.set_allow_asset_edit(true);
-    delay(340).await;
+    delay(520).await;
     capture(app, &folder.join("card-detail.jpg"));
     act("move", "");
     wait("card trash", idle).await;

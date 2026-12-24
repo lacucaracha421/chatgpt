@@ -1,7 +1,9 @@
-//! The origin probe is local only. A page is fetched after the album button
-//! approves that exact origin; closing the album forgets the whole session.
+//! The origin probe is local only. Opening the album or the Home card pack is
+//! the request to read that exact origin; closing it forgets the whole session.
 use super::Trial;
 pub(crate) mod cover;
+#[cfg(feature = "home-account")]
+mod face;
 #[cfg(feature = "home-account")]
 pub(crate) mod packs;
 #[cfg(not(feature = "home-account"))]
@@ -33,21 +35,82 @@ pub use account::attach;
 
 #[cfg(feature = "home-account")]
 mod account {
-    use super::{clear, PathBuf, Trial};
+    use super::{clear, face, PathBuf, Trial};
     use std::collections::{BTreeMap, HashSet};
     use crate::{library, works, AlbumCard, CardIndex, CardSeries};
     use app_lib::library::home;
     use serde_json::Value;
-    use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
+    use rayon::prelude::*;
+    use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
     use std::{
         cell::RefCell,
-        path::Path,
         rc::Rc,
         sync::{
             atomic::{AtomicUsize, Ordering},
             Arc,
         },
     };
+
+    /// Where card pictures come from. No root means the check fixture.
+    #[derive(Clone, Default)]
+    pub(super) struct Source {
+        pub root: Option<PathBuf>,
+        pub origin: String,
+        pub masked: bool,
+    }
+
+    impl Source {
+        /// The library's own copy first, then the signed copy of this server.
+        fn picture(&self, id: &str, sharp: bool) -> (Option<face::Pixels>, String) {
+            let limit = if sharp { 1400 } else { 768 };
+            let Some(root) = &self.root else {
+                return (works::decode(None, id, 384), String::new());
+            };
+            let item = library::refresh(root, id).ok().flatten();
+            let local = item.as_ref().and_then(|item| {
+                let read = |original| {
+                    let bytes = item.bytes(original).ok()?;
+                    works::decode_image(&bytes, limit, false)
+                };
+                sharp.then(|| read(true)).flatten().or_else(|| read(false))
+            });
+            let art = local.or_else(|| {
+                let (db, _guards) = library::account_connection(root)?;
+                works::decode_image(&home::album_art(&db, &self.origin, id)?, limit, false)
+            });
+            (art, item.map(|item| item.day.clone()).unwrap_or_default())
+        }
+
+        /// SSR and above lift the subject out. This PC's copy needs no network.
+        fn cutout(&self, value: &Value, art: Option<&face::Pixels>) -> Option<face::Pixels> {
+            if face::rank(value["tier"].as_str()?) < 3 {
+                return None;
+            }
+            let listed = value["cutout"]["assetId"].as_str();
+            let Some(root) = &self.root else {
+                return listed.and(art).map(face::sample_cutout);
+            };
+            let bytes = home::local_cutout(listed.or(value["artAssetId"].as_str())?).or_else(|| {
+                let (db, _guards) = library::account_connection(root)?;
+                home::album_cutout(&db, &self.origin, listed?)
+            })?;
+            works::decode_image(&bytes, 1100, false)
+        }
+
+        fn face(&self, value: &Value, sharp: bool) -> Option<(face::Face, bool, String)> {
+            let id = value["artAssetId"].as_str()?;
+            let tier = value["tier"].as_str()?;
+            let seed = format!("{}:{tier}", value["characterId"].as_str()?);
+            if self.masked {
+                return Some((face::compose(tier, None, None, &seed), false, String::new()));
+            }
+            let (art, day) = self.picture(id, sharp);
+            let cutout = self.cutout(value, art.as_ref());
+            let shown = art.is_some() || cutout.is_some();
+            let face = face::compose(tier, art.as_ref(), cutout.as_ref(), &seed);
+            Some((face, shown, day))
+        }
+    }
 
     pub(super) struct Card {
         character: String,
@@ -61,28 +124,20 @@ mod account {
         level: i32,
         count: i32,
         serial: String,
-        pub(super) art: Option<SharedPixelBuffer<Rgba8Pixel>>,
+        fresh: bool,
+        blank: &'static str,
+        face: face::Face,
+        sharp: bool,
     }
 
     impl Card {
-        pub(super) fn read(root: Option<&Path>, value: &Value) -> Option<Self> {
+        /// `sharp` also keeps the full-size layers of the opened card.
+        pub(super) fn read(source: &Source, value: &Value, sharp: bool) -> Option<Self> {
             let tier = value["tier"].as_str()?;
             if !matches!(tier, "n" | "r" | "sr" | "ssr" | "ur" | "lr") {
                 return None;
             }
-            let mut day = String::new();
-            let art = if let Some(root) = root {
-                value["artAssetId"]
-                    .as_str()
-                    .and_then(|id| library::refresh(root, id).ok().flatten())
-                    .and_then(|item| {
-                        day = item.day.clone();
-                        item.bytes(false).ok()
-                    })
-                    .and_then(|bytes| works::decode_image(&bytes, 768, false))
-            } else {
-                works::decode(None, value["artAssetId"].as_str()?, 384)
-            };
+            let (face, shown, day) = source.face(value, sharp)?;
             Some(Self {
                 character: value["characterId"].as_str()?.to_owned(),
                 asset: value["artAssetId"].as_str()?.to_owned(),
@@ -103,12 +158,32 @@ mod account {
                 level: value["level"].as_u64()?.try_into().ok()?,
                 count: value["count"].as_u64()?.try_into().ok()?,
                 serial: value["serial"].as_str().unwrap_or_default().to_owned(),
-                art,
+                fresh: value["isNew"] == true,
+                blank: match (shown, source.masked) {
+                    (true, _) => "",
+                    (_, true) => "이미지 숨김",
+                    _ => "이미지 없음",
+                },
+                face,
+                sharp,
             })
         }
 
         pub(super) fn into_row(self) -> AlbumCard {
+            let image = Image::from_rgba8_premultiplied;
+            let (mut plate, mut subject, mut front) = Default::default();
+            if self.sharp {
+                plate = image(self.face.plate);
+                if let Some((figure, print)) = self.face.layers {
+                    (subject, front) = (image(figure), image(print));
+                }
+            }
             AlbumCard {
+                plate,
+                subject,
+                front,
+                fresh: self.fresh,
+                blank: self.blank.into(),
                 character: self.character.into(),
                 asset: self.asset.into(),
                 day: self.day.into(),
@@ -122,7 +197,7 @@ mod account {
                 level: self.level,
                 count: self.count,
                 serial: self.serial.into(),
-                art: self.art.map(Image::from_rgba8).unwrap_or_default(),
+                art: image(self.face.flat),
             }
         }
     }
@@ -211,9 +286,8 @@ mod account {
         }
         fn page(
             &self,
-            root: Option<&Path>,
+            source: &Source,
             page: usize,
-            masked: bool,
         ) -> Result<Page, &'static str> {
             let mut groups: BTreeMap<(&str, &str), Vec<&Value>> = BTreeMap::new();
             let mut counts: BTreeMap<&str, i32> = BTreeMap::new();
@@ -251,16 +325,15 @@ mod account {
                 ));
             }
             let page = page.min(visible.len().saturating_sub(1) / 12);
-            let mut rows = vec![];
-            for (r, tiers) in visible.iter().skip(page * 12).take(12) {
-                let mut card = Card::read(root, r).ok_or(CONNECTION)?;
-                card.tiers = tiers.clone();
-                if masked {
-                    card.art = None;
-                    card.day.clear();
-                }
-                rows.push(card);
-            }
+            let start = (page * 12).min(visible.len());
+            let rows = visible[start..visible.len().min(start + 12)]
+                .par_iter()
+                .map(|(r, tiers)| {
+                    let mut card = Card::read(source, r, false).ok_or(CONNECTION)?;
+                    card.tiers = tiers.clone();
+                    Ok(card)
+                })
+                .collect::<Result<Vec<_>, &'static str>>()?;
             Ok(Page {
                 rows,
                 page,
@@ -318,7 +391,17 @@ mod account {
             slint::spawn_local(async move {
                 let value = rx.await.ok().flatten().unwrap_or_default();
                 if let Some(app) = weak.upgrade().filter(|app| s.active(app, ticket)) {
+                    if value.is_empty() {
+                        return;
+                    }
+                    // Opening the album or the Home pack is the request to read it.
                     app.set_album_origin(value.into());
+                    let packs = app.global::<crate::Packs>();
+                    if packs.get_wanted() {
+                        packs.invoke_act("list".into(), "".into());
+                    } else {
+                        s.run(&app, "page", "", 0);
+                    }
                 }
             })
             .unwrap();
@@ -367,7 +450,7 @@ mod account {
                     data.series.clear();
                 }
                 "series" => data.series = arg.to_owned(),
-                "variant" | "move" | "art" | "asset" | "folder" => {
+                "variant" | "move" | "art" | "asset" | "folder" | "sharp" => {
                     let Some(row) = app.get_album_rows().row_data(ui.get_index() as usize) else {
                         return;
                     };
@@ -387,6 +470,10 @@ mod account {
                         }
                         "art" => {
                             self.load_art(app, &row);
+                            return;
+                        }
+                        "sharp" => {
+                            self.sharpen(app, &row);
                             return;
                         }
                         "variant" => {
@@ -419,6 +506,7 @@ mod account {
             app.set_album_loading(true);
             app.set_album_error(Default::default());
             let root = self.root.clone();
+            let source = self.source(app);
             let Some(call) = self.fixture.clone().or_else(|| {
                 let root = root.clone()?;
                 Some(Arc::new(move |req: AlbumRequest<'_>| {
@@ -429,7 +517,6 @@ mod account {
                 app.set_album_loading(false);
                 return;
             };
-            let masked = app.get_safe_only();
             let (tx, rx) = futures_channel::oneshot::channel();
             std::thread::spawn(move || {
                 let result = (|| {
@@ -464,7 +551,7 @@ mod account {
                             }
                         }
                     }
-                    let view = data.page(root.as_deref(), page.max(0) as usize, masked)?;
+                    let view = data.page(&source, page.max(0) as usize)?;
                     Ok((view, data, notice))
                 })();
                 let _ = tx.send(result);
@@ -521,7 +608,67 @@ mod account {
                         app.set_album_more(view.more);
                         app.set_album_connected(true);
                         ui.set_index(index);
+                        // Another tier of the open card keeps the same index.
+                        let row = app.get_album_rows().row_data(index as usize);
+                        if let Some(row) = row.filter(|_| index >= 0) {
+                            s.sharpen(&app, &row);
+                        }
                     }
+                }
+            })
+            .unwrap();
+        }
+
+        fn source(&self, app: &Trial) -> Source {
+            Source {
+                root: self.root.clone(),
+                origin: app.get_album_origin().to_string(),
+                masked: app.get_safe_only(),
+            }
+        }
+
+        /// Replace the small picture of the open card with its full-size layers.
+        fn sharpen(self: &Rc<Self>, app: &Trial, row: &AlbumCard) {
+            if app.get_safe_only() || row.plate.size().width > 0 {
+                return;
+            }
+            let tier = row.tier.to_ascii_lowercase();
+            let state = self.state.borrow();
+            let Some(value) = state
+                .rows
+                .iter()
+                .find(|r| row.character == text(r, "characterId") && text(r, "tier") == tier)
+                .cloned()
+            else {
+                return;
+            };
+            drop(state);
+            let source = self.source(app);
+            let ticket = self.current.load(Ordering::Relaxed);
+            let (tx, rx) = futures_channel::oneshot::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(Card::read(&source, &value, true));
+            });
+            let (weak, s) = (app.as_weak(), self.clone());
+            let (character, tier) = (row.character.clone(), row.tier.clone());
+            slint::spawn_local(async move {
+                let Some(card) = rx.await.ok().flatten().filter(|c| c.blank.is_empty()) else {
+                    return;
+                };
+                let Some(app) = weak.upgrade().filter(|app| s.active(app, ticket)) else {
+                    return;
+                };
+                if app.get_safe_only() {
+                    return;
+                }
+                let rows = app.get_album_rows();
+                let mut current = rows.iter().enumerate();
+                if let Some((i, old)) =
+                    current.find(|(_, r)| r.character == character && r.tier == tier)
+                {
+                    let mut row = card.into_row();
+                    (row.tiers, row.day) = (old.tiers, old.day);
+                    rows.set_row_data(i, row);
                 }
             })
             .unwrap();
@@ -572,19 +719,14 @@ mod account {
                 ui.set_art_loading(false);
                 ui.set_status(Default::default());
                 let rows = app.get_album_rows();
-                let Some(mut current) = rows.row_data(ui.get_index() as usize) else {
+                let Some(current) = rows.row_data(ui.get_index() as usize) else {
                     return;
                 };
                 if current.asset != id || app.get_safe_only() {
                     return;
                 }
                 if let Some(art) = art {
-                    let image = Image::from_rgba8(art);
-                    ui.set_original(image.clone());
-                    if current.art.size().width == 0 {
-                        current.art = image;
-                        rows.set_row_data(ui.get_index() as usize, current);
-                    }
+                    ui.set_original(Image::from_rgba8(art));
                     ui.set_face(2);
                 } else {
                     ui.set_status("원화 불러오기 실패".into());
@@ -639,7 +781,8 @@ mod account {
                 serde_json::json!({
                     "characterId":id,"characterName":if id=="m"{"미루"}else{"하루"},"tier":tier,
                     "seriesName":series,"firstDrawnAt":"2026-10-21T04:13:00Z",
-                    "artAssetId":format!("art{id}{tier}"),"level":2,"count":3,"serial":"NO. 17"
+                    "artAssetId":format!("art{id}{tier}"),"level":2,"count":3,"serial":"17",
+                    "cutout":{"assetId":format!("art{id}{tier}")}
                 })
             };
             match req {

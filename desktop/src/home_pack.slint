@@ -1,4 +1,4 @@
-import { AlbumCard, AlbumFace } from "album_face.slint";
+import { AlbumCard, AlbumFace, HintBack, RevealFlash } from "album_face.slint";
 import { Action } from "controls.slint";
 import { Wrapper, CardBack } from "pack_wrapper.slint";
 import { DailyPack } from "home_cards.slint";
@@ -14,6 +14,12 @@ export global Packs {
     in-out property <bool> busy;
     in-out property <bool> confirm;
     in property <string> note;
+    // Tier counts and new cards of a fully turned pack.
+    in property <string> summary;
+    // The slot of an LR card in its own scene, or -1.
+    in-out property <int> cutin: -1;
+    in property <bool> effects;
+    in property <bool> still;
     in property <[PackChoice]> choices;
     in property <[AlbumCard]> cards;
     in property <[bool]> shown;
@@ -175,6 +181,60 @@ component OpeningStage inherits Rectangle {
     }
 }
 
+// An LR card leaves the row, turns in the middle of the screen and returns.
+component LrScene inherits Rectangle {
+    in property <AlbumCard> card;
+    in property <length> from-x;
+    in property <length> from-y;
+    in property <length> from-width;
+    private property <duration> start;
+    private property <bool> leaving;
+    private property <duration> left;
+    private property <float> elapsed: (animation-tick() - start) / 1ms;
+    private property <float> away: leaving ? ease((animation-tick() - left) / 320ms) : 0;
+    private property <float> arrive: ease(elapsed / 420) * (1 - away);
+    private property <float> turn: clamp((elapsed - 760) / 460, 0, 1);
+    private property <bool> face: turn >= 0.5;
+    private property <length> goal: min(360px, (self.height - 200px) / 1.397);
+    private property <length> size: from-width + (goal - from-width) * arrive;
+    private property <bool> done: leaving && away >= 1;
+    changed done => { if done { Packs.cutin = -1; } }
+    pure function ease(t: float) -> float { return 1 - pow(1 - clamp(t, 0, 1), 3); }
+    public function leave() {
+        if !leaving { left = animation-tick(); leaving = true; }
+    }
+    init => { start = animation-tick(); }
+    Timer { interval: 3800ms; running: !root.leaving; triggered => { root.leave(); } }
+    Rectangle { background: #050509; opacity: 0.84 * root.arrive; }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { if root.elapsed > 1200 { root.leave(); } }
+        scroll-event(_) => { return accept; }
+    }
+    place := Rectangle {
+        width: root.size; height: self.width * 1.397;
+        x: root.from-x + (root.width / 2 - root.from-x) * root.arrive - self.width / 2;
+        y: root.from-y + (root.height / 2 - 24px - root.from-y) * root.arrive - self.height / 2;
+        RevealFlash { tier: "LR"; up: root.face; enabled: true; below: true; }
+        Rectangle {
+            width: max(1px, parent.width * abs(cos(root.turn * 180deg)));
+            if root.face: AlbumFace { card: root.card; large: true; }
+            if !root.face: HintBack { tier: "LR"; hinting: true; }
+        }
+        RevealFlash { tier: "LR"; up: root.face; enabled: true; }
+    }
+    if root.turn >= 1: Rectangle {
+        private property <float> show: root.ease((root.elapsed - 1240) / 260) * (1 - root.away);
+        y: place.y + place.height + 16px; height: 40px; width: 250px * (0.7 + 0.3 * self.show);
+        opacity: self.show; border-radius: Graphite.frame-radius;
+        background: @linear-gradient(135deg, #8a6a2a, #fff1c4 25%, #d4a84e 50%, #fffbe8 70%, #b8893a);
+        Text {
+            text: "LR  ·  별빛 한정"; color: #241804; font-size: 16px; font-weight: 800;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
+    }
+}
+
 export component PackPanel inherits Rectangle {
     in property <bool> masked;
     private property <bool> staging: Packs.preview != "";
@@ -245,7 +305,7 @@ export component PackPanel inherits Rectangle {
         y:Graphite.title-height;height:root.height - self.y;
         private property <length> size:root.card-size;
         Title {
-            y:18px;height:34px;width:parent.width - 40px;horizontal-alignment:center;font-size:Graphite.heading;
+            y:14px;height:30px;width:parent.width - 40px;horizontal-alignment:center;font-size:Graphite.heading;
             color:Packs.note!="" ? Graphite.secondary : Packs.can-choose && Packs.confirm && Packs.selected==0 ? Graphite.danger : Graphite.ink;
             text:Packs.note!="" ? Packs.note : root.turning ?
                 (Packs.revealed==4 ? "마지막 한 장을 눌러 공개" : "카드를 눌러 공개  ·  모두 공개 시 최고 등급 한 장 유지")
@@ -254,13 +314,25 @@ export component PackPanel inherits Rectangle {
                 : Packs.can-choose ? "선택한 " + Packs.selected + "장 보관 · " + max(0, 5 - Packs.selected) + "장 건너뜀"
                 : "카드팩 결과";
         }
+        if Packs.summary!="": Title {
+            y:44px;height:22px;width:parent.width - 40px;horizontal-alignment:center;
+            color:Graphite.muted;font-size:Graphite.label;text:Packs.summary;
+        }
         grid := Rectangle {
             private property <length> card-size:parent.size;
             width:parent.size*5 + 56px;height:parent.size*1.4 + 48px;
-            y:66px + max(0px, (parent.height - 202px - self.height) / 2);
-            for card[i] in Packs.cards: Action {
+            y:78px + max(0px, (parent.height - 214px - self.height) / 2);
+            for card[i] in Packs.cards: RevealFlash {
+                x:i*(grid.card-size + 14px);y:12px;width:grid.card-size;height:self.width*1.397;
+                tier:card.tier;up:Packs.shown[i] && card.tier!="LR";
+                enabled:Packs.effects && !root.reduced-motion;below:true;
+            }
+            for card[i] in Packs.cards: spot := Action {
+                opacity:Packs.cutin==i ? 0 : 1;
                 x:i*(grid.card-size + 14px);
                 y:Packs.chosen[i] ? 0px : 10px;
+                // The card itself answers the pointer.
+                background:transparent;
                 animate y {duration:root.reduced-motion ? 0ms : 160ms;easing:ease-out;}
                 width:grid.card-size;height:self.width*1.4 + 32px;
                 private property <float> turn:Packs.shown[i]?1:0;
@@ -270,15 +342,27 @@ export component PackPanel inherits Rectangle {
                 icon-only:true;busy:Packs.busy || Packs.confirm;checkable:Packs.can-choose;
                 trigger=>{Packs.act("flip","" + i);} shortcut(e)=>{root.key(e)}
                 Rectangle {
-                    y:2px;width:max(1px,(parent.width - 4px)*abs(1 - 2*parent.turn));height:parent.height - 36px;
-                    if parent.face: AlbumFace {card:card;}
-                    if !parent.face: CardBack { width: parent.width; height: parent.height; }
+                    y:spot.highlighted && !parent.face ? -2px : 2px;
+                    animate y {duration:root.reduced-motion ? 0ms : 160ms;easing:ease-out;}
+                    width:max(1px,(parent.width - 4px)*abs(cos(parent.turn*180deg)));height:(parent.width - 4px)*1.397;
+                    if parent.face: AlbumFace {
+                        card:card;still:root.reduced-motion;
+                        lit:spot.highlighted;light-x:spot.highlighted ? 0.74 : 0.2;
+                    }
+                    if !parent.face: HintBack {
+                        tier:card.tier;hinting:spot.highlighted;still:root.reduced-motion;
+                    }
                 }
                 if face && (Packs.can-choose || Packs.chosen[i]): Title {
                     y:parent.height - 32px;height:30px;horizontal-alignment:center;
-                    text:Packs.chosen[i] ? (Packs.can-choose ? "✓ 선택됨" : "보관 완료") : "선택";
+                    text:Packs.chosen[i] ? (Packs.can-choose ? "✓ 선택됨" : "보관 완료") : card.fresh ? "새 카드  ·  선택" : "선택";
                     color:Packs.chosen[i] ? Graphite.success : Graphite.muted;
                 }
+            }
+            for card[i] in Packs.cards: RevealFlash {
+                x:i*(grid.card-size + 14px);y:12px;width:grid.card-size;height:self.width*1.397;
+                tier:card.tier;up:Packs.shown[i] && card.tier!="LR";
+                enabled:Packs.effects && !root.reduced-motion;
             }
         }
         if root.turning: Rectangle {
@@ -326,6 +410,11 @@ export component PackPanel inherits Rectangle {
                 }
                 shortcut(e)=>{root.key(e)}
             }
+        }
+        if Packs.cutin>=0 && Packs.cutin<Packs.cards.length: LrScene {
+            card:Packs.cards[Packs.cutin];
+            from-x:grid.x + Packs.cutin*(grid.card-size + 14px) + grid.card-size/2;
+            from-y:grid.y + 12px + grid.card-size*0.7;from-width:grid.card-size - 4px;
         }
     }
 }

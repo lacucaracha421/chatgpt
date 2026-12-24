@@ -1,7 +1,11 @@
 //! Only explicit pack actions call the existing card service. Persist the
 //! operation ID before a mutation. On a lost response, read the server's
 //! decision before allowing another attempt, even after a process restart.
-use super::{account::Card, cover};
+use super::{
+    account::{Card, Source},
+    cover, face,
+};
+use rayon::prelude::*;
 use crate::{library, works, PackChoice, Packs, Trial};
 use app_lib::library::home::{self, PackRequest};
 use serde_json::{Value, json};
@@ -60,7 +64,7 @@ enum Reply {
 }
 
 fn execute(
-    root: Option<&Path>,
+    source: &Source,
     file: &Path,
     call: &Service,
     op: &str,
@@ -130,15 +134,16 @@ fn execute(
         .filter(|items| items.len() == 5)
         .ok_or(UNKNOWN)?;
     let mut seen = [false; 5];
+    for (i, card) in items.iter().enumerate() {
+        let place = slot(card, i).ok_or(UNKNOWN)? as usize;
+        if std::mem::replace(&mut seen[place], true) {
+            return Err(UNKNOWN);
+        }
+    }
+    // Only an LR card is shown large, in its own reveal.
     let cards = items
-        .iter()
-        .enumerate()
-        .map(|(i, r)| {
-            if std::mem::replace(&mut seen[slot(r, i)? as usize], true) {
-                return None;
-            }
-            Card::read(root, r)
-        })
+        .par_iter()
+        .map(|card| Card::read(source, card, card["tier"] == "lr"))
         .collect::<Option<Vec<_>>>()
         .ok_or(UNKNOWN)?;
     let complete = response["keptAt"].as_str().is_some() || response["expired"] == true;
@@ -182,12 +187,55 @@ fn publish(ui: &Packs, s: &Session) {
     ui.set_shown(ModelRc::new(VecModel::from(s.shown.to_vec())));
     ui.set_chosen(ModelRc::new(VecModel::from(s.choices.to_vec())));
     ui.set_can_choose(count == 5 && s.result["canChoose"] == true);
+    let cards = s.result["cards"].as_array().filter(|_| count == 5);
+    ui.set_summary(cards.map(|cards| summary(cards)).unwrap_or_default().into());
+}
+
+/// "UR 1 · SR 2 · N 2 · 새 카드 3장", best tier first.
+fn summary(cards: &[Value]) -> String {
+    let mut parts: Vec<String> = ["lr", "ur", "ssr", "sr", "r", "n"]
+        .iter()
+        .filter_map(|tier| {
+            let count = cards.iter().filter(|c| c["tier"] == *tier).count();
+            (count > 0).then(|| format!("{} {count}", tier.to_ascii_uppercase()))
+        })
+        .collect();
+    let fresh = cards.iter().filter(|c| c["isNew"] == true).count();
+    if fresh > 0 {
+        parts.push(format!("새 카드 {fresh}장"));
+    }
+    parts.join("  ·  ")
+}
+
+/// Turn the lowest hidden card. The best one always waits for its own click.
+fn turn_next(ui: &Packs, s: &mut Session) -> bool {
+    let tier = |i: usize| face::rank(s.result["cards"][i]["tier"].as_str().unwrap_or_default());
+    let hidden: Vec<usize> = (0..5).filter(|i| !s.shown[*i]).collect();
+    if hidden.len() < 2 {
+        return false;
+    }
+    if let Some(i) = hidden.iter().copied().min_by_key(|i| tier(*i)) {
+        turn(ui, s, i);
+    }
+    hidden.len() > 2
+}
+
+fn turn(ui: &Packs, s: &mut Session, i: usize) {
+    if s.shown[i] {
+        return;
+    }
+    s.shown[i] = true;
+    ui.set_effects(true);
+    if s.result["cards"][i]["tier"] == "lr" && !ui.get_still() {
+        ui.set_cutin(i as i32);
+    }
+    publish(ui, s);
 }
 
 fn reveal(ui: &Packs, s: &mut Session, op: &str, index: Option<usize>) {
-    let Some(rows) = s.result["cards"].as_array() else {
+    if !s.result["cards"].is_array() {
         return;
-    };
+    }
     ui.set_confirm(false);
     if op == "flip" {
         let Some(i) = index.filter(|i| *i < 5) else {
@@ -196,18 +244,13 @@ fn reveal(ui: &Packs, s: &mut Session, op: &str, index: Option<usize>) {
         if s.shown.iter().all(|v| *v) && s.result["canChoose"] == true {
             s.choices[i] = !s.choices[i];
         } else {
-            s.shown[i] = true;
+            turn(ui, s, i);
         }
     } else if op == "best" {
-        let best = (0..5).filter(|i| !s.shown[*i]).max_by_key(|i| {
-            ["n", "r", "sr", "ssr", "ur", "lr"]
-                .iter()
-                .position(|tier| rows[*i]["tier"] == *tier)
-        });
-        for i in 0..5 {
-            s.shown[i] = Some(i) != best;
-        }
+        // Without motion there is nothing to pace.
+        while turn_next(ui, s) {}
     } else if op == "skip" {
+        ui.set_effects(false);
         s.shown = [true; 5];
     } else if op == "all" && ui.get_can_choose() {
         s.choices = [!s.choices.iter().all(|x| *x); 5];
@@ -354,11 +397,13 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
 fn bind(app: &Trial, root: Option<PathBuf>, fixture: Option<(PathBuf, Service)>) {
     let session = Rc::new(RefCell::new(Session::default()));
     let in_flight = Arc::new(Mutex::new(()));
+    let pace = Rc::new(slint::Timer::default());
     let covers = Arc::new(AtomicUsize::new(0));
     let reset_cover = covers.clone();
     let ui = app.global::<Packs>();
-    let (s, weak) = (session.clone(), app.as_weak());
+    let (s, weak, stop) = (session.clone(), app.as_weak(), pace.clone());
     ui.on_reset(move || {
+        stop.stop();
         let ticket = s.borrow().ticket + 1;
         *s.borrow_mut() = Session {
             ticket,
@@ -371,6 +416,8 @@ fn bind(app: &Trial, root: Option<PathBuf>, fixture: Option<(PathBuf, Service)>)
         ui.set_preview(Default::default());
         ui.set_opening(false);
         ui.set_opened(false);
+        ui.set_cutin(-1);
+        ui.set_effects(false);
         ui.set_busy(false);
         ui.set_confirm(false);
         ui.set_choices(Default::default());
@@ -398,6 +445,8 @@ fn bind(app: &Trial, root: Option<PathBuf>, fixture: Option<(PathBuf, Service)>)
             return;
         }
         let Some(root) = root.clone() else { return };
+        pace.stop();
+        ui.set_still(app.get_reduced_motion());
         let mut state = session.borrow_mut();
         let mut id = arg.to_string();
         let mut slots = vec![];
@@ -429,11 +478,32 @@ fn bind(app: &Trial, root: Option<PathBuf>, fixture: Option<(PathBuf, Service)>)
                     }
                 }
             }
+            "best" if !app.get_reduced_motion() => {
+                if state.result["cards"].is_array() && turn_next(&ui, &mut state) {
+                    let (session, weak, timer) = (session.clone(), weak.clone(), pace.clone());
+                    let beat = std::time::Duration::from_millis(200);
+                    pace.start(slint::TimerMode::Repeated, beat, move || {
+                        let Some(app) = weak.upgrade() else { return };
+                        let ui = app.global::<Packs>();
+                        // An LR card holds the rest until its own scene ends.
+                        if ui.get_cutin() < 0 && !turn_next(&ui, &mut session.borrow_mut()) {
+                            timer.stop();
+                        }
+                    });
+                }
+                return;
+            }
             _ => {
                 reveal(&ui, &mut state, &op, arg.parse().ok());
                 return;
             }
         }
+        let is_fixture = fixture.is_some();
+        let source = Source {
+            root: (!is_fixture).then(|| root.clone()),
+            origin: origin.clone(),
+            masked: app.get_safe_only(),
+        };
         let target = fixture
             .clone()
             .or_else(|| Some((key_file(&root, &origin)?, service(root.clone(), origin))));
@@ -461,7 +531,6 @@ fn bind(app: &Trial, root: Option<PathBuf>, fixture: Option<(PathBuf, Service)>)
             }
             .into(),
         );
-        let is_fixture = fixture.is_some();
         let cover_root = (!is_fixture).then(|| root.clone());
         let covers = covers.clone();
         let action = op.to_string();
@@ -469,7 +538,7 @@ fn bind(app: &Trial, root: Option<PathBuf>, fixture: Option<(PathBuf, Service)>)
         std::thread::spawn(move || {
             let Ok(_guard) = lock.lock() else { return };
             let _ = tx.send(execute(
-                (!is_fixture).then_some(root.as_path()),
+                &source,
                 &file,
                 &call,
                 &action,
@@ -497,15 +566,12 @@ fn bind(app: &Trial, root: Option<PathBuf>, fixture: Option<(PathBuf, Service)>)
                     load_cover(&app, cover_root, &value, covers);
                 }
                 Ok(Reply::Result(draw)) => {
+                    ui.set_effects(false);
+                    ui.set_cutin(-1);
                     ui.set_cards(ModelRc::new(VecModel::from(
                         draw.cards
                             .into_iter()
-                            .map(|mut card| {
-                                if app.get_safe_only() {
-                                    card.art = None;
-                                }
-                                card.into_row()
-                            })
+                            .map(Card::into_row)
                             .collect::<Vec<_>>(),
                     )));
                     let reveal_all = op != "open"
@@ -539,7 +605,7 @@ fn bind(app: &Trial, root: Option<PathBuf>, fixture: Option<(PathBuf, Service)>)
     });
 }
 
-pub(crate) fn check_session(app: &Trial, root: &Path) {
+pub(crate) fn check_session(app: &Trial, root: &Path, top: &'static str) {
     let file = root.join("check-pack.json");
     let path = file.clone();
     let result = Arc::new(Mutex::new(Value::Null));
@@ -565,9 +631,9 @@ pub(crate) fn check_session(app: &Trial, root: &Path) {
                         ["open:d-20261031"],
                     key
                 );
-                let cards:Vec<_>=["n","r","ur","sr","ssr"].iter().enumerate().map(|(i,tier)|
+                let cards:Vec<_>=["n","r",top,"sr","ssr"].iter().enumerate().map(|(i,tier)|
                     json!({"tier":tier,"characterId":format!("person{i}"),"characterName":format!("인물 {}",i+1),
-                        "seriesName":"달빛 도서관","artAssetId":format!("art{i}"),"slot":i,"count":1,"level":1})).collect();
+                        "seriesName":"달빛 도서관","artAssetId":format!("art{i}"),"slot":i,"count":1,"level":1,"isNew":i%2==0,"serial":"18","cutout":{"assetId":format!("art{i}")}})).collect();
                 *saved = json!({"packId":id,"alreadyOpened":false,"cards":cards});
                 Some(saved.clone())
             }

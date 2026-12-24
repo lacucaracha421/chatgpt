@@ -11,7 +11,7 @@ export component DailyPack inherits Rectangle {
     callback privacy();
     callback dismiss();
     accessible-role: button;
-    accessible-label: "카드팩 미리보기";
+    accessible-label: "카드팩 열기";
     accessible-enabled: enabled;
     accessible-action-default => { if enabled { root.open(); } }
     forward-focus: keys;

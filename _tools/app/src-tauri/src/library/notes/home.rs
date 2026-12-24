@@ -235,7 +235,11 @@ pub fn pack(db: &Connection, approved: &str, request: PackRequest<'_>) -> Option
     let secret = credential::read_cloud_api_token_os().ok()?;
     let token = secret.expose();
     match request {
-        PackRequest::State => client.card_state(token),
+        PackRequest::State => {
+            // A new pack may list art that still needs its separated subject.
+            crate::card_cutouts::wake();
+            client.card_state(token)
+        }
         PackRequest::Open(id, key) => client.card_open_pack(id, key, token),
         PackRequest::Read(id) => client.card_pack(id, token),
         PackRequest::Keep(id, key, slots) => client.card_keep_pack(id, key, slots, token),
@@ -280,12 +284,28 @@ pub fn album(db: &Connection, approved: &str, request: AlbumRequest<'_>) -> Opti
 /// Resolve the existing signed card ticket entirely in Rust. Do not send the
 /// account token to the media host or persist URLs or downloaded originals.
 pub fn album_art(db: &Connection, approved: &str, id: &str) -> Option<Vec<u8>> {
+    signed_card(db, approved, id, false)
+}
+
+/// The separated subject of a card made on this PC. Never uses the network.
+pub fn local_cutout(id: &str) -> Option<Vec<u8>> {
+    crate::cloud::client::card_cutouts::valid_id(id)
+        .then(|| crate::card_cutouts::protocol_file(id))?
+        .map(|(bytes, _)| bytes)
+}
+
+/// The separated subject that the server lists for a card.
+pub fn album_cutout(db: &Connection, approved: &str, id: &str) -> Option<Vec<u8>> {
+    signed_card(db, approved, id, true)
+}
+
+fn signed_card(db: &Connection, approved: &str, id: &str, cutout: bool) -> Option<Vec<u8>> {
     if album_origin(db)?.as_str() != approved {
         return None;
     }
     let client = crate::cloud::client::CloudClient::new(approved).ok()?;
     let credential = credential::read_cloud_api_token_os().ok()?;
-    let url = client.card_ticket(id, false, credential.expose()).ok()?;
+    let url = client.card_ticket(id, cutout, credential.expose()).ok()?;
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .https_only(true)
         .max_redirects(0)
