@@ -1046,13 +1046,14 @@ This action does not copy files, import assets or change the catalog.
 ## Shared Lite engines
 
 The source of truth for both consumers is `crates/lite-image` and
-`crates/lite-player` here. The Vite comparison scripts stay under `_tools/app/scripts/perf/gallery/`
-to use the existing frontend package. The separate Lite Suite checkout uses local
+`crates/lite-player` here. The separate Lite Suite checkout uses local
 directory junctions at the corresponding `crates` paths. To reconnect
 after moving checkouts, set `$gallery` to this directory and run the
 following from the Lite Suite workspace for missing links only. Existing
 Windows setups may use a local compatibility junction at the former
 `_tools/app/scripts/perf/gallery/crates` pointing to `desktop/crates`.
+That folder holds only the junction and its ignore file. Keep it while a
+Lite Suite link still goes through it.
 
 ```powershell
 foreach ($name in 'lite-image', 'lite-player') {
@@ -1543,44 +1544,33 @@ infer dropped frames, presentation rate or gallery image readiness from this
 sample. Keep the measurements separate from the uninstrumented run.
 When the default native executable is already open, `-NextBuild` selects
 `target/pc-next/release/gallery-native.exe` built using
-`--target-dir target/pc-next`. The WebView2 host stays in `target/release`.
+`--target-dir target/pc-next`.
 
-## Compare private memory
+## Measure private memory
 
-The benchmark keeps all 1,008 items as images on both sides. Neither masking
-nor video playback is part of that measurement.
+The benchmark keeps all 1,008 items as images. Neither masking nor video
+playback is part of that measurement. The WebView2 comparison host was
+removed with the web screens it measured. Its last revision is `b6dd015c`.
 
-Close the interactive trial first. Use the same directory and shell as above
-with the normal frontend dependencies available in `_tools/app`. Keep the test
-window visible and avoid other input. The reference run used 150% display scaling.
+Close the interactive trial first. Use the same directory and shell as above.
+Keep the test window visible and avoid other input. The reference run used 150% display scaling.
 
 ```powershell
 $out = Join-Path ([IO.Path]::GetTempPath()) ("windows-" + [guid]::NewGuid().ToString("N"))
-pwsh -NoProfile -File .\measure.ps1 -Fixture $fixture -Output $out -Order native-first
+pwsh -NoProfile -File .\measure.ps1 -Fixture $fixture -Output $out
 if ($LASTEXITCODE) { throw "Measurement failed" }
 Get-Content (Join-Path $out 'summary.json')
 ```
 
-- The sampler launches each host once in sequence. Use `-Order web-first`
-  to reverse the order. Each measurement needs a new output directory. The
-  WebView2 host uses a fresh profile and a local Vite build with preview data.
-  Screen preview requests redirect to the corresponding full JPEG.
-- Each host makes three passes through 36 days. It scrolls to the last day,
+- Each measurement needs a new output directory.
+- The gallery makes three passes through 36 days. It scrolls to the last day,
   returns to item 321, opens and zooms it, advances to 322, zooms again, then
   closes the viewer. It checks the scroll position and resets to the top.
 - `summary.json` aggregates process tree private bytes sampled every 250 ms
   from first thumbnail readiness through six seconds of final idle time.
-  The WebView2 figure includes the Wry host and its descendants. The Node
-  server and unrelated browser processes are excluded. A peak between
-  samples may be missed.
-- Both output directories contain `phase.log` and `samples.csv`.
-  `web/baseline.json` includes the Git revision, geometry, unique IDs served
-  and browser timings. `native/journey.csv` reports cumulative thumbnail
-  decodes and interaction timings. The two clocks end at different events.
-  Use a common presentation trace for a frame comparison.
-- Running `node scripts/perf/gallery/run.mjs` from `_tools/app` without
-  arguments retains the older short browser check with 28 repeated pairs.
-  Keep its results separate.
+  Unrelated processes are excluded. A peak between samples may be missed.
+- `native/` contains `phase.log` and `samples.csv`. `native/journey.csv`
+  reports cumulative thumbnail decodes and interaction timings.
 
 ## Inspect the native view
 

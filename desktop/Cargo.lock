@@ -2166,13 +2166,11 @@ dependencies = [
  "serde_json",
  "slint",
  "swash",
- "tao",
  "tray-icon",
  "url",
  "webbrowser",
  "windows 0.61.3",
  "windows-core 0.61.2",
- "wry",
 ]
 
 [[package]]

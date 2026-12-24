@@ -5,8 +5,7 @@ edition = "2021"
 publish = false
 
 [features]
-default = ["baseline"]
-baseline = ["dep:tao", "dep:wry"]
+default = []
 native = ["dep:base64", "dep:rayon", "dep:swash", "dep:webbrowser", "dep:serde_json", "dep:lite-image", "dep:lite-player", "dep:glow", "dep:chrono", "dep:rusqlite", "dep:url", "image/png", "image/webp", "image/gif", "dep:slint", "dep:futures-channel", "dep:i-slint-core", "fixtures"]
 fixtures = ["dep:image"]
 home-account = ["native", "dep:lakomics", "dep:drag", "dep:qrcodegen", "dep:rfd", "dep:clipboard-win", "dep:windows", "dep:windows-core", "dep:tray-icon", "image/bmp", "image/png"]
@@ -15,11 +14,6 @@ home-account = ["native", "dep:lakomics", "dep:drag", "dep:qrcodegen", "dep:rfd"
 name = "gallery-fixture"
 path = "src/bin/gallery-fixture.rs"
 required-features = ["fixtures"]
-
-[[bin]]
-name = "gallery-trial"
-path = "src/main.rs"
-required-features = ["baseline"]
 
 [[bin]]
 name = "gallery-native"
@@ -56,8 +50,6 @@ rusqlite = { version = "0.40.2", features = ["bundled"], optional = true }
 # Replay the pinned Winit backend's preedit and commit events in the input check.
 i-slint-core = { version = "=1.19.1", default-features = false, optional = true }
 futures-channel = { version = "0.3", optional = true }
-tao = { version = "0.35.3", optional = true }
-wry = { version = "0.55.1", default-features = false, optional = true }
 slint = { version = "=1.19.1", default-features = false, features = ["std", "unstable-winit-030", "renderer-femtovg", "accessibility", "compat-1-2"], optional = true }
 image = { version = "0.25.10", default-features = false, features = ["jpeg"], optional = true }
 

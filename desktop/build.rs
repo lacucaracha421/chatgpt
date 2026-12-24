@@ -1,7 +1,7 @@
 use image::{codecs::jpeg::JpegEncoder, Rgb, RgbImage};
 use std::{env, fmt::Write, fs, path::PathBuf};
 
-// Both executables embed the same media. Generation never runs during measurement.
+// The executables embed this media. Generation never runs during measurement.
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")

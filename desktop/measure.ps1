@@ -3,7 +3,6 @@
 param(
     [Parameter(Mandatory)] [string] $Fixture,
     [Parameter(Mandatory)] [string] $Output,
-    [ValidateSet('web-first', 'native-first')] [string] $Order = 'web-first',
     [switch] $NextBuild
 )
 
@@ -13,7 +12,7 @@ $intervalMs = 250
 $app = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../_tools/app'))
 
 # Toolhelp supplies only the process tree. Read memory for the trial and its
-# descendants, never the Node wrapper, other WebViews or the desktop app.
+# descendants, never other processes or the desktop app.
 if (-not ('GalleryTrialTree' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
@@ -43,8 +42,7 @@ public static class GalleryTrialTree {
     [DllImport("kernel32.dll")]
     static extern bool CloseHandle(IntPtr handle);
 
-    public static long[] Sample(int launcher, string childName) {
-        int root = childName.Length == 0 ? launcher : 0;
+    public static long[] Sample(int root) {
         var children = new Dictionary<int, List<int>>();
         var snapshot = CreateToolhelp32Snapshot(2, 0); // TH32CS_SNAPPROCESS
         if (snapshot == new IntPtr(-1)) throw new Win32Exception();
@@ -52,15 +50,12 @@ public static class GalleryTrialTree {
             var entry = new Entry { size = (uint)Marshal.SizeOf<Entry>() };
             if (!Process32FirstW(snapshot, ref entry)) throw new Win32Exception();
             do {
-                if (entry.parent == launcher && entry.name.Equals(childName, StringComparison.OrdinalIgnoreCase))
-                    root = entry.id;
                 if (!children.TryGetValue(entry.parent, out var ids))
                     children[entry.parent] = ids = new List<int>();
                 ids.Add(entry.id);
             } while (Process32NextW(snapshot, ref entry));
             if (Marshal.GetLastWin32Error() != 18) throw new Win32Exception();
         } finally { CloseHandle(snapshot); }
-        if (root == 0) return null;
         var queue = new List<int> { root };
         long total = 0;
         for (int i = 0; i < queue.Count; i++) {
@@ -116,17 +111,10 @@ function Save-GalleryResults($Folder, $Samples) {
     [ordered]@{ overall = Get-GalleryStatistics $selected; phases = $phases }
 }
 
-function Measure-GalleryRun([string] $Kind) {
-    $folder = (New-Item -ItemType Directory -Path (Join-Path $Output $Kind)).FullName
-    if ($Kind -eq 'web') {
-        $exe = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
-        $arguments = @('scripts/perf/gallery/run.mjs', '--fixture', $Fixture, '--report', $folder)
-        $childName = 'gallery-trial.exe'
-    } else {
-        $exe = Join-Path $PSScriptRoot $(if ($NextBuild) { 'target/pc-next/release/gallery-native.exe' } else { 'target/release/gallery-native.exe' })
-        $arguments = @('--bench', $Fixture, $folder)
-        $childName = ''
-    }
+function Measure-GalleryRun {
+    $folder = (New-Item -ItemType Directory -Path (Join-Path $Output 'native')).FullName
+    $exe = Join-Path $PSScriptRoot $(if ($NextBuild) { 'target/pc-next/release/gallery-native.exe' } else { 'target/release/gallery-native.exe' })
+    $arguments = @('--bench', $Fixture, $folder)
     $start = [Diagnostics.ProcessStartInfo]::new($exe)
     $start.WorkingDirectory = $app
     $start.UseShellExecute = $false
@@ -141,9 +129,9 @@ function Measure-GalleryRun([string] $Kind) {
         $stderr = $process.StandardError.ReadToEndAsync()
         $next = 0L
         while (!$process.HasExited) {
-            if ($clock.Elapsed.TotalSeconds -gt 180) { throw "Timeout waiting for $Kind (PID $($process.Id))" }
+            if ($clock.Elapsed.TotalSeconds -gt 180) { throw "Timeout waiting for the gallery (PID $($process.Id))" }
             $at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-            $reading = [GalleryTrialTree]::Sample($process.Id, $childName)
+            $reading = [GalleryTrialTree]::Sample($process.Id)
             if ($reading) {
                 $samples.Add([pscustomobject]@{
                     unixMs = $at
@@ -159,7 +147,7 @@ function Measure-GalleryRun([string] $Kind) {
         }
         $out = $stdout.GetAwaiter().GetResult()
         $err = $stderr.GetAwaiter().GetResult()
-        if ($process.ExitCode) { throw "$Kind failed (exit $($process.ExitCode)) $err $out" }
+        if ($process.ExitCode) { throw "The gallery failed (exit $($process.ExitCode)) $err $out" }
         if ($err) { Write-Warning $err }
     } finally {
         $process.Dispose()
@@ -173,11 +161,7 @@ if (![IO.Path]::IsPathFullyQualified($Fixture) -or ![IO.Path]::IsPathFullyQualif
 if (!(Test-Path -LiteralPath $Fixture -PathType Container)) { throw "Fixture not found at $Fixture" }
 if (Test-Path -LiteralPath $Output) { throw "Choose a new output directory. $Output already exists." }
 $null = New-Item -ItemType Directory -Path $Output
-$result = [ordered]@{ intervalMs = $intervalMs; order = $Order; probe = $env:LAKOMICS_GALLERY_PROBE -eq '1' }
-$kinds = if ($Order -eq 'web-first') { 'web', 'native' } else { 'native', 'web' }
-foreach ($kind in $kinds) {
-    Write-Host "Measuring $kind"
-    $result[$kind] = Measure-GalleryRun $kind
-    Write-Host "$kind peak private MiB $($result[$kind].overall.peakMiB)"
-}
+$result = [ordered]@{ intervalMs = $intervalMs; probe = $env:LAKOMICS_GALLERY_PROBE -eq '1' }
+$result.native = Measure-GalleryRun
+Write-Host "Peak private MiB $($result.native.overall.peakMiB)"
 $result | ConvertTo-Json -Depth 6 | Out-File (Join-Path $Output 'summary.json') -Encoding utf8 -NoClobber

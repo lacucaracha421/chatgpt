@@ -45,15 +45,14 @@ public static class GalleryFrameProbe {
     [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr dest, int dx, int dy,
         int width, int height, IntPtr source, int sx, int sy, uint operation);
 
-    static string TrialKind(int pid, string release, string nativePath) {
+    static string TrialKind(int pid, string nativePath) {
         try {
             using var process = Process.GetProcessById(pid);
             var name = process.ProcessName;
-            if (name != "gallery-trial" && name != "gallery-native") return null;
-            string target = name == "gallery-native" ? nativePath : Path.Combine(release, name + ".exe");
-            if (!String.Equals(process.MainModule.FileName, target,
+            if (name != "gallery-native") return null;
+            if (!String.Equals(process.MainModule.FileName, nativePath,
                 StringComparison.OrdinalIgnoreCase)) return null;
-            return name == "gallery-trial" ? "web" : "native";
+            return "native";
         } catch (ArgumentException) { return null; }
           catch (InvalidOperationException) { return null; }
           catch (System.ComponentModel.Win32Exception) { return null; }
@@ -87,7 +86,7 @@ public static class GalleryFrameProbe {
     }
 
     // Use physical client coordinates even when the calling shell is DPI virtualized.
-    // WebView2 can put a child window under the point. GA_ROOT must still be the trial.
+    // A child window can be under the point. GA_ROOT must still be the trial.
     static bool Visible(IntPtr hwnd, Point[] points) {
         if (hwnd != GetForegroundWindow() || IsIconic(hwnd) || !IsWindowVisible(hwnd)) return false;
         if (!GetClientRect(hwnd, out var rect) || rect.right < 640 || rect.right > 5120 ||
@@ -102,7 +101,7 @@ public static class GalleryFrameProbe {
         return true;
     }
 
-    public static int Run(string release, string nativePath, string output, string stopFile, int timeout) {
+    public static int Run(string nativePath, string output, string stopFile, int timeout) {
         using var csv = new StreamWriter(new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.Read));
         csv.WriteLine("qpc,frequency,unixMs,kind,pid,step");
         csv.Flush();
@@ -137,7 +136,7 @@ public static class GalleryFrameProbe {
                 if (window != lastWindow || pid != lastPid) {
                     lastWindow = window;
                     lastPid = pid;
-                    kind = pid > 0 ? TrialKind(pid, release, nativePath) : null;
+                    kind = pid > 0 ? TrialKind(pid, nativePath) : null;
                 }
                 if (kind == null) { Thread.Sleep(100); continue; }
                 long before = Stopwatch.GetTimestamp();
@@ -187,6 +186,6 @@ $allowed = @(
     (Join-Path $PSScriptRoot 'target/pc-next/release/gallery-native.exe')
 )
 if ($NativePath -notin $allowed) { throw 'Select the gallery-native.exe in target/release or target/pc-next/release.' }
-$count = [GalleryFrameProbe]::Run($release, $NativePath, $Output, $StopFile, $TimeoutSeconds)
+$count = [GalleryFrameProbe]::Run($NativePath, $Output, $StopFile, $TimeoutSeconds)
 if (!$count) { throw 'No visible trial markers sampled. Check window focus, marker placement and display scale.' }
 Write-Output "Recorded $count visible step observations."

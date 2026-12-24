@@ -1,5 +1,5 @@
 #requires -Version 7.2
-# Read the step marker in both test windows, independently from the two renderers.
+# Read the step marker in the test window, independently from the renderer.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string] $Fixture,
@@ -23,7 +23,7 @@ $job = Start-ThreadJob -ArgumentList $PSScriptRoot,$exe,$csv,$stop -ScriptBlock 
 $old = $env:LAKOMICS_GALLERY_PROBE
 try {
     $env:LAKOMICS_GALLERY_PROBE = '1'
-    & (Join-Path $PSScriptRoot 'measure.ps1') -Fixture $Fixture -Output $run -Order native-first -NextBuild:$NextBuild
+    & (Join-Path $PSScriptRoot 'measure.ps1') -Fixture $Fixture -Output $run -NextBuild:$NextBuild
 } finally {
     $env:LAKOMICS_GALLERY_PROBE = $old
     $null = New-Item -ItemType File -Path $stop
@@ -31,7 +31,7 @@ try {
 }
 
 $observations = Import-Csv -LiteralPath $csv
-$summary = foreach ($kind in 'native','web') {
+$summary = foreach ($kind in 'native') {
     $markers = @{}
     foreach ($line in Get-Content -LiteralPath (Join-Path $run "$kind/phase.log")) {
         $time, $phase = $line -split ' '

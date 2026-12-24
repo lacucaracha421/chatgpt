@@ -138,7 +138,7 @@ The default timeout is 900 seconds per group (`CHECK_TIMEOUT_SECONDS`), and at l
 
 ### How to measure
 
-For Rust/Slint, use the gallery's [scroll and paging benchmark](../../desktop/README.md#check-wheel-motion-and-continuous-paging), [visible step sampling](../../desktop/README.md#sample-visible-scroll-steps) or [memory comparison](../../desktop/README.md#compare-private-memory) as relevant.
+For Rust/Slint, use the gallery's [scroll and paging benchmark](../../desktop/README.md#check-wheel-motion-and-continuous-paging), [visible step sampling](../../desktop/README.md#sample-visible-scroll-steps) or [memory measurement](../../desktop/README.md#measure-private-memory) as relevant.
 
 Use the [shared backend probes](../../_tools/app/scripts/perf/README.md), [tablet/device kit](../../android/tools/PERFORMANCE.md) and [local API kit](../../server/lakomics-api/tools/PERFORMANCE.md). Run these PowerShell commands from the repository root.
 
