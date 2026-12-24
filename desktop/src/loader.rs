@@ -13,6 +13,7 @@ use std::{
         atomic::{AtomicUsize, Ordering},
         mpsc, Arc, Mutex,
     },
+    time::{Duration, Instant},
 };
 
 const PER_DAY: usize = 28;
@@ -316,7 +317,102 @@ fn present(app: &Trial, loader: &Originals, id: i32) {
     }
 }
 
+/// Play a GIF while it stays open. Only one frame is held at a time, so a long
+/// animation cannot fill memory.
+#[derive(Clone)]
+struct Animation {
+    root: Option<PathBuf>,
+    source: Images,
+    session: i32,
+    turn: Arc<AtomicUsize>,
+}
+
+impl Animation {
+    fn stop(&self) {
+        self.turn.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Call after `present`. The still original is already on screen by then.
+    fn start(&self, app: &Trial, id: i32) {
+        let gif = matches!(&self.source, Images::Catalog(items) if items.read().unwrap()
+            .get(id as usize)
+            .is_some_and(|item| item.is_gif()));
+        if !gif || app.get_loaded() != id || app.get_current() != id {
+            return;
+        }
+        let epoch = self.turn.fetch_add(1, Ordering::Relaxed) + 1;
+        let (own, weak) = (self.clone(), app.as_weak());
+        std::thread::spawn(move || {
+            let Ok(bytes) = read_media(own.root.as_deref(), &own.source, id as usize, true) else {
+                return;
+            };
+            own.play(&bytes, id, epoch, weak);
+        });
+    }
+
+    fn play(&self, bytes: &[u8], id: i32, epoch: usize, weak: slint::Weak<Trial>) {
+        use image::{codecs::gif::GifDecoder, AnimationDecoder, ImageDecoder};
+        let mut due = Instant::now();
+        loop {
+            let Ok(decoder) = GifDecoder::new(std::io::Cursor::new(bytes)) else {
+                return;
+            };
+            let (width, height) = decoder.dimensions();
+            if width.max(height) > 4096 {
+                return;
+            }
+            let mut frames = 0;
+            for frame in decoder.into_frames().map_while(Result::ok) {
+                let (ms, per) = frame.delay().numer_denom_ms();
+                // Browsers also treat a missing or 10 ms delay as 100 ms.
+                let delay = match ms / per.max(1) {
+                    0..=10 => 100,
+                    ms => u64::from(ms),
+                };
+                let pixels = SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                    frame.buffer().as_raw(),
+                    width,
+                    height,
+                );
+                std::thread::sleep(due.saturating_duration_since(Instant::now()));
+                if self.turn.load(Ordering::Relaxed) != epoch {
+                    return;
+                }
+                due = Instant::now() + Duration::from_millis(delay);
+                let own = self.clone();
+                let shown = weak.upgrade_in_event_loop(move |app| {
+                    if own.turn.load(Ordering::Relaxed) != epoch {
+                        return;
+                    }
+                    if app.get_session() == own.session
+                        && app.get_current() == id
+                        && allow_original(&app, id)
+                    {
+                        app.set_original(Image::from_rgba8(pixels));
+                    } else {
+                        own.stop();
+                    }
+                });
+                if shown.is_err() {
+                    return;
+                }
+                frames += 1;
+            }
+            if frames < 2 {
+                return;
+            }
+        }
+    }
+}
+
 fn attach_viewer(app: &Trial, root: Option<PathBuf>, source: Images, session: i32) {
+    let animation = Animation {
+        root: root.clone(),
+        source: source.clone(),
+        session,
+        turn: Arc::default(),
+    };
+    let ready = animation.clone();
     let weak = app.as_weak();
     let loader: Arc<Originals> = Arc::new_cyclic(|cache: &std::sync::Weak<Originals>| {
         let cache = cache.clone();
@@ -325,6 +421,7 @@ fn attach_viewer(app: &Trial, root: Option<PathBuf>, source: Images, session: i3
             move |id| read_media(root.as_deref(), &source, id, true).map_err(|e| e.to_string()),
             move |id: usize| {
                 let cache = cache.clone();
+                let ready = ready.clone();
                 let _ = weak.upgrade_in_event_loop(move |app| {
                     let Some(cache) = cache.upgrade() else { return };
                     if app.get_session() == session {
@@ -332,6 +429,7 @@ fn attach_viewer(app: &Trial, root: Option<PathBuf>, source: Images, session: i3
                             app.set_full_decodes(app.get_full_decodes() + 1);
                         }
                         present(&app, &cache, id as i32);
+                        ready.start(&app, id as i32);
                     }
                 });
             },
@@ -362,6 +460,7 @@ fn attach_viewer(app: &Trial, root: Option<PathBuf>, source: Images, session: i3
         let app = weak.unwrap();
         app.invoke_preload(app.get_day());
         let old = previous_index.replace(index);
+        animation.stop();
         app.set_loaded(-1);
         if !allow_original(&app, index) {
             loader.clear();
@@ -386,5 +485,6 @@ fn attach_viewer(app: &Trial, root: Option<PathBuf>, source: Images, session: i3
                 .unwrap_or_default(),
         );
         present(&app, &loader, index);
+        animation.start(&app, index);
     });
 }

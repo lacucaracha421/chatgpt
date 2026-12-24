@@ -69,6 +69,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
         Duration::from_secs(
             if compare_videos() || std::env::var_os("LAKOMICS_CHECK_RUNTIME_PYTHON").is_some() {
                 185
+            } else if std::env::var("LAKOMICS_CHECK_TOOLS").is_ok_and(|case| case == "upkeep") {
+                115
             } else {
                 55
             },

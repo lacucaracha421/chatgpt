@@ -5,7 +5,12 @@ use std::{
     cell::Cell,
     collections::BTreeMap,
     sync::atomic::{AtomicBool, Ordering},
+    time::Instant,
 };
+
+const FIRST_UPKEEP: Duration = Duration::from_secs(60);
+const UPKEEP_INTERVAL: Duration = Duration::from_secs(60 * 60);
+const IDLE_INTERVAL: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 pub(super) struct Manager {
@@ -17,6 +22,20 @@ pub(super) struct Manager {
     owner: RefCell<Option<Arc<Editor>>>,
     detail: RefCell<String>,
     retry: RefCell<Option<String>>,
+    upkeep: Upkeep,
+}
+
+/// Work with no other owner in the native window.
+#[derive(Default)]
+struct Upkeep {
+    started: Cell<Option<Instant>>,
+    checked: Cell<Option<Instant>>,
+    idled: Cell<Option<Instant>>,
+    idle: Arc<AtomicBool>,
+    busy: Cell<bool>,
+    // One notice per run of failures. A later success allows the next one.
+    backup_noted: Cell<bool>,
+    trash_noted: Cell<bool>,
 }
 
 pub(super) fn name(id: &str) -> &'static str {
@@ -260,6 +279,97 @@ fn refresh(app: &Trial, state: &Rc<Session>, force: bool) {
     .unwrap();
 }
 
+/// Back up the library once a day and delete Trash items past their retention.
+/// Runs behind any screen, since neither step reads or changes what is shown.
+fn upkeep(app: &Trial, state: &Rc<Session>) {
+    let own = &state.jobs.upkeep;
+    let idle = crate::background::inactive_for(Duration::from_secs(120));
+    own.idle.store(idle, Ordering::Release);
+    if !app.get_auto_assets() || !app.get_allow_asset_edit() || own.busy.get() {
+        return;
+    }
+    let started = own.started.get().unwrap_or_else(|| {
+        let now = Instant::now();
+        own.started.set(Some(now));
+        now
+    });
+    if started.elapsed() < FIRST_UPKEEP || app_lib::pc_workload::restricted() {
+        return;
+    }
+    let due = |last: &Cell<Option<Instant>>, every| last.get().is_none_or(|t| t.elapsed() >= every);
+    let daily = due(&own.checked, UPKEEP_INTERVAL);
+    let idle = idle && due(&own.idled, IDLE_INTERVAL);
+    if !daily && !idle {
+        return;
+    }
+    let Some((settings, local)) = paths() else {
+        return;
+    };
+    own.busy.set(true);
+    let root = state.root.clone();
+    let owner = (state.writer)().or_else(|| state.jobs.owner.borrow().clone());
+    let still_idle = own.idle.clone();
+    let (tx, rx) = futures_channel::oneshot::channel();
+    std::thread::spawn(move || {
+        let result = editor(Some(root), owner).ok().map(|writer| {
+            let done = daily.then(|| writer.inner.pc_upkeep(&settings, &local));
+            if idle {
+                writer.inner.pc_idle_launchbox(&settings, &local);
+                writer
+                    .inner
+                    .pc_idle_retention(&settings, &local, &still_idle);
+            }
+            done
+        });
+        let _ = tx.send(result);
+    });
+    let weak = app.as_weak();
+    let state = state.clone();
+    slint::spawn_local(async move {
+        let result = rx.await.ok().flatten();
+        let own = &state.jobs.upkeep;
+        own.busy.set(false);
+        let Some(done) = result else {
+            // Another editor holds the library. Wait as after a launch.
+            own.started.set(None);
+            return;
+        };
+        if idle {
+            own.idled.set(Some(Instant::now()));
+        }
+        let Some(done) = done else { return };
+        own.checked.set(Some(Instant::now()));
+        let Some(app) = weak.upgrade() else { return };
+        if done.deleted > 0 {
+            app.invoke_request_counts();
+            app.set_pending_refresh(true);
+        }
+        for (failed, noted, message) in [
+            (
+                done.backup_failed,
+                &own.backup_noted,
+                "관리 정보 자동 백업 실패 · 자동 작업에서 확인",
+            ),
+            (
+                done.trash_failed,
+                &own.trash_noted,
+                "휴지통 만료 항목 삭제 실패 · 자동 작업에서 확인",
+            ),
+        ] {
+            if !failed {
+                noted.set(false);
+            } else if !noted.get()
+                && !app.get_private_mode()
+                && app.global::<crate::AssetActions>().get_message().is_empty()
+            {
+                noted.set(true);
+                crate::asset_actions::notify(&app, message, vec![]);
+            }
+        }
+    })
+    .unwrap();
+}
+
 pub(super) fn attach(app: &Trial, state: &Rc<Session>) {
     let weak = app.as_weak();
     let session = Rc::downgrade(state);
@@ -270,6 +380,7 @@ pub(super) fn attach(app: &Trial, state: &Rc<Session>) {
             let (Some(app), Some(state)) = (weak.upgrade(), session.upgrade()) else {
                 return;
             };
+            upkeep(&app, &state);
             if app.global::<PcTools>().get_page() == "jobs" {
                 refresh(&app, &state, false);
             } else if state.jobs.active.borrow().is_empty() {

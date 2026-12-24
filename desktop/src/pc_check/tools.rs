@@ -10,10 +10,18 @@ pub(super) async fn check(app: &Trial, folder: &Path, case: &str) {
     let db = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
     db.execute_batch("PRAGMA journal_mode=WAL;SELECT count(*) FROM assets;")
         .unwrap();
-    if case == "uploads" {
+    if matches!(case, "uploads" | "upkeep" | "gif") {
         use app_lib::library::models::{IngestMediaRequest, ImportSource};
-        let file = folder.join("fixture.png");
-        image::RgbImage::new(20, 30).save(&file).unwrap();
+        let file = folder.join(if case == "gif" {
+            "fixture.gif"
+        } else {
+            "fixture.png"
+        });
+        if case == "gif" {
+            save_gif(&file);
+        } else {
+            image::RgbImage::new(20, 30).save(&file).unwrap();
+        }
         library
             .ingest_media(IngestMediaRequest {
                 source_path: file,
@@ -52,12 +60,16 @@ pub(super) async fn check(app: &Trial, folder: &Path, case: &str) {
     if case == "picks" {
         return picks(app, folder, &root).await;
     }
+    if case == "gif" {
+        return gif(app, folder, &root).await;
+    }
     app.invoke_visit(5, "settings".into(), Default::default());
     delay(90).await;
     match case {
         "system" => system(app, folder).await,
         "issues" => issues(app, folder, &db).await,
         "jobs" => jobs(app, folder, &db).await,
+        "upkeep" => upkeep(app, folder, &db).await,
         "uploads" => uploads(app, folder, &db).await,
         "pet" => pet(app, folder).await,
         "exchange" => exchange(app, folder).await,
@@ -441,6 +453,114 @@ async fn issues(app: &Trial, folder: &Path, db: &rusqlite::Connection) {
     );
     assert!(!ui.get_rows().iter().any(|r| r.action == "ack"));
     println!("Sync conflict detail and local acknowledgment passed");
+}
+
+const GIF_COLORS: [[u8; 4]; 3] = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
+
+fn save_gif(path: &Path) {
+    use image::{codecs::gif::GifEncoder, Delay, Frame, RgbaImage};
+    let mut gif = GifEncoder::new(fs::File::create(path).unwrap());
+    for color in GIF_COLORS {
+        let picture = RgbaImage::from_pixel(320, 240, image::Rgba(color));
+        let delay = Delay::from_numer_denom_ms(120, 1);
+        gif.encode_frame(Frame::from_parts(picture, 0, 0, delay))
+            .unwrap();
+    }
+}
+
+/// A GIF is listed with the images, plays in the viewer and stops on close.
+async fn gif(app: &Trial, folder: &Path, root: &Path) {
+    app.invoke_navigate(0);
+    for filter in [0, 1] {
+        app.set_media_filter(filter);
+        if filter == 0 {
+            crate::gallery::library(app, root.to_owned());
+        } else {
+            app.invoke_browse(Default::default(), false, false, 0);
+        }
+        wait_for(app, "GIF thumbnail", || {
+            !app.get_loading()
+                && app.get_total() == 1
+                && app
+                    .get_previews()
+                    .row_data(0)
+                    .is_some_and(|p| p.size().width > 0)
+        })
+        .await;
+    }
+    app.invoke_open_at(0);
+    let mut seen = [false; 3];
+    for _ in 0..150 {
+        if let Some(pixels) = app.get_original().to_rgba8() {
+            let first = pixels.as_slice()[0];
+            if app.get_loaded() == 0 {
+                for (i, c) in GIF_COLORS.iter().enumerate() {
+                    seen[i] |= [first.r, first.g, first.b, first.a] == *c;
+                }
+            }
+        }
+        delay(16).await;
+    }
+    assert_eq!(seen, [true; 3], "GIF frames did not change");
+    app.invoke_close_viewer();
+    delay(400).await;
+    assert_eq!(app.get_original().size().width, 0);
+    app.invoke_visit(5, "settings".into(), Default::default());
+    delay(90).await;
+    for _ in 0..6 {
+        crate::scenario::press(app, slint::platform::Key::DownArrow);
+    }
+    delay(250).await;
+    capture(app, &folder.join("about.jpg"));
+    println!("GIF listing, playback and stop passed");
+}
+
+/// The daily backup and Trash retention start without opening a job page.
+async fn upkeep(app: &Trial, folder: &Path, db: &rusqlite::Connection) {
+    let root = folder.join("library");
+    let backups = || {
+        fs::read_dir(root.join("backups"))
+            .unwrap()
+            .flatten()
+            .filter(|f| f.file_name().to_string_lossy().ends_with(".sqlite"))
+            .count()
+    };
+    crate::library::comics::MACHINE_FILE
+        .set(Some(folder.join("config/library-machine.json")))
+        .unwrap();
+    let old = (chrono::Utc::now() - chrono::Duration::days(31)).to_rfc3339();
+    db.execute("UPDATE library_settings SET cloud_sync_enabled=0", [])
+        .unwrap();
+    let kept: i64 = db
+        .query_row(
+            "SELECT trash_retention_days FROM library_settings",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept, 30);
+    db.execute("UPDATE assets SET status='trash',trashed_at=?1", [&old])
+        .unwrap();
+    assert_eq!(backups(), 0);
+    app.set_auto_assets(true);
+    let start = std::time::Instant::now();
+    let left = || {
+        db.query_row("SELECT count(*) FROM assets", [], |r| r.get::<_, i64>(0))
+            .unwrap()
+    };
+    while backups() == 0 || left() > 0 {
+        assert!(
+            start.elapsed().as_secs() < 80,
+            "backups {} trash {}",
+            backups(),
+            left()
+        );
+        delay(250).await;
+    }
+    println!(
+        "Automatic backup and expired Trash removal passed after {} s",
+        start.elapsed().as_secs()
+    );
 }
 
 async fn jobs(app: &Trial, folder: &Path, db: &rusqlite::Connection) {

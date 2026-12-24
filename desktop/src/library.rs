@@ -172,6 +172,10 @@ impl Item {
         Some((self.original.clone(), file))
     }
 
+    pub(crate) fn is_gif(&self) -> bool {
+        self.original.extension().is_some_and(|e| e == "gif")
+    }
+
     pub fn bytes(&self, original: bool) -> io::Result<Vec<u8>> {
         if original && self.duration_ms.is_some() {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -375,6 +379,7 @@ const EXTENSION_SQL: &str = "CASE WHEN asset.relative_path GLOB '*.jpg' THEN 'jp
                      WHEN asset.relative_path GLOB '*.jpeg' THEN 'jpeg'
                      WHEN asset.relative_path GLOB '*.png' THEN 'png'
                      WHEN asset.relative_path GLOB '*.webp' THEN 'webp'
+                     WHEN asset.relative_path GLOB '*.gif' THEN 'gif'
                      WHEN asset.relative_path GLOB '*.mp4' THEN 'mp4'
                      WHEN asset.relative_path GLOB '*.webm' THEN 'webm'
                      WHEN asset.relative_path GLOB '*.mov' THEN 'mov' END";
@@ -421,8 +426,8 @@ fn media_predicate(include_video: bool, safe_only: bool, include_unprepared: boo
 }
 
 fn valid_media(include_video: bool, safe_only: bool, include_unprepared: bool) -> String {
-    let mut media = format!("(asset.media_kind='image'
-           AND ({EXTENSION_SQL}) IN ('jpg','jpeg','png','webp')
+    let mut media = format!("(asset.media_kind IN ('image','gif')
+           AND ({EXTENSION_SQL}) IN ('jpg','jpeg','png','webp','gif')
            AND asset.thumbnail_relative_path='thumbnails/'||substr(asset.content_hash,1,2)||'/'||asset.content_hash||'.webp')");
     if safe_only {
         // Match auto_tags::CONTENT_RATING_SQL. Manual edits cannot authorize
@@ -744,7 +749,7 @@ fn read_item(root: &Path, row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
             root.join("video-media").join(&id).join(name)
         }
     } else {
-        if !matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp") {
+        if !matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp" | "gif") {
             return Err(rusqlite::Error::InvalidQuery);
         }
         root.join("thumbnails")
@@ -959,7 +964,7 @@ fn read_listing(
          WHERE {scope} AND ({area_scope}) {tag_scope}
            AND ({term})
            AND (?3=0 OR pilot_favorite)
-           AND (?6=0 OR (?6=1 AND asset.media_kind='image') OR (?6=2 AND asset.media_kind='video'))
+           AND (?6=0 OR (?6=1 AND asset.media_kind IN ('image','gif')) OR (?6=2 AND asset.media_kind='video'))
            AND (?7=0
                 OR (?7=1 AND asset.width*5 >= asset.height*4 AND asset.width*4 <= asset.height*5)
                 OR (?7=2 AND asset.width*4 > asset.height*5)

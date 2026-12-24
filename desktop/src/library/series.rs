@@ -507,7 +507,7 @@ fn load(
             WHERE EXISTS(SELECT 1 FROM asset_classifications ac WHERE ac.asset_id=r.asset_id AND ac.classification_id IN folders)
     )
     SELECT {columns}, art.id,art.slot FROM art CROSS JOIN assets asset ON asset.id=art.asset_id
-        WHERE (art.hash IS NULL OR art.hash=asset.content_hash) AND asset.media_kind='image' AND {eligible}
+        WHERE (art.hash IS NULL OR art.hash=asset.content_hash) AND asset.media_kind IN ('image','gif') AND {eligible}
         ORDER BY art.id,art.slot");
     let mut art = db.prepare(&art_sql)?;
     let mut rows = art.query([id])?;
@@ -692,7 +692,7 @@ pub fn overview_people(root: &Path, folder: &str, safe: bool) -> Result<Series, 
              ), eligible AS (
                 SELECT asset.id, MIN(c.priority) priority FROM candidates c
                 CROSS JOIN assets asset ON asset.id=c.id
-                WHERE asset.media_kind='image' AND {} GROUP BY asset.id
+                WHERE asset.media_kind IN ('image','gif') AND {} GROUP BY asset.id
              ) SELECT {},COUNT(*) OVER () FROM eligible e CROSS JOIN assets asset ON asset.id=e.id
              ORDER BY e.priority,asset.collected_at DESC,asset.id LIMIT 1",
             super::listing_eligibility(safe),

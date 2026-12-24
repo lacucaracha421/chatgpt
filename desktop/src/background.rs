@@ -24,6 +24,10 @@ pub fn focus_changed(focused: bool) {
     }
 }
 
+pub fn inactive_for(time: Duration) -> bool {
+    INACTIVE_SINCE.get().is_some_and(|at| at.elapsed() >= time)
+}
+
 #[derive(Default)]
 struct Updates {
     inbox: Option<app_lib::library::IdleInbox>,
@@ -38,9 +42,7 @@ struct Updates {
 impl Updates {
     fn poll(&mut self, app: &Trial, editor: &Editor) -> bool {
         let now = Instant::now();
-        let inactive = INACTIVE_SINCE
-            .get()
-            .is_some_and(|at| at.elapsed() >= Duration::from_secs(120));
+        let inactive = inactive_for(Duration::from_secs(120));
         if app.get_server_enabled()
             && self
                 .last_av_poll
