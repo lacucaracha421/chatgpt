@@ -46,7 +46,11 @@ impl MemoEditor {
 
     /// Weekly game metadata, for a window that has been inactive. The cache
     /// keeps the week and the retry interval, so an early call does nothing.
+    /// Paused while `LAUNCHBOX_AUTO` is false.
     pub fn pc_idle_launchbox(&self, settings: &Path, local: &Path) {
+        if !LAUNCHBOX_AUTO {
+            return;
+        }
         self.pc_job_setup(settings, local);
         let library = self.pc_library();
         let Some(cache) = LAUNCHBOX_CACHE.get() else {

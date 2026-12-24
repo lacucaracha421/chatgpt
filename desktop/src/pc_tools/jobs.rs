@@ -194,7 +194,7 @@ fn show(app: &Trial, state: &Session) {
             rows.push(row(
                 "다음 실행",
                 if job["nextRunAt"].is_null() {
-                    if id == "databaseOptimize" {
+                    if id == "databaseOptimize" || job["enabled"] == false {
                         "직접 실행".into()
                     } else {
                         "실행 조건 충족 시".into()

@@ -175,6 +175,9 @@ struct Runtime {
 }
 type Key = (PathBuf, String);
 static LAUNCHBOX_CACHE: OnceLock<PathBuf> = OnceLock::new();
+/// The weekly download is paused because no screen uses its index now (user, 2026-12-25).
+/// Set this to true when game package artwork is connected again. A manual run still works.
+const LAUNCHBOX_AUTO: bool = false;
 fn runtime() -> &'static Mutex<BTreeMap<Key, Runtime>> {
     static STATE: OnceLock<Mutex<BTreeMap<Key, Runtime>>> = OnceLock::new();
     STATE.get_or_init(Mutex::default)
@@ -745,13 +748,15 @@ fn populate(
             }
         }
         "launchbox" => {
+            row.enabled = Some(LAUNCHBOX_AUTO);
             if let Some(at) = LAUNCHBOX_CACHE
                 .get()
                 .and_then(|cache| crate::library::launchbox::last_bulk_download(cache))
                 .and_then(|ms| chrono::DateTime::from_timestamp_millis(ms as i64))
             {
                 row.last(Some(at.to_rfc3339()), Some(true), None);
-                row.next_run_at = Some((at + chrono::Duration::days(7)).to_rfc3339());
+                row.next_run_at =
+                    LAUNCHBOX_AUTO.then(|| (at + chrono::Duration::days(7)).to_rfc3339());
             }
             if count(db, "SELECT COUNT(*) FROM collections WHERE type='game'") == Some(0) {
                 row.unconfigured("noLibraryContent");

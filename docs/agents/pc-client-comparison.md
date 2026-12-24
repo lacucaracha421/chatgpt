@@ -16,7 +16,7 @@ The Tauri window starts these on timers. The native window did not start the fir
 | --- | --- |
 | Daily metadata backup | Hourly check from one minute after launch ([upkeep](../../desktop/src/pc_tools/jobs.rs)) |
 | Trash items past their retention | Same check |
-| LaunchBox game metadata | Weekly, when the window has been inactive for two minutes |
+| LaunchBox game metadata | Paused on 2026-12-25 by `LAUNCHBOX_AUTO` in [auto_jobs.rs](../../_tools/app/src-tauri/src/auto_jobs.rs), because no screen uses it. Manual run only |
 | Superseded character evidence | Weekly, when inactive. Tauri repeats it weekly as well |
 | Duplicate image hashes, character publication, server sync, catalogs, release checks | Present in the native sync and background modules |
 
