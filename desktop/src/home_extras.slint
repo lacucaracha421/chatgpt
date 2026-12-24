@@ -1,4 +1,5 @@
 import { BusyDelay } from "busy.slint";
+import { VideoControls } from "viewer_controls.slint";
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 import { ClipStage, Clips } from "home_clips.slint";
@@ -236,7 +237,8 @@ export component PickPanel inherits Rectangle {
             label: root.paused ? "재생" : "일시 정지"; trigger => {root.paused = !root.paused;} shortcut(e) => {root.key(e)}
         }
         if root.playing && root.has-sound: Action {
-            x: parent.width - 336px; width: 96px; height: Graphite.row-height;
+            x: parent.width - 272px; width: 32px; height: Graphite.row-height;
+            icon-only: true; icon: VideoControls.speaker(root.sound);
             label: root.sound ? "소리 끄기" : "소리 켜기"; trigger => {root.sound = !root.sound;} shortcut(e) => {root.key(e)}
         }
         Action { x: parent.width - 128px; width: 108px; height: Graphite.row-height; primary: true; busy: root.loading;

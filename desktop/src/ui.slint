@@ -269,6 +269,7 @@ export component Trial inherits Window {
     out property <int> work-category: 2;
     in-out property <int> manga-columns: 8;
     in-out property <int> game-columns: 8;
+    in-out property <bool> shelf-sparse;
     in-out property <int> film-columns: 8;
     in-out property <int> av-columns: 8;
     out property <string> work-query: shelf.query;
@@ -289,7 +290,7 @@ export component Trial inherits Window {
     out property <bool> work-physical: shelf.physical;
     out property <bool> work-spines: shelf.spines;
     out property <bool> work-showcase: shelf.showcase;
-    out property <length> schedule-offset: WorkEdit.available && allow-asset-edit && !safe-only ? 224px : 192px;
+    out property <length> schedule-offset: WorkEdit.available && allow-asset-edit && !safe-only ? 256px : 224px;
     out property <length> work-modes-x: shelf.x + shelf.switch-left;
     out property <length> work-mode-step: shelf.wide ? 46px : 30px;
     out property <length> work-spine-height: shelf.spine-height;
@@ -434,6 +435,7 @@ export component Trial inherits Window {
     in-out property <string> day-memo;
     in property <[AttentionRow]> entries;
     in property <[AttentionRow]> subscriptions;
+    in property <[AttentionRow]> month-payments;
     in property <string> ledger-month;
     in property <string> income;
     in property <string> expense;
@@ -1904,8 +1906,8 @@ export component Trial inherits Window {
             content-width: self.width;
             private property <bool> favorites: WorkEdit.available && root.allow-asset-edit && !root.safe-only;
             private property <bool> show-kakao: root.work-category == 1 && WorkEdit.available && root.allow-asset-edit;
-            private property <length> separate-y: root.schedule-offset + (self.show-kakao ? 96px : 64px) + 4px;
-            content-height: max(self.height, separate-y + 102px + root.active-works.length * 44px);
+            private property <length> active-y: root.schedule-offset + (self.show-kakao ? 96px : 64px) + 4px;
+            content-height: max(self.height, active-y + 34px + root.active-works.length * 44px);
             Text {x: 20px; y: 2px; height: 28px; text: "소장품"; font-size: Graphite.caption; font-weight: 600; color: Graphite.muted; vertical-alignment: center;}
             for item[i] in [
                 {category:2, name:"게임", icon:"M6 2H9V4Q9 6 11 5L13 4V8H11Q9 8 10 10L11 12H7V10Q7 8 5 9L3 10V6H5Q7 6 6 4Z"},
@@ -1913,17 +1915,16 @@ export component Trial inherits Window {
                 {category:3, name:"영화", icon:"M1 2H15V14H1Z M4 2V14M12 2V14 M1 6H4 M1 10H4 M12 6H15 M12 10H15"},
                 {category:4, name:"AV", icon:"M8 1A7 7 0 1 0 8 15A7 7 0 1 0 8 1 M8 6A2 2 0 1 0 8 10A2 2 0 1 0 8 6"}
             ]: CollectionLink {
-                y: i == 3 ? separate-y + 28px : 28px + i * Graphite.row-height;
+                y: 28px + i * Graphite.row-height;
                 width: parent.width - 17px; label: item.name; glyph: item.icon;
                 count: root.work-counts.length > item.category ? root.work-counts[item.category] : -1;
                 checkable: true; active: !root.favorite-page && !ReleaseHub.opened && !shelf.showcase && item.category == root.work-category;
                 trigger => {editions.close();if shelf.showcase {shelf.exhibit();}if Av.shown && item.category == 4 {Av.clear();}root.choose-works(item.category);}
                 shortcut(e) => {shelf.key(e.text)}
             }
-            Text {x:20px; y:132px; height:28px; text:"감상"; font-size:Graphite.caption; font-weight:600; color:Graphite.muted; vertical-alignment:center;}
-            Text {x:20px; y:separate-y; height:28px; text:"별도 보관"; font-size:Graphite.caption; font-weight:600; color:Graphite.muted; vertical-alignment:center;}
+            Text {x:20px; y:164px; height:28px; text:"감상"; font-size:Graphite.caption; font-weight:600; color:Graphite.muted; vertical-alignment:center;}
             CollectionLink {
-                y: 160px; width: parent.width - 17px;
+                y: 192px; width: parent.width - 17px;
                 label: "쇼케이스"; glyph: "M7 1Q7 8 1 8Q7 8 7 15Q7 8 13 8Q7 8 7 1 M13 1V6 M10.5 3.5H15.5";
                 checkable: true; active:!root.favorite-page && !ReleaseHub.opened && shelf.showcase;
                 trigger=>{if !root.leave-favorites() {return;}editions.close();Av.clear();shelf.exhibit();keys.focus();}
@@ -1936,16 +1937,10 @@ export component Trial inherits Window {
                 shortcut(e)=>{shelf.key(e.text)}
             }
             if favorites: CollectionLink {
-                y: 192px; width: parent.width - 17px;
+                y: 224px; width: parent.width - 17px;
                 label: "최애 캐릭터"; glyph: "M8 14L2 8C-1 4 4 0 8 4C12 0 17 4 14 8Z";
                 checkable: true; active:root.favorite-page;
                 trigger=>{if root.favorite-page {return;}editions.close();shelf.close-menu();Av.clear();WorkEdit.act("favorite-index","");keys.focus();}
-                shortcut(e)=>{shelf.key(e.text)}
-            }
-            if root.work-category==4 && WorkEdit.available && root.allow-asset-edit && !root.safe-only: CollectionLink {
-                y: separate-y + 60px; width: parent.width - 17px;
-                label: "받은 품번"; glyph: "M1 9L4 3H12L15 9V14H1Z M1 9H5Q8 14 11 9H15 M8 1V7 M6 5L8 7L10 5";
-                trigger=>{if !root.leave-favorites() {return;}editions.close();shelf.close-menu();Av.clear();WorkEdit.act("av-inbox","");}
                 shortcut(e)=>{shelf.key(e.text)}
             }
             for title[i] in ["발매 캘린더","신간"]: CollectionLink {
@@ -1957,7 +1952,7 @@ export component Trial inherits Window {
                 shortcut(e) => {shelf.key(e.text)}
             }
             if root.active-works.length > 0 && root.work-category != 4 && !shelf.showcase: Rectangle {
-                y:separate-y + 68px; height:34px + root.active-works.length * 44px;
+                y:active-y; height:34px + root.active-works.length * 44px;
                 Text {x:20px; y:0px; height:30px; text:"진행 중"; color:Graphite.muted; font-size:Graphite.caption; font-weight:600; vertical-alignment:center;}
                 for index[i] in root.active-works: Action {
                     private property <WorkTile> work: root.work-rows[index];
@@ -2690,7 +2685,7 @@ export component Trial inherits Window {
             Text {x: 18px; text: "임시 미리보기"; font-size: Graphite.heading; font-weight: 650; color: Graphite.ink; vertical-alignment: center;}
             Text {x: 128px; text: "라이브러리에 저장되지 않음"; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;}
             if root.drop-video && !root.video-error: Action {
-                x: root.width - (root.has-sound ? 476px : 350px);
+                x: root.width - (root.has-sound ? 390px : 350px);
                 width: 104px; height: Graphite.tool-height;
                 label: root.paused ? "재생" : "일시 정지";
                 icon: root.paused ? "M5 3L13 8L5 13Z" : "M5 3V13 M11 3V13";
@@ -2698,10 +2693,9 @@ export component Trial inherits Window {
                 shortcut(e) => {root.drop-key(e)}
             }
             if root.drop-video && root.has-sound && !root.video-error: Action {
-                x: root.width - 368px; width: 120px; height: Graphite.tool-height;
+                x: root.width - 282px; width: 32px; height: Graphite.tool-height; icon-only: true;
                 label: root.audio-error ? "소리 오류" : root.sound-on ? "소리 끄기" : "소리 켜기";
-                checkable: true; active: root.sound-on && !root.audio-error;
-                icon: "M2 6H5L8 3V13L5 10H2Z " + (self.active ? "M10 5Q13 8 10 11 M12 3Q17 8 12 13" : "M10 6L14 10M14 6L10 10");
+                icon: VideoControls.speaker(root.sound-on && !root.audio-error);
                 trigger => {root.sound-on = !root.sound-on; keys.focus();}
                 shortcut(e) => {root.drop-key(e)}
             }
@@ -2722,7 +2716,7 @@ export component Trial inherits Window {
         visible: root.home-open && !root.board-open && !root.private-mode;
         x: sidebar.width; y: 0px; width: root.width - self.x; height: root.height;
         data: root.month-view; previews: root.home-previews;
-        entries: root.entries; subscriptions: root.subscriptions;
+        entries: root.entries; subscriptions: root.subscriptions; month-payments: root.month-payments;
         ledger-month: root.ledger-month; income: root.income; expense: root.expense;
         notes-writable: root.notes-writable;
         attention: root.attention; payments: root.payments;
@@ -2814,6 +2808,7 @@ export component Trial inherits Window {
         game-columns <=> root.game-columns;
         film-columns <=> root.film-columns;
         av-columns <=> root.av-columns;
+        sparse <=> root.shelf-sparse;
         links-enabled:!root.safe-only;
         command-for(i,action,v)=>{
             if action=="trash" {WorkEdit.act("trash",root.work-rows[i].id);return;}
@@ -2824,6 +2819,7 @@ export component Trial inherits Window {
             }
         }
         editable: WorkEdit.available && root.allow-asset-edit && !root.private-mode;
+        inbox => {editions.close();Av.clear();WorkEdit.act("av-inbox","");}
         add => {WorkEdit.act("new",root.work-category==1 ? "manga" : root.work-category==2 ? "game" : root.work-category==4 ? "av" : "movie");}
         visible: root.works-open && !root.favorite-page && !root.private-mode;
         x: sidebar.width; y: 0px; width: parent.width - self.x; height: parent.height;

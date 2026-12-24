@@ -201,25 +201,6 @@ fn account_tasks(app: &Trial, data: &State) {
     let local = app.get_local_task_count() as usize;
     let mut items: Vec<_> = app.get_attention().iter().take(local).collect();
     let mut messages: Vec<_> = app.get_task_messages().iter().take(local).collect();
-    let prefix = data.today.format("%Y-%m").to_string();
-    let charges: Vec<_> = data
-        .notes
-        .payments
-        .iter()
-        .filter(|(date, _)| date.starts_with(&prefix))
-        .flat_map(|(date, rows)| {
-            rows.iter()
-                .map(move |r| format!("{}   {}  {}", date, r.label, r.detail))
-        })
-        .collect();
-    if !charges.is_empty() {
-        items.push(AttentionRow {
-            label: "이번 달 결제 예정".into(),
-            count: format!("{}건", charges.len()).into(),
-            detail: charges[0].as_str().into(),
-        });
-        messages.push(charges.join("\n").into());
-    }
     for (title, tasks) in &data.notes.tasks {
         let label = if title.trim().is_empty() {
             "할 일"
@@ -259,6 +240,26 @@ fn ledger_rows(rows: Vec<super::home_notes::Payment>) -> ModelRc<AttentionRow> {
     )
 }
 
+// Unpaid charges of the current month, shown inside the folded ledger.
+fn month_payments(data: &State) -> ModelRc<AttentionRow> {
+    let prefix = data.today.format("%Y-%m").to_string();
+    model(
+        data.notes
+            .payments
+            .iter()
+            .filter(|(date, _)| date.starts_with(&prefix))
+            .flat_map(|(date, rows)| {
+                let day = date[8..].trim_start_matches('0');
+                rows.iter().map(move |row| AttentionRow {
+                    label: row.label.as_str().into(),
+                    detail: format!("{}월 {day}일", data.today.month()).into(),
+                    count: row.detail.as_str().into(),
+                })
+            })
+            .collect(),
+    )
+}
+
 fn payment_rows(notes: &Notes, date: &str) -> ModelRc<AttentionRow> {
     let Some(items) = notes.payments.get(date) else {
         return Default::default();
@@ -283,10 +284,11 @@ fn present(app: &Trial, data: &mut State) {
         &data.plan.ledger
     };
     data.notes.payments = super::home_ledger::payments(ledger, data.today, data.shown);
+    let detail = super::home_ledger::detail(ledger, data.today, data.selected, false);
+    app.set_month_payments(month_payments(data));
     if data.scratch.is_some() {
         account_tasks(app, data);
     }
-    let detail = super::home_ledger::detail(&data.notes.ledger, data.today, data.selected, false);
     app.set_entries(ledger_rows(detail.entries));
     app.set_subscriptions(ledger_rows(detail.subscriptions));
     app.set_ledger_month(format!("{}월", data.selected.month()).into());
@@ -639,6 +641,7 @@ fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
         app.set_day_memo(Default::default());
         app.set_entries(Default::default());
         app.set_subscriptions(Default::default());
+        app.set_month_payments(Default::default());
         app.set_income(Default::default());
         app.set_expense(Default::default());
         app.set_payments(Default::default());

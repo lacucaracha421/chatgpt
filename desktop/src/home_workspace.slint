@@ -67,7 +67,7 @@ export component HomeLinks inherits Rectangle {
     memo := QuickMemo {
         y: 181px;
         // The pack below takes the free height first. A longer memo scrolls.
-        height: clamp(root.height - 181px - (root.width - 48px) * 2 - 28px, 105px, 179px);
+        height: clamp(root.height - 181px - (root.width - 48px) * 1.4 - 28px, 105px, 179px);
         library: root.library; connected: root.notes-connected; loading: root.notes-loading;
         allow-edit: root.allow-memo-edit; writable: root.notes-writable; can-sync: root.can-sync;
         sync => {root.sync();} finished => {root.finished();}
@@ -79,7 +79,7 @@ export component HomeLinks inherits Rectangle {
         y: memo.y + memo.height; height: max(0px, parent.height - self.y); clip: true;
         Rectangle { x: 16px; y: 0px; width: parent.width - 32px; height: 1px; background: Graphite.border; }
         if self.height >= 64px: DailyPack {
-            height: min((parent.width - 48px) * 2, parent.height - 24px); width: self.height / 2;
+            height: min((parent.width - 48px) * 1.4, parent.height - 24px); width: self.height / 2;
             art: root.pack-art; reduced-motion: root.reduced-motion;
             open => {root.cards(true);} privacy => {root.privacy();} dismiss => {root.dismiss();}
         }
@@ -114,6 +114,7 @@ export component HomeWorkspace inherits Rectangle {
     in property <bool> notes-loading;
     in property <[AttentionRow]> entries;
     in property <[AttentionRow]> subscriptions;
+    in property <[AttentionRow]> month-payments;
     in property <string> ledger-month;
     in property <string> income;
     in property <string> expense;
@@ -176,7 +177,7 @@ export component HomeWorkspace inherits Rectangle {
         weekday-index: root.data.days[root.data.selected-slot].weekday;
         releases: root.data.releases; release(i) => {root.release(i);} work(id,wished) => {root.work(id,wished);}
         notes-connected: root.notes-connected; notes-loading: root.notes-loading;
-        entries: root.entries; subscriptions: root.subscriptions;
+        entries: root.entries; subscriptions: root.subscriptions; month-payments: root.month-payments;
         ledger-month: root.ledger-month; income: root.income; expense: root.expense;
         notes-writable: root.notes-writable;
         attention: root.attention; payments: root.payments; day-memo <=> root.day-memo;

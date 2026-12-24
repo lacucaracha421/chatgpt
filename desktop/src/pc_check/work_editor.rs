@@ -316,7 +316,8 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
     app.invoke_show_works();
     app.invoke_choose_works(4);
     wait_for(app, "AV shelf", || !app.get_works_loading()).await;
-    crate::desktop_check::click(app, app.get_work_modes_x() - 97., 26., Left);
+    // 만들기 sits left of 받은 품번 and 배우.
+    crate::desktop_check::click(app, app.get_work_modes_x() - 195., 26., Left);
     assert!(ui.get_opened() && ui.get_registering() && ui.get_manual());
     assert_eq!(ui.get_items().row_count(), 0);
     ui.set_draft_name("유리 온실".into());

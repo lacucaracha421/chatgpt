@@ -190,7 +190,7 @@ export global Comics {
         if i>=3 {bookmark-source=i;}
         if source != i {
             reveal-hidden = false;
-            source = i; days=i == 1 ? 7 : 0;
+            source = i; days=i == 1 ? 30 : 0;
             text = ""; filter = ""; token = "";
             sort = i >= 3 ? 5 : i == 0 ? 1 : 0;
         }
@@ -1112,9 +1112,9 @@ export component MangaBrowser inherits Rectangle {
                 choose(i)=>{if Comics.source == 0 && i == 0 && Comics.sort <= 2 {root.focus-grid();}else{root.sort-by(root.orders[i].id);}}
             }
             if Comics.source == 1: StudioSelect {
-                private property <[int]> spans:[0,7,30,90,365];
-                width:88px; choices:["전체 기간","1주","1개월","3개월","1년"];
-                selected-index:Comics.days == 7 ? 1 : Comics.days == 30 ? 2 : Comics.days == 90 ? 3 : Comics.days == 365 ? 4 : 0;
+                private property <[int]> spans:[0,30,90,365];
+                width:88px; choices:["전체 기간","1개월","3개월","1년"];
+                selected-index:Comics.days == 30 ? 1 : Comics.days == 90 ? 2 : Comics.days == 365 ? 3 : 0;
                 choose(i)=>{
                     let span=self.spans[i];
                     if Comics.days != span || (span > 0 && Comics.sort != 0) {Comics.days=span;if span > 0 {Comics.sort=0;} Comics.load(0);}

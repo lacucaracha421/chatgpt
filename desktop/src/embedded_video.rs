@@ -255,6 +255,11 @@ fn worker(rx: mpsc::Receiver<Command>, window: slint::Weak<Trial>, generation: A
     }
 }
 
+// Pointing at a gallery tile plays a silent preview.
+fn hover_preview(app: &Trial) -> bool {
+    app.get_hover_video() >= 0 && app.get_current() < 0
+}
+
 pub fn attach(
     app: &Trial,
     fixture: Option<PathBuf>,
@@ -304,9 +309,15 @@ pub fn attach(
     });
     let sync = output.clone();
     let opened = active.clone();
+    // Viewers start with sound. A mute chosen by the user carries over to the next video.
+    let silenced = Rc::new(Cell::new(false));
+    let choice = silenced.clone();
     app.on_sync_audio(move || {
         let app = weak.unwrap();
         if opened.get() {
+            if !hover_preview(&app) && !app.get_private_mode() && !app.get_video_error() {
+                choice.set(!app.get_sound_on());
+            }
             sync.controls(
                 app.get_paused(),
                 !app.get_sound_on() || app.get_private_mode(),
@@ -330,7 +341,8 @@ pub fn attach(
         ui.set_duration_ms(0);
         app.set_frame_number(0);
         app.set_video_frame(Image::default());
-        app.set_sound_on(false);
+        let sound = path.is_some() && !silenced.get() && !hover_preview(&app);
+        app.set_sound_on(sound);
         app.set_has_sound(sample_sound && path.is_none());
         app.set_paused(false);
         app.set_video_error(false);
@@ -338,6 +350,7 @@ pub fn attach(
         if let Some(path) = path.filter(|_| !app.get_private_mode()) {
             active.set(true);
             route.select(&app, id, Some(path));
+            route.controls(false, !sound);
             let weak = app.as_weak();
             let clock = route.clone();
             let mut tick = 0;

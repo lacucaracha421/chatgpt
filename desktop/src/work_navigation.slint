@@ -40,12 +40,14 @@ export component WorkNavigation inherits Rectangle {
     in property <bool> available;
     in property <bool> showcase;
     in property <bool> menu-open;
+    // The viewer paints one surface behind the tabs and the details.
+    in property <bool> seamless;
     callback choose(string);
     callback toggle-showcase();
     callback open-menu();
     height: 44px;
-    background: Graphite.panel;
-    Rectangle { x: 0px; width: 1px; background: Graphite.border; }
+    background: seamless ? transparent : Graphite.panel;
+    if !root.seamless: Rectangle { x: 0px; width: 1px; background: Graphite.border; }
     HorizontalLayout {
         x: 8px;
         y: 7px;
@@ -118,5 +120,5 @@ export component WorkNavigation inherits Rectangle {
             trigger => { root.open-menu(); }
         }
     }
-    Rectangle { y: parent.height - 1px; height: 1px; background: Graphite.border; }
+    if !root.seamless: Rectangle { y: parent.height - 1px; height: 1px; background: Graphite.border; }
 }

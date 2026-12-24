@@ -230,7 +230,8 @@ window saves its size in `gallery-window-size.txt` beside the executable.
 ## Manga workspace
 
 In the full PC build, open 망가 in the sidebar or use Ctrl+Q. The catalog
-starts with 주간 인기 in Korean. Somi opens with 추천순 and 1주.
+starts with 주간 인기 in Korean. Somi opens with 추천순 and 1개월, since
+its site has no weekly ranking.
 Switch between daily, weekly and monthly
 popularity, latest posts and views. Ctrl+Q or Ctrl+F opens the search palette. Press
 Enter to submit a title or a desktop catalog expression. The palette
@@ -471,7 +472,7 @@ server's daily cover, preferring local thumbnails. Safe mode hides this art.
 Click a sealed thumbnail for the large preview. Tap the seal, press Enter or
 Space, or drag the seal to the right to open the pack. A short, slow drag
 snaps back without opening. The 개봉 button starts the same tear directly.
-The Home pack uses the free sidebar height and the quick memo gives way to it.
+The Home pack takes about 70% of the free sidebar height, below the quick memo.
 The five cards rise out of the wrapper and spread face down. Reduced motion
 shows the results immediately. Turn individual cards, reveal all but the
 best, or skip the animation. Resting on a hidden SR or better card hints at its
@@ -491,9 +492,9 @@ link leaves the imported asset in place. Generated media does not fetch URLs.
 
 In scratch mode the quick memo and date drafts stay in memory until exit.
 Choose 원본 보기 to read existing notes, checklists and charges through
-the desktop credential backend. Open 가계부 in the day panel for the
-selected month's income and spending, the day's entries and all active
-subscriptions. 금액 숨기기 also masks calendar and payment amounts.
+the desktop credential backend. 가계부 stays in the day panel whenever the
+library has one. Open it for the selected month's income and spending, the
+day's entries, upcoming payments this month and all active subscriptions. 금액 숨기기 also masks calendar and payment amounts.
 Home omits secret, concealed and deleted notes.
 The pilot cannot read the original browser's preferred quick memo ID and
 uses the oldest visible text note titled 빠른 메모.
@@ -653,11 +654,12 @@ Escape to put it back. Each type remembers its own spine size for the
 session. In 보기, adjust the row size from 5 to 12, group
 games by device or year, films by decade or director, and AV by performer.
 Use the group shortcuts above the shelf to jump to the first work in a
-group. Press Ctrl+Q, Ctrl+F or / to filter the current category in the
+group. A cover raised by the pointer settles back once the pointer leaves.
+Turn on 고른 작품만 펼치기 in 보기 to keep 책장 to spines until you pick a work.
+Press Ctrl+Q, Ctrl+F or / to filter the current category in the
 search palette. Sort, its direction and status are in the title bar. A narrow
 window moves them into 보기.
-In the viewer, use the face buttons below a rotatable cover to
-see the front, spine or back, or drag the cover to turn it freely.
+In the viewer, drag the cover to see the spine and back.
 Opening manga from the shelf shows the volume strip by default. Use
 권별 선반 숨기기 to give the cover more room.
 When several performers share a work, it appears under each name but counts
@@ -688,7 +690,7 @@ enabled. Browse unlinked works, missing volume ranges and exclusions.
 Choose a work to edit its query and select series for connection. Excluding
 a work preserves its volume range. Choose 다시 점검 in 제외 to restore it.
 
-Open 받은 품번 in the AV shelf sidebar to review received codes. Correct
+Open 받은 품번 in the AV shelf title bar to review received codes. Correct
 failed codes, retry, open a LibreDMM source, step through found candidates
 or confirm disposal. The list refreshes every five seconds while open.
 Background reception and local queue processing use the existing idle
@@ -771,7 +773,7 @@ at its normal size. F toggles 집중 감상, I toggles the information panel
 and B switches between 스튜디오 and 아트워크. The artwork uses the selected
 local hero or film backdrop, falling back to a soft cover background.
 For a closed book or film, click the cover to enlarge it, then zoom and drag to pan.
-For manga, press 펼치기 or Space to open the book. Click the open spread
+For manga, press Space to open the book. Click the open spread
 or press Space to return to the previous angle. Use the arrows beside
 the volume number in 작품 정보 to switch volumes without leaving the work.
 With a book or case open, mouse Back returns directly to the screen
@@ -1421,7 +1423,7 @@ manual title takes precedence over future refreshes until the window closes.
 
 To add an optional soundtrack on Windows, run `pwsh -NoProfile -File .\make-sound-clip.ps1`
 once after generating the original clip. Reopen the gallery. Press M or use
-the sound button to unmute the clip. Each opening starts muted. Moving focus
+the sound button to mute or unmute the clip. Each opening starts with sound. Moving focus
 to another window or minimizing pauses the clip until playback is requested.
 
 Run the focused check from the trial directory after closing the interactive window.

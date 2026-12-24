@@ -69,9 +69,10 @@ component DayAction inherits Rectangle {
 component LedgerFold inherits DayAction {
     in property <string> title;
     in property <int> count;
+    in property <int> upcoming;
     in property <bool> expanded;
     height: Graphite.row-height;
-    label: title + " " + count + "건 " + (expanded ? "접기" : "펼치기");
+    label: title + " " + total.text + " " + (expanded ? "접기" : "펼치기");
     accessible-expandable: true;
     accessible-expanded: expanded;
     Text {
@@ -81,7 +82,7 @@ component LedgerFold inherits DayAction {
     }
     total := Text {
         x: parent.width - self.width - 26px; width: self.preferred-width;
-        text: root.count + "건"; font-size: Graphite.meta; color: Graphite.muted;
+        text: !root.expanded && root.upcoming > 0 ? "결제 예정 " + root.upcoming + "건" : root.count + "건"; font-size: Graphite.meta; color: Graphite.muted;
         vertical-alignment: center;
     }
     Path {
@@ -148,6 +149,7 @@ export component HomeDay inherits Rectangle {
     in property <[AttentionRow]> payments;
     in property <[AttentionRow]> entries;
     in property <[AttentionRow]> subscriptions;
+    in property <[AttentionRow]> month-payments;
     in property <string> ledger-month;
     in property <string> income;
     in property <string> expense;
@@ -391,7 +393,7 @@ export component HomeDay inherits Rectangle {
                         shortcut(e) => { root.shortcut(e) }
                         AttentionCopy { entry: row; }
                     }
-                    if root.notes-connected || root.entries.length > 0 || root.subscriptions.length > 0: ledger := Rectangle {
+                    if root.notes-connected || root.income != "" || root.expense != "" || root.month-payments.length > 0: ledger := Rectangle {
                         private property <bool> available: root.income != "" || root.expense != "";
                         private property <bool> expanded;
                         private property <bool> show-subscriptions;
@@ -402,7 +404,7 @@ export component HomeDay inherits Rectangle {
                         Rectangle { y: 8px; height: 1px; background: Graphite.strong; }
                         LedgerFold {
                             x: -6px; y: 16px; width: ledger.width + 12px;
-                            title: "가계부"; count: root.entries.length; expanded: ledger.expanded;
+                            title: "가계부"; count: root.entries.length; upcoming: root.month-payments.length; expanded: ledger.expanded;
                             reveal(y, h) => { root.reveal(y, h); }
                             activate => { ledger.expanded = !ledger.expanded; }
                             shortcut(e) => { root.shortcut(e) }
@@ -421,6 +423,12 @@ export component HomeDay inherits Rectangle {
                                     summary: true;
                                     item: {label: root.ledger-month + " 지출", detail: "", count: root.expense};
                                 }
+                                if root.month-payments.length > 0: Text {
+                                    height: Graphite.row-height; text: "이번 달 결제 예정";
+                                    color: Graphite.ochre; font-size: Graphite.meta; font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                                for row in root.month-payments: LedgerRow { item: row; }
                                 if ledger.available: Text {
                                     height: Graphite.row-height; text: root.heading + " 내역";
                                     color: Graphite.muted; font-size: Graphite.meta; font-weight: 600;

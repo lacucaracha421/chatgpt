@@ -73,13 +73,9 @@ impl Strip {
             return;
         };
         let ui = app.global::<Clips>();
-        let sound = app.get_sound_on();
         ui.set_index(index as i32);
         app.set_pick_id(clip.id.as_str().into());
         app.invoke_play_drop_video(clip.path.as_str().into());
-        if sound {
-            app.set_sound_on(true);
-        }
     }
 }
 pub(super) enum Request {

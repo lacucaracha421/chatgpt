@@ -97,7 +97,7 @@ The dialog also lets the user choose a different group. That change runs after c
 
 Two separate rules use the number five.
 
-- **Suggestion.** An unlinked, non-ignored PixAI character tag scoring at least 0.85 on five distinct eligible images in the same bucket can produce a suggestion. The suggestion does not create a character.
+- **Suggestion.** An unlinked, non-ignored PixAI character tag scoring at least 0.85 on five distinct eligible images in the same bucket can produce a suggestion. The suggestion does not create a character. An unnamed look-alike group from 외형 비교 also needs five images before the PC app proposes it. Smaller groups stay available to merge into a larger one.
 - **Recognition after promotion.** Five or more chosen references enable recognition for the new character. Fewer references produce a manual character. Promotion alone does not schedule a historical comparison. Refreshing older unorganized images is a separate action.
 
 Named characters can have artwork, references and mappings to automatic tag names. The organizer supports new-character proposals, linking a proposal to an existing character, and confirming automatic decisions. A suggestion, an accepted assignment and a reference serve different purposes. A user can keep a small collection manual.

@@ -2,6 +2,7 @@ import { BusyDelay } from "busy.slint";
 import { Av } from "performers.slint";
 import { BookRun, VolumeTile, MangaRows } from "book_shelf.slint";
 import { Graphite, SegmentTrack } from "graphite.slint";
+import { Toggle } from "options.slint";
 import { ContextPanel, ContextCommand, Action, ScrollRail, WindowActions, StudioSelect } from "controls.slint";
 
 export struct WorkTile { id:string, score:float, title: string, kind: string, subtitle: string, cover: image, spine: image, projected: image, straight: image }
@@ -169,6 +170,9 @@ export component WorkShelf inherits Rectangle {
     private property <length> menu-x;
     private property <length> menu-y;
     out property <bool> context-open: target-index>=0;
+    // Covers rise while the pointer is over them or the arrow keys are in use.
+    private property <bool> keyed;
+    private property <int> marked: keyed ? cursor : context-open ? target-index : -1;
     function context(i:int,v:int,px:length,py:length) {
         if !ready || i<0 || i>=rows.length {return;}
         menu-open=false;
@@ -230,6 +234,9 @@ export component WorkShelf inherits Rectangle {
     }
     in property <bool> editable;
     callback add();
+    callback inbox();
+    private property <bool> has-inbox: category == 4 && editable && links-enabled;
+    private property <length> inbox-room: !has-inbox ? 0px : self.width >= 970px && !compact ? 98px : 34px;
     private property <[string]> names: ["","만화","게임","영화","AV"];
     private property <[int]> categories: [2,1,3,4];
     private property <length> modes-width: wide ? (category == 3 ? 98px : 142px) : (category == 3 ? 64px : 94px);
@@ -275,14 +282,42 @@ export component WorkShelf inherits Rectangle {
     private property <length> selectors: inline-sort ? 220px : 0px;
     out property <length> switch-left: self.width - (filtered ? 228px : 198px) - selectors - modes-width;
     private property <bool> filtered: query != "" || status-index != 0 || order.rating != 0;
-    private property <length> other-room: (editable ? 34px : 0px) + (category == 4 && Av.available ? 74px : 0px);
+    private property <length> other-room: (editable ? 34px : 0px) + (category == 4 && Av.available ? 74px : 0px) + inbox-room;
     function clear-status() { status-index = 0; apply-query(); }
     private property <length> gap: spines ? 1px : 22px;
     private property <length> available: max(1px, self.width - 2 * inset + gap);
     // CollectionList.tsx keeps the chosen shelf density until the workspace
     // is wider than a 1280px window with its 64px rail.
     private property <int> preview-index: -1;
-    private property <length> featured-width: spines ? min(available * 0.4, spine-height * 0.78 + 20px) : 0px;
+    private property <int> hovered-spine: -1;
+    private property <bool> details-hover;
+    // The short wait lets the pointer travel from a spine to its cover or button.
+    settle := Timer {
+        interval: 180ms; running: false;
+        triggered => {
+            self.running = false;
+            if root.hovered-spine < 0 && !root.details-hover { root.preview-index = -1; }
+        }
+    }
+    function hover-spine(index: int, over: bool) {
+        if !spines { return; }
+        if over { hovered-spine = index; preview-index = index; }
+        else if hovered-spine == index { hovered-spine = -1; settle.running = true; settle.restart(); }
+    }
+    function hover-details(over: bool) {
+        details-hover = over;
+        if !over { settle.running = true; settle.restart(); }
+    }
+    // On: the shelf holds spines only, and a cover opens over them once it is picked.
+    in-out property <bool> sparse;
+    function set-sparse(on: bool) {
+        let item = first;
+        stow();
+        sparse = on;
+        scroll-to(top-of(item) - start-y);
+        request();
+    }
+    private property <length> featured-width: spines && !sparse ? min(available * 0.4, spine-height * 0.78 + 20px) : 0px;
     pure function cover-column(index:int) -> int {
         let row = slots[index];
         if pulled >= row.first && pulled < row.first + row.width { return pulled - row.first + 1; }
@@ -389,10 +424,19 @@ export component WorkShelf inherits Rectangle {
     function activate(index: int) {
         if ready && index >= 0 && index < rows.length {
             cursor = index;
-            if spines && pulled!=index {preview-index = index; pulled=index;return;}
+            keyed = false;
+            if spines && pulled!=index {pulled=index;return;}
             stow();
             pick(index);
         }
+    }
+    // Return to a closed shelf after the work has been viewed.
+    function open(index: int) {
+        if !ready || index < 0 || index >= rows.length { return; }
+        cursor = index;
+        keyed = false;
+        stow();
+        pick(index);
     }
     function scroll-to(y: length) { scroll = clamp(y, 0px, limit); }
     function select(index: int) {
@@ -418,6 +462,8 @@ export component WorkShelf inherits Rectangle {
             let idx=pulled; stow(); pick-book(idx,volume); return accept;
         }
         if !ready { return reject; }
+        keyed = text == Key.Home || text == Key.End || text == Key.PageUp || text == Key.PageDown
+            || text == Key.LeftArrow || text == Key.RightArrow || text == Key.UpArrow || text == Key.DownArrow || keyed;
         if showcase {
             let here=cursor>=wall-first && cursor<wall-last ? cursor : wall-first;
             if text==Key.Home {select(0);}
@@ -466,7 +512,7 @@ export component WorkShelf inherits Rectangle {
             }
         }
         if root.compact: Rectangle {
-            x: 12px; width: min(282px, root.width - (root.category == 4 && root.editable && Av.available ? 430px : root.category == 4 || root.editable ? 350px : 274px) - root.modes-width); height: 34px;
+            x: 12px; width: min(282px, root.width - (root.category == 4 && root.editable && Av.available ? 430px + root.inbox-room : root.category == 4 || root.editable ? 350px : 274px) - root.modes-width); height: 34px;
             private property <length> step: (self.width - 2px) / root.categories.length;
             SegmentTrack { width: parent.width; }
             for kind[i] in root.categories: Action {
@@ -481,6 +527,13 @@ export component WorkShelf inherits Rectangle {
             label: "추가"; enabled: !root.loading && !root.failed;
             icon: "M8 2V14 M2 8H14";
             trigger => { root.close-menu(); root.add(); }
+        }
+        if root.has-inbox && !root.showcase: Action {
+            x: root.switch-left - root.other-room + 34px; width: root.inbox-room - 6px; height: Graphite.tool-height;
+            label: "받은 품번"; icon-only: self.width < 60px; enabled: !root.loading && !root.failed;
+            icon: "M1 9L4 3H12L15 9V14H1Z M1 9H5Q8 14 11 9H15 M8 1V7 M6 5L8 7L10 5";
+            trigger => { root.close-menu(); root.inbox(); }
+            shortcut(e) => {root.shortcut(e)}
         }
         if root.category == 4 && Av.available && !root.showcase: Action {
             x: root.switch-left - 74px; width: 68px; height: Graphite.tool-height;
@@ -555,7 +608,7 @@ export component WorkShelf inherits Rectangle {
         && (spines || extent + 16px > self.height - Graphite.title-height);
     private property <int> section-index: cursor >= first && cursor < last && cursor < slots.length
         ? slots[cursor].section : first < slots.length ? slots[first].section : 0;
-    private property <int> chip-count: max(1, floor((self.width - 106px) / 137px));
+    private property <int> chip-count: max(1, floor((self.width - 106px) / 158px));
     private property <int> chip-start: clamp(section-index - 1, 0, max(0, sections.length - chip-count));
     function jump-section(index: int) {
         if !navigator || index < 0 || index >= sections.length { return; }
@@ -566,19 +619,23 @@ export component WorkShelf inherits Rectangle {
         scroll-to(top-of(target) - 52px);
         request();
     }
-    if root.navigator: Rectangle {
+    if root.navigator: strip := Rectangle {
         y: Graphite.title-height; height: 40px;
         private property <bool> pages: root.sections.length > root.chip-count;
         private property <length> inset: pages ? 52px : 20px;
-        private property <length> step: min(116px, (self.width - 2 * inset) / min(root.chip-count, root.sections.length));
-        for i in min(root.chip-count, root.sections.length): Action {
-            private property <int> index: root.chip-start + i;
-            private property <WorkSection> section: root.sections[index];
-            x: parent.inset + i * parent.step; width: parent.step - 6px; height: 28px; y:2px;
-            label: section.label + "  " + section.count; active: index == root.section-index;
-            checkable: true;
-            trigger => { root.jump-section(self.index); }
-            shortcut(e) => { root.shortcut(e) }
+        private property <length> step: (self.width - 2 * inset) / max(1, min(root.chip-count, root.sections.length));
+        // Each chip takes the width of its label, so the count is never cut.
+        HorizontalLayout {
+            x: parent.inset; y: 2px; height: 28px; width: self.preferred-width; spacing: 6px;
+            for i in min(root.chip-count, root.sections.length): Action {
+                private property <int> index: root.chip-start + i;
+                private property <WorkSection> section: root.sections[index];
+                width: min(self.text-width, strip.step - 6px);
+                label: section.label + "  " + section.count; active: index == root.section-index;
+                checkable: true;
+                trigger => { root.jump-section(self.index); }
+                shortcut(e) => { root.shortcut(e) }
+            }
         }
         if self.pages: Action {
             x: 13px; width: 32px; height: Graphite.row-height; icon-only: true; label: "이전 묶음";
@@ -617,7 +674,7 @@ export component WorkShelf inherits Rectangle {
                 }
                 ShelfCover {
                     x:9px;y:3px;width:parent.width - 18px;height:parent.height - 42px;
-                    item:root.rows[parent.index];selected:parent.index==root.cursor;
+                    item:root.rows[parent.index];selected:parent.index==root.marked;
                     hovered:touch.has-hover;reduced-motion:root.reduced-motion;
                 }
                 Text {
@@ -649,7 +706,7 @@ export component WorkShelf inherits Rectangle {
             scroll-event(e) => { root.scroll-to(root.offset - e.delta-y); return accept; }
             if root.bookcase: MangaRows {
                 runs: root.book-runs; offset: root.offset; stride: root.stride; lines: root.book-lines;
-                book-height: root.book-height; cursor: root.cursor; reduced-motion: root.reduced-motion;
+                book-height: root.book-height; cursor: root.marked; reduced-motion: root.reduced-motion;
                 context(i,v,px,py)=>{root.context(i,v,px,py);}
                 selected: root.pulled; volume: root.volume; preview: root.preview;
                 pull(index,volume) => {
@@ -676,8 +733,11 @@ export component WorkShelf inherits Rectangle {
                     private property <int> count: root.slots[start].width;
                     private property <int> selected: root.pulled >= start && root.pulled < start + count ? root.pulled
                         : root.preview-index >= start && root.preview-index < start + count ? root.preview-index
-                        : root.cursor >= start && root.cursor < start + count ? root.cursor : start;
-                    private property <WorkTile> featured: root.rows[selected];
+                        : root.marked >= start && root.marked < start + count ? root.marked : root.sparse ? -1 : start;
+                    private property <bool> shown: selected >= 0;
+                    private property <WorkTile> featured: root.rows[max(0,selected)];
+                    private property <bool> held: strip-hit.has-hover || open-hit.highlighted;
+                    changed held => { root.hover-details(self.held); }
                     private property <string> section: root.sections[root.slots[start].section].label;
                     x: -14px; y: -32px; width: root.available + 27px; height: root.cover-height + 92px;
                     border-radius: Graphite.frame-radius; clip: true;
@@ -687,35 +747,37 @@ export component WorkShelf inherits Rectangle {
                         y:root.cover-height + 32px; height:12px;
                         background:@linear-gradient(180deg, Graphite.light ? Graphite.border : #4b4b53, Graphite.light ? Graphite.strong : #3a3a41);
                     }
-                    ShelfCover {
+                    if !root.sparse: ShelfCover {
                         x: 15px + root.cover-column(shelf-row.start) * root.span; y: 32px;
                         width: root.featured-width - 2px; height: root.cover-height;
                         item: shelf-row.featured; reduced-motion: root.reduced-motion;
                         TouchArea {
                             mouse-cursor: pointer; accessible-role: button; accessible-label: shelf-row.featured.title;
-                            clicked => { root.pick(shelf-row.selected); }
+                            changed has-hover => { root.hover-details(self.has-hover); }
+                            clicked => { root.open(shelf-row.selected); }
                         }
                     }
                     Rectangle {
                         y: root.cover-height + 44px; height: 48px; background: Graphite.surface;
+                        strip-hit := TouchArea { clicked => { root.stow(); } }
                         group := Text {
                             x: 14px; width: min(self.preferred-width, parent.width * 0.22);
                             text: shelf-row.section; overflow: elide; color: Graphite.muted;
                             font-size: Graphite.meta; vertical-alignment: center;
                         }
-                        if group.width > 0px: Rectangle {x:group.x + group.width + 13px; width:1px; height:18px; background:Graphite.strong;}
+                        if group.width > 0px && shelf-row.shown: Rectangle {x:group.x + group.width + 13px; width:1px; height:18px; background:Graphite.strong;}
                         title := Text {
                             x: group.x + group.width + (group.width > 0px ? 28px : 0px);
                             width: min(self.preferred-width, max(0px,parent.width - self.x - 220px));
-                            text: shelf-row.featured.title; font-size: Graphite.body; font-weight: 650;
+                            text: shelf-row.shown ? shelf-row.featured.title : ""; font-size: Graphite.body; font-weight: 650;
                             color: Graphite.ink; overflow: elide; vertical-alignment: center;
                         }
                         Text {
                             x: title.x + title.width + 10px; width: max(0px,parent.width - self.x - 170px);
-                            text: shelf-row.featured.subtitle; color: Graphite.muted; font-size: Graphite.meta;
+                            text: shelf-row.shown ? shelf-row.featured.subtitle : ""; color: Graphite.muted; font-size: Graphite.meta;
                             overflow: elide; vertical-alignment: center;
                         }
-                        if shelf-row.featured.score >= 0: Rectangle {
+                        if shelf-row.shown && shelf-row.featured.score >= 0: Rectangle {
                             x:parent.width - 172px; width:94px; height:24px;
                             accessible-role:text; accessible-label:"별점 " + shelf-row.featured.score;
                             for star in 5: Rectangle {
@@ -727,10 +789,11 @@ export component WorkShelf inherits Rectangle {
                                 }
                             }
                         }
-                        Action {
+                        open-hit := Action {
+                            visible: shelf-row.shown;
                             x: parent.width - 68px; width: 54px; height: Graphite.row-height;
                             label: "감상"; filled: true;
-                            trigger => { root.pick(shelf-row.selected); }
+                            trigger => { root.open(shelf-row.selected); }
                         }
                     }
                 }
@@ -747,25 +810,25 @@ export component WorkShelf inherits Rectangle {
                     }
                     Rectangle {x:0px;width:1px;background:#ffffff25;}
                     Rectangle {x:parent.width - 2px;width:2px;background:#00000044;}
-                    if root.cursor==parent.index: Rectangle {
+                    if root.marked==parent.index || root.pulled==parent.index: Rectangle {
                         border-width:1px;border-color:Graphite.ink;border-radius:parent.border-radius;
                     }
                 }
                 if root.physical && !root.spines: CaseFront {
                     x: 0px; y: 0px; width: parent.width; height: root.cover-height;
-                    item: parent.item; selected: root.cursor == parent.index;
+                    item: parent.item; selected: root.marked == parent.index;
                     hovered: hit.has-hover; reduced-motion: root.reduced-motion;
                 }
                 if root.physical && !root.spines: Text {
                     x: 0px; y: root.cover-height + 16px; width: parent.width; height: 38px;
                     text: parent.item.title; font-size: Graphite.label;
-                    color: hit.has-hover || root.cursor == parent.index ? Graphite.ink : Graphite.muted;
-                    font-weight: hit.has-hover || root.cursor == parent.index ? 600 : 400;
+                    color: hit.has-hover || root.marked == parent.index ? Graphite.ink : Graphite.muted;
+                    font-weight: hit.has-hover || root.marked == parent.index ? 600 : 400;
                     wrap: char-wrap; horizontal-alignment: center; vertical-alignment: TextVerticalAlignment.top; overflow: elide;
                 }
                 if !root.physical: ShelfCover {
                     x: 0px; y: 0px; width: parent.width; height: root.cover-height;
-                    item: parent.item; selected: root.cursor == parent.index;
+                    item: parent.item; selected: root.marked == parent.index;
                     hovered: hit.has-hover; reduced-motion: root.reduced-motion;
                 }
                 if !root.physical: Text {
@@ -780,15 +843,46 @@ export component WorkShelf inherits Rectangle {
                 }
                 hit := TouchArea {
                     y: 0px; height: root.spines ? root.cover-height : parent.height;
-                    changed has-hover => { if self.has-hover && root.spines { root.preview-index = parent.index; } }
+                    changed has-hover => { root.hover-spine(parent.index, self.has-hover); }
                     mouse-cursor: pointer; accessible-role: button;
                     accessible-label: parent.item.kind + " " + parent.item.title + " " + parent.item.subtitle;
                     accessible-item-selectable: true; accessible-item-selected: root.cursor == parent.index;
                     accessible-action-default => { root.activate(parent.index); }
-                    pointer-event(e)=>{if e.kind==PointerEventKind.down && e.button==PointerEventButton.right {
-                        root.context(parent.index,0,self.absolute-position.x + self.mouse-x,self.absolute-position.y + self.mouse-y);
-                    }}
+                    pointer-event(e)=>{
+                        if e.kind==PointerEventKind.move {root.keyed=false;}
+                        if e.kind==PointerEventKind.down && e.button==PointerEventButton.right {
+                            root.context(parent.index,0,self.absolute-position.x + self.mouse-x,self.absolute-position.y + self.mouse-y);
+                        }
+                    }
                     clicked => { root.activate(parent.index); }
+                }
+            }
+            if root.spines && root.sparse && root.pulled >= 0 && root.pulled < root.slots.length: popped := Rectangle {
+                private property <int> index: root.pulled;
+                private property <length> spine-x: root.inset + root.slots[index].column * root.span;
+                private property <bool> fits: spine-x + root.span + 4px + self.width <= root.inset + root.available;
+                private property <float> shown;
+                animate shown { duration: root.reduced-motion ? 0ms : 160ms; easing: ease-out; }
+                init => { self.shown = 1; }
+                private property <image> art: root.rows[index].cover;
+                width: min(root.available * 0.4, art.width > 0 ? root.cover-height * (art.width / max(1, art.height)) : root.spine-height * 0.78 + 18px);
+                height: root.cover-height;
+                x: fits ? spine-x + root.span + 4px : max(root.inset, spine-x - self.width - 5px);
+                y: root.top-of(index) - root.offset;
+                opacity: self.shown;
+                Rectangle {
+                    x: -5px; y: -5px; width: parent.width + 10px; height: parent.height + 5px;
+                    background: Graphite.panel; border-radius: Graphite.control-radius;
+                    drop-shadow-blur: 18px; drop-shadow-color: #00000080;
+                }
+                ShelfCover {
+                    width: parent.width; height: parent.height;
+                    item: root.rows[parent.index]; reduced-motion: root.reduced-motion;
+                }
+                TouchArea {
+                    mouse-cursor: pointer; accessible-role: button; accessible-label: root.rows[parent.index].title;
+                    changed has-hover => { root.hover-details(self.has-hover); }
+                    clicked => { root.open(parent.index); }
                 }
             }
             clicked=>{if root.spines {root.stow();}}
@@ -843,7 +937,8 @@ export component WorkShelf inherits Rectangle {
                 root.set-view(root.view.mode,root.bookcase ? 17 - value : value);
             }
             x: root.width - self.width - 128px; y: 46px; width: 320px;
-            private property <length> rate-y: self.grouping ? 150px : 82px;
+            private property <length> extra: root.spines ? 40px : 0px;
+            private property <length> rate-y: (self.grouping ? 150px : 82px) + extra;
             private property <length> sort-y: self.rate-y + 98px;
             height: root.inline-sort ? self.rate-y + 106px : self.sort-y + (root.compact ? 214px : 174px);
             background: Graphite.raised; border-radius: Graphite.dialog-radius;
@@ -860,6 +955,12 @@ export component WorkShelf inherits Rectangle {
                     trigger=>{if !self.active {root.resize-spines(i);}}
                     shortcut(e)=>{root.shortcut(e)}
                 }
+            }
+            if root.spines: Toggle {
+                x: 20px; y: 80px; width: 280px;
+                label: "고른 작품만 펼치기"; active: root.sparse;
+                flip => { root.set-sparse(!root.sparse); }
+                shortcut(e) => { root.shortcut(e) }
             }
             if !root.spines: Rectangle {
                 Text { x: 20px; y: 42px; height: 28px; text: root.bookcase ? "책 크기" : "한 줄에"; font-size: Graphite.label; color: Graphite.ink; vertical-alignment: center; }
@@ -893,7 +994,7 @@ export component WorkShelf inherits Rectangle {
                     horizontal-alignment: right; vertical-alignment: center; font-size: Graphite.label; color: Graphite.ink; }
             }
             if self.grouping: Rectangle {
-                x:20px; y:82px; width:280px; height:60px;
+                x:20px; y:82px + options.extra; width:280px; height:60px;
                 Text {x:0px;y:0px;height:20px;text:"묶기";color:Graphite.muted;font-size:Graphite.meta;vertical-alignment:center;}
                 SegmentTrack {
                     y:26px; framed:true;

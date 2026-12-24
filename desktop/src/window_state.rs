@@ -117,6 +117,7 @@ fn view_settings(app: &Trial) -> Value {
         "collectionGameColumns": app.get_game_columns(),
         "collectionFilmColumns": app.get_film_columns(),
         "collectionAvColumns": app.get_av_columns(),
+        "collectionShelfSparse": app.get_shelf_sparse(),
         "columns": app.get_columns(),
         "justified": app.get_justified(),
         "groupDates": app.get_groups(),
@@ -270,6 +271,9 @@ fn load_view(app: &Trial, path: &Path) {
     }
     if let Some(columns) = number("collectionAvColumns", 5, 12) {
         app.set_av_columns(columns);
+    }
+    if let Some(on) = view["collectionShelfSparse"].as_bool() {
+        app.set_shelf_sparse(on);
     }
     if let Some(columns) = number("columns", 3, 12) {
         app.set_columns(columns);

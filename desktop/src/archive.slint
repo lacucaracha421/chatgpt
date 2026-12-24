@@ -1464,9 +1464,9 @@ export component ArchiveViewer inherits Rectangle {
         y:parent.height - 72px; height:72px; background:Graphite.light ? #fffffff2 : @linear-gradient(180deg, #00000000, #000000df);
         Action { x:15px; y:23px; width:40px; height:Graphite.row-height; label:root.paused ? "재생" : "일시 정지"; icon-only:true; icon:root.paused ? "M4 2L14 8L4 14Z" : "M5 2V14M11 2V14"; trigger => { root.paused = !root.paused; root.show-controls(); } }
         Copy { x:60px; y:22px; height:34px; width:138px; text:VideoControls.time(VideoControls.position-ms) + "  /  " + VideoControls.time(root.duration); }
-        PlayerRange { x:202px; y:22px; height:34px; width:parent.width - 400px; label:"재생 위치"; scrubbing:true; available:root.duration > 0;
+        PlayerRange { x:202px; y:22px; height:34px; width:parent.width - 364px; label:"재생 위치"; scrubbing:true; available:root.duration > 0;
             ratio:VideoControls.position-ms / max(1, root.duration); update(p) => { VideoControls.seek(round(p * root.duration)); root.show-controls(); } }
-        Action { x:parent.width - 188px; y:23px; height:Graphite.row-height; width:74px; label:root.sound-on ? "음소거" : "소리 켜기"; enabled:root.has-sound; trigger => { root.sound-on = !root.sound-on; root.show-controls(); } }
+        Action { x:parent.width - 152px; y:23px; height:Graphite.row-height; width:32px; icon-only:true; icon:VideoControls.speaker(root.sound-on && root.has-sound); label:root.sound-on ? "소리 끄기" : "소리 켜기"; enabled:root.has-sound; trigger => { root.sound-on = !root.sound-on; root.show-controls(); } }
         PlayerRange { x:parent.width - 112px; y:22px; height:34px; width:92px; label:"음량"; ratio:VideoControls.volume / 100;
             update(p) => { root.sound-on = true; VideoControls.set-volume(round(p * 100)); root.show-controls(); } }
     }

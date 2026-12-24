@@ -13,6 +13,10 @@ export global VideoControls {
     in property <image> preview;
     callback seek(int);
     callback set-volume(int);
+    // One speaker mark for every player outside the asset viewer.
+    public pure function speaker(on: bool) -> string {
+        return "M2 6H5L8 3V13L5 10H2Z " + (on ? "M10 5Q13 8 10 11 M12 3Q17 8 12 13" : "M10 6L14 10M14 6L10 10");
+    }
     callback expand(bool);
     callback scrub(int,float);
     pure function two(n: int) -> string {return (n < 10 ? "0" : "") + n;}
@@ -355,7 +359,7 @@ export component ViewerControls inherits Rectangle {
             }
             if root.has-sound: ViewerButton {
                 x: 198px; y: 32px;
-                label: root.audio-error ? "소리 오류" : root.sound-on ? "음소거" : "음소거 해제";
+                label: root.audio-error ? "소리 오류" : root.sound-on ? "소리 끄기" : "소리 켜기";
                 icon: "M3 9 H7 L12 5 V19 L7 15 H3 Z " + (root.audio-error ? "M18 6 V14 M18 16 V18" : root.sound-on && VideoControls.volume>0 ? "M15 8 Q19 12 15 16 M18 5 Q25 12 18 19" : "M16 9 L22 15 M16 15 L22 9");
                 trigger => { root.sound-on = !root.sound-on; root.reveal(); }
             }

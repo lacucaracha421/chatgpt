@@ -427,7 +427,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(first_title(), "하늘 정원");
         capture(app, &folder.join("shelf-rating.jpg"));
         key(Key::Escape);
-        click(app, 78., app.get_sidebar_content_top() + 176., Left);
+        click(app, 78., app.get_sidebar_content_top() + 208., Left);
         wait("showcase independent of rating", || app.get_work_showcase() && app.get_work_total()==2 && app.get_work_rows().iter().all(|t| t.cover.size().width>0)).await;
         assert_eq!(first_title(), "열두 번째 역");
         capture(app, &folder.join("showcase.jpg"));
@@ -482,6 +482,15 @@ pub fn run(app: &Trial, folder: PathBuf) {
         delay(100).await;
         capture(app, &folder.join("game-spines.jpg"));
         key(Key::Escape);
+        // Spines only: a cover opens over the shelf once its spine is picked.
+        app.set_shelf_sparse(true);
+        delay(100).await;
+        capture(app, &folder.join("game-spines-only.jpg"));
+        click(app, app.get_workspace_rail() + 50., 196., Left);
+        delay(260).await;
+        capture(app, &folder.join("game-spine-cover.jpg"));
+        key(Key::Escape);
+        app.set_shelf_sparse(false);
         click(app, app.get_workspace_rail() + 50., 196., Left);
         delay(70).await;
         capture(app, &folder.join("game-pulled.jpg"));
@@ -1028,7 +1037,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         assert_eq!(comics.get_sort(), 0);
-        assert_eq!(comics.get_days(), 7);
+        assert_eq!(comics.get_days(), 30);
         delay(180).await;
         capture(app, &folder.join("somi.jpg"));
         click(
@@ -1045,8 +1054,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
         .await;
         click(app, app.get_view_width() - 178., 26., Left);
         click(app, app.get_view_width() - 178., 129., Left);
-        wait("monthly Somi", || {
-            comics.get_days() == 30
+        wait("three months of Somi", || {
+            comics.get_days() == 90
                 && comics.get_list_page() == 1
                 && comics.get_previous().row_count() == 0
                 && comics.get_sort() == 0
@@ -2743,6 +2752,12 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     assert_eq!(ui.get_cursor(), 5);
     let heading = ui.get_heading();
     let toggle = |x, y| click(app, x, y, PointerEventButton::Left);
+    // Folders start folded and open one level at a time.
+    assert_eq!(ui.get_nav().row_count(), 3);
+    toggle(22., app.get_sidebar_content_top() + 50.);
+    assert_eq!(ui.get_nav().row_count(), 4);
+    delay(90).await;
+    toggle(33., app.get_sidebar_content_top() + 84.);
     assert_eq!(ui.get_nav().row_count(), 5);
     assert_eq!(ui.get_nav().row_data(4).unwrap().name, "제주");
     toggle(22., app.get_sidebar_content_top() + 50.);

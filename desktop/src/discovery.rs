@@ -170,7 +170,7 @@ impl State {
             groups
                 .iter()
                 .enumerate()
-                .filter_map(|(i, g)| (!g.done && g.held == held).then_some(i))
+                .filter_map(|(i, g)| (!g.done && g.held == held && g.proposed()).then_some(i))
                 .collect::<Vec<_>>()
         };
         let ready = ids(false);

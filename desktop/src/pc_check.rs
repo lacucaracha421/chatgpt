@@ -24,12 +24,25 @@ use std::{
 #[cfg(feature = "home-account")]
 use work_editor::work_editor_check;
 
+// Someone using the PC can take the focus at any time, which pauses playback.
+// Keep the trial window active while waiting. The focus-loss pause has its own step.
 async fn wait_for(app: &Trial, name: &str, ready: impl Fn() -> bool) {
     let start = Instant::now();
+    let playing = !app.get_paused();
     while !ready() {
+        if !i_slint_core::window::WindowInner::from_pub(app.window()).active() {
+            app.window()
+                .dispatch_event(WindowEvent::WindowActiveChanged(true));
+            if playing && app.get_paused() {
+                app.set_paused(false);
+            }
+        }
         assert!(
             !app.get_failed() && !app.get_video_error() && start.elapsed() < Duration::from_secs(6),
-            "Could not load {name}"
+            "Could not load {name} (frame {}, paused {}, active {})",
+            app.get_frame_number(),
+            app.get_paused(),
+            i_slint_core::window::WindowInner::from_pub(app.window()).active()
         );
         delay(16).await;
     }
@@ -187,6 +200,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
                 position: slint::LogicalPosition::new(x, y),
             })
         };
+        // Sound is on by default. Keep the check itself quiet.
+        app.global::<super::VideoControls>().set_volume(0);
         let (x, y, w, h) = super::desktop_check::first_day_tile(app, 4);
         point(x + w / 2., y + h / 2.);
         wait_for(app, "muted hover preview", || app.get_frame_number() > 1).await;
@@ -202,7 +217,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         let frame = app.get_frame_number();
         assert_eq!(app.get_video_frame().size().width, 1280);
         assert_eq!(app.get_has_sound(), sample_has_audio);
-        assert!(!app.get_sound_on());
+        assert!(app.get_sound_on());
         assert!(app.get_paused());
         delay(220).await;
         assert_eq!(app.get_frame_number(), frame);
@@ -212,7 +227,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
             wait_for(app, "video duration", || controls.get_duration_ms() > 1800).await;
             controls.invoke_set_volume(35);
             assert_eq!(controls.get_volume(), 35);
-            assert!(!app.get_sound_on());
+            controls.invoke_set_volume(0);
+            assert!(app.get_sound_on());
             // The paused viewer places its controls directly above the filmstrip.
             super::desktop_check::click(app, 488., 584., slint::platform::PointerEventButton::Left);
             wait_for(app, "paused seek", || {
@@ -286,7 +302,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
                 app.get_drop_video() && app.get_frame_number() > 0
             })
             .await;
-            assert!(!app.get_sound_on());
+            assert!(app.get_sound_on());
             key(Key::Space);
             assert!(app.get_paused());
             capture(app, &folder.join("dropped-video.jpg"));
@@ -304,7 +320,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
                     && app.get_video_frame().size().width == 0
             );
             key(Key::F8);
-            println!("Local video drop, muted playback, pause, Back and privacy passed");
+            println!("Local video drop, playback with sound, pause, Back and privacy passed");
         }
         app.invoke_open_find();
         preedit(app, "호");
@@ -390,7 +406,7 @@ async fn catalog_clips(app: &Trial, folder: &std::path::Path) {
     for i in [0, 1] {
         app.invoke_open_at(i);
         wait_for(app, "catalog playback", || app.get_frame_number() > 0).await;
-        assert!(!app.get_sound_on() && app.get_current() == i);
+        assert!(app.get_sound_on() && app.get_current() == i);
     }
     app.invoke_close_viewer();
     assert_eq!(app.get_frame_number(), 0);

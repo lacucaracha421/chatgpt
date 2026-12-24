@@ -597,10 +597,15 @@ fn publish_nav(ui: &Archive, session: &Session) {
     let filtering = !filter.is_empty();
     let tags_folded = ui.get_tags_folded();
     let has_tags = links.iter().any(|l| l.place.scope == "tag");
-    let mut root_folder_counts = std::collections::HashMap::<&str, usize>::new();
-    for l in links {
-        if l.place.scope == "folder" && !l.place.folder.is_empty() {
-            *root_folder_counts.entry(l.place.root.as_str()).or_default() += 1;
+    // Folders start folded. Only the path to the open folder unfolds on its own.
+    let mut path = std::collections::HashSet::new();
+    if let Some(at) = links.iter().position(|l| &l.place == selected) {
+        let mut depth = links[at].depth;
+        for (index, link) in links[..at].iter().enumerate().rev() {
+            if link.depth < depth {
+                path.insert(index);
+                depth = link.depth;
+            }
         }
     }
     let mut hidden = None;
@@ -629,13 +634,12 @@ fn publish_nav(ui: &Archive, session: &Session) {
                 .get(index + 1)
                 .is_some_and(|next| next.depth > item.depth);
         let place = &item.place;
-        let large_root = root_folder_counts
-            .get(place.root.as_str())
-            .copied()
-            .unwrap_or(0)
-            > 12;
-        let default_open = !large_root || item.depth == 0;
-        let expanded = branch && session.expanded.get(place).copied().unwrap_or(default_open);
+        let expanded = branch
+            && session
+                .expanded
+                .get(place)
+                .copied()
+                .unwrap_or_else(|| path.contains(&index));
         if branch && !expanded {
             hidden = Some(item.depth);
         }

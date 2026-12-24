@@ -61,7 +61,14 @@ pub struct Group {
     pub done: bool,
 }
 
+/// An unnamed look-alike group becomes a proposal once it holds this many images.
+const PROPOSED: usize = 5;
+
 impl Group {
+    /// Smaller unnamed groups stay available as company for a larger one.
+    pub fn proposed(&self) -> bool {
+        !self.tag.is_empty() || self.images.len() >= PROPOSED
+    }
     // A local view preference, never a character decision. A changed image set
     // gets another review, even if the name has stayed the same.
     pub fn key(&self, scope: &str) -> String {

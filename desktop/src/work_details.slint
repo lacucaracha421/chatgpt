@@ -109,8 +109,6 @@ export component WorkDetails inherits Rectangle {
     private property <bool> packaged: info.kind == "게임" || info.kind == "AV";
     private property <bool> book: info.kind == "만화";
     private property <bool> can-turn: packaged || book;
-    private property <bool> face-controls: can-turn && has-cover && !focused && !edit-dock
-        && stage.width >= 300px && stage.height >= 290px;
     callback volume(int);
     private property <bool> initial: true;
     private property <float> rotation: 0;
@@ -320,8 +318,10 @@ export component WorkDetails inherits Rectangle {
             if root.artwork: Rectangle {
                 background: @linear-gradient(0deg, #101014cb 0%, #10101438 48%, #10101455 100%);
             }
+            // The details share one shade that melts into the artwork.
             if root.artwork && root.info-open && !root.focused: Rectangle {
-                background:@linear-gradient(90deg, transparent 38%, Graphite.panel.with-alpha(0.76) 82%);
+                x: parent.width - self.width; width: min(parent.width, root.dock + 200px);
+                background:@linear-gradient(90deg, transparent 0%, Graphite.panel.with-alpha(0.72) 38%, Graphite.panel.with-alpha(0.88) 100%);
             }
         }
         TouchArea { scroll-event(_) => {return accept;} }
@@ -334,28 +334,21 @@ export component WorkDetails inherits Rectangle {
         }
         if !root.focused && !root.edit-dock: Rectangle {
             y: 0px; height: root.bar-height;
-            WindowMoveArea { x: 0px; y: 0px; width: parent.width - (root.book ? 508px : 448px); height: parent.height; }
+            WindowMoveArea { x: 0px; y: 0px; width: parent.width - 408px; height: parent.height; }
             Action {
                 x: 18px; width: 32px; height: Graphite.row-height;
                 label: root.info.kind=="AV" ? "뒤로" : "목록으로"; icon-only: true; icon: "M8 2L2 8L8 14M2 8H15";
                 trigger => {root.dismiss();} shortcut(e) => {root.key(e.text)}
             }
             Text {
-                x: 56px; y: root.packaged ? 17px : 7px; height: 21px; width: parent.width - (root.book ? 576px : 516px);
+                x: 56px; y: root.packaged ? 17px : 7px; height: 21px; width: parent.width - 476px;
                 text: root.info.title; font-weight: 600; color: Graphite.ink; font-size: Graphite.body;
                 vertical-alignment: center; overflow: elide;
             }
             if !root.packaged: Text {
-                x: 56px; y: 29px; height: 18px; width: parent.width - (root.book ? 576px : 516px);
+                x: 56px; y: 29px; height: 18px; width: parent.width - 476px;
                 text: root.info.subtitle != "" ? root.info.subtitle : root.info.kind;
                 color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; overflow: elide;
-            }
-            if root.book && !root.face-controls: Action {
-                x: parent.width - 498px; width: 94px; height: Graphite.row-height;
-                label: root.opened ? "덮기" : "펼치기";
-                icon: "M1 3Q4 1 8 3Q12 1 15 3V14Q12 12 8 14Q4 12 1 14Z M8 3V14";
-                enabled: root.has-cover && !root.loading;
-                trigger => {root.toggle-case();} shortcut(e) => {root.key(e.text)}
             }
             Action {
                 x: parent.width - 400px; width: 100px; height: Graphite.row-height;
@@ -390,7 +383,6 @@ export component WorkDetails inherits Rectangle {
                 icon: "M15 8A7 7 0 1 0 1 8A7 7 0 1 0 15 8M8 4V5 M7 7H8V12";
                 trigger => {root.info-open = !root.info-open;} shortcut(e) => {root.key(e.text)}
             }
-            Rectangle {y: parent.height - 1px; height: 1px; background: Graphite.border;}
         }
         stage := Rectangle {
             x: 0px; y: root.stage-top; width: parent.width - ((root.info-open || root.edit-dock) && !root.focused ? root.dock : 0px);
@@ -496,35 +488,6 @@ export component WorkDetails inherits Rectangle {
                     return accept;
                 }
             }
-            // One renderer for direct manipulation, shortcuts and the face selector.
-            if root.face-controls: Rectangle {
-                y: parent.height - 48px; height: 36px; width: 250px;
-                background: Graphite.panel; border-radius: Graphite.control-radius;
-                for name[i] in ["앞",root.book ? "책등" : "옆","뒤",root.opened ? "덮기" : "펼치기"]: Action {
-                    x: 4px + i * 58px; width: i == 3 ? 68px : 58px; height: 28px;
-                    label: name; checkable: true;
-                    active: root.opened ? i == 3 : i == 0 ? abs(root.angle) < 55
-                        : i == 1 ? abs(root.angle) >= 55 && abs(root.angle) < 125
-                        : i == 2 && abs(root.angle) >= 125;
-                    enabled: !root.loading && !fold.running;
-                    trigger => {
-                        if i == 3 { root.toggle-case(); }
-                        else {
-                            let target = i == 0 ? 0 : i == 1 ? (root.book ? -90 : 90) : 180;
-                            if root.opened {
-                                root.saved-angle = target;
-                                root.toggle-case();
-                            } else {
-                                root.initial = false;
-                                root.rotation = target;
-                                root.level = true;
-                                root.turn(root.angle, root.opening, root.level);
-                            }
-                        }
-                    }
-                    shortcut(e) => { root.key(e.text) }
-                }
-            }
             for name[i] in ["이전 작품", "다음 작품"]: Action {
                 visible: !root.focused && (i == 0 ? root.previous : root.next);
                 x: i == 0 ? 12px : parent.width - 44px; width: 32px; height: 32px;
@@ -589,9 +552,7 @@ export component WorkDetails inherits Rectangle {
         if root.has-shelf && root.info-open && !root.focused: Rectangle {
             x:stage.width; width:root.dock; height:44px;
             y:root.volume-bar ? stage.y + stage.height : parent.height - self.height;
-            background:root.volume-bar ? Graphite.bg : Graphite.panel;
-            Rectangle {x: 0px; width: 1px; background: Graphite.border;}
-            Rectangle {y: 0px; height: 1px; background: Graphite.border;}
+            background:root.volume-bar ? Graphite.bg : transparent;
             Action {
                 x: root.volume-bar ? parent.width - 200px : 10px; y: 6px; width: root.volume-bar ? 184px : parent.width - 20px; height: Graphite.row-height;
                 label: root.book ? root.shelf-open ? "권별 선반 숨기기" : "권별 선반 보기" : root.shelf-open ? "작품 선반 숨기기" : "작품 선반 보기";
@@ -600,8 +561,13 @@ export component WorkDetails inherits Rectangle {
                 trigger => {root.shelf-open = !root.shelf-open;} shortcut(e) => {root.key(e.text)}
             }
         }
-        if root.editable && root.info-open && !root.focused && !root.edit-dock: WorkNavigation {
+        if !root.artwork && root.info-open && !root.focused && !root.edit-dock: Rectangle {
             x: stage.width; y: stage.y; width: root.dock;
+            height: root.volume-bar ? stage.height : parent.height - self.y;
+            background: Graphite.panel;
+        }
+        if root.editable && root.info-open && !root.focused && !root.edit-dock: WorkNavigation {
+            x: stage.width; y: stage.y; width: root.dock; seamless: true;
             manga: root.book; av: root.info.kind == "AV"; links: root.links-enabled;
             available: root.info.id != "";
             showcase: root.info.showcase;
@@ -613,7 +579,7 @@ export component WorkDetails inherits Rectangle {
         viewport := Rectangle {
             visible: root.info-open && !root.focused && !root.edit-dock;
             x: stage.width; y: stage.y + (root.editable ? 44px : 0px); width: root.dock; height: parent.height - self.y - (root.volume-bar ? root.strip-height : root.has-shelf ? 44px : 0px);
-            clip: true; background: root.artwork ? transparent : Graphite.panel;
+            clip: true;
             TouchArea {
                 scroll-event(e) => {root.scroll = clamp(root.offset - e.delta-y, 0px, root.limit); return accept;}
                 content := VerticalLayout {

@@ -1,5 +1,6 @@
 import { WorkNavigation } from "work_navigation.slint";
 import { ListView, ScrollView, Slider } from "std-widgets.slint";
+import { VideoControls } from "viewer_controls.slint";
 import { Graphite, SegmentTrack } from "graphite.slint";
 import { Action, TextField, Tick } from "controls.slint";
 import { BusyDelay } from "busy.slint";
@@ -847,7 +848,7 @@ export component WorkEditor inherits FocusScope {
         HorizontalLayout {
             height:36px;y:parent.height - 48px;spacing:8px;alignment:center;
             if WorkEdit.movie: Action {filled:true;width:104px;label:root.paused ? "재생" : "일시 정지"; trigger=>{root.paused=!root.paused;}}
-            if WorkEdit.movie && root.has-sound: Action {filled:true;width:104px;label:root.sound ? "소리 끄기" : "소리 켜기";trigger=>{root.sound=!root.sound;}}
+            if WorkEdit.movie && root.has-sound: Action {width:32px;icon-only:true;icon:VideoControls.speaker(root.sound);label:root.sound ? "소리 끄기" : "소리 켜기";trigger=>{root.sound=!root.sound;}}
             Action {filled:true;width:108px;label:"에셋 목록";trigger=>{WorkEdit.back();}}
         }
     }
