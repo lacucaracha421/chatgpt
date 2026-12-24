@@ -32,7 +32,7 @@ Complete subtitles are cached locally. When paired, a local miss checks
 complete locally cached results are uploaded with `PUT /v1/extension/subtitles`,
 with one retry. Partial failures are never uploaded. Server misses, authentication
 failures and network outages retain local behavior. Credentials stay in the worker.
-The optional server endpoint must be implemented and deployed separately.
+The Cloud API provides this endpoint. Without a paired server, subtitles stay in the local cache.
 Options can clear this browser's subtitles/resume data, or also delete all subtitle
 entries in the paired library scope through `DELETE /v1/extension/subtitles`.
 Clearing does not remove the shared API key, dictionary or X translation cache.

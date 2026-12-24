@@ -59,7 +59,7 @@ The Windows runner uses `server/lakomics-api/.venv/Scripts/python.exe`. Set `SER
 
 On 2026-12-12 the Windows sandbox denied a hard link in the server's temporary catalog fixture (`os.link`, WinError 5, `tests.test_manga_index`). A targeted reproduction is `.\.venv\Scripts\python.exe -B -m unittest -f tests.test_manga_index`. Rust artwork imports can fall back to a copy when hard links fail. A test expecting subsequent edits to propagate through a link may therefore fail in this session. Check each traceback before assigning the same cause to other failures. Keep the original checks and host restrictions in place.
 
-The Cloud API targets Windows only. Follow the [server test guide](../../server/lakomics-api/tests/README.md) for media tools, storage and the Windows test runner.
+The Cloud API is developed and tested on Windows. The production host still runs Linux. Follow the [server test guide](../../server/lakomics-api/tests/README.md) for media tools, storage and the Windows test runner.
 
 ## Android builds
 

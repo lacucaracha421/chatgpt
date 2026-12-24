@@ -1,6 +1,6 @@
 # Tauri and React performance measurements
 
-For the primary Rust/Slint PC client, use the [gallery measurements](gallery/README.md#choose-a-focused-check).
+For the primary Rust/Slint PC client, use the [gallery measurements](../../../../desktop/README.md#choose-a-focused-check).
 The timing log and WebView2 session below cover the Tauri client.
 The snapshot probes measure shared backend operations separately from either UI.
 
