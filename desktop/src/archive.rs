@@ -1850,8 +1850,10 @@ fn media(app: &Trial, root: PathBuf, state: Rc<RefCell<Session>>) -> Arc<Images>
     let (tx, rx) = std::sync::mpsc::channel::<(String, Option<i64>, bool)>();
     std::thread::spawn(move || {
         for (id, ms, opened) in rx {
-            if let Ok(db) = api::open_archive_db(&log) {
-                let _ = api::update_item_playback(&db, &id, ms, opened);
+            let saved = api::open_archive_db(&log)
+                .and_then(|db| api::update_item_playback(&db, &id, ms, opened));
+            if let Err(e) = saved {
+                eprintln!("Archive playback position not saved: {e}");
             }
         }
     });
