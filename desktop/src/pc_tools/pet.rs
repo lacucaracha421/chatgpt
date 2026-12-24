@@ -255,9 +255,6 @@ fn apply(app: &Trial, ctrl: &Rc<Controller>, mut view: api::View) -> JobResult<(
             .sheet
             .clone()
     };
-    if ctrl.preview.get() == 4 && view.settings.pet_id == api::BUILTIN {
-        ctrl.preview.set(7);
-    }
     ctrl.pet.replace(Some(Pet {
         sheet: image,
         pets: view.pets,
@@ -331,9 +328,6 @@ pub(super) fn handle(app: &Trial, ctrl: &Rc<Controller>, op: &str) {
             if op != "replay" {
                 let step = if op == "prev" { 8 } else { 1 };
                 index = (index + step) % 9;
-                if index == 4 && loaded == api::BUILTIN {
-                    index = (index + step) % 9;
-                }
             }
             ctrl.preview.set(index);
             ctrl.player.replace(Default::default());

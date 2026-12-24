@@ -99,7 +99,6 @@ export function DesktopPetSettings() {
             onChange={e => update({ enabled: e.target.checked })} />} />
         <SettingsRow name="펫 선택" control={
           <Select label="펫 선택" value={settings?.petId ?? ""} disabled={disabled} onChange={e => {
-            if (e.target.value === kimPine.id && row === 4) setRow(WORKING);
             update({ petId: e.target.value });
           }}>
             {pets.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -116,7 +115,7 @@ export function DesktopPetSettings() {
     <SettingsGroup title="동작별 재생">
       <SettingsRow name="미리 볼 동작" status={row === WORKING && current?.id === kimPine.id ? "작업 중에는 스네어를 두드려요." : undefined} control={
         <Select label="미리 볼 동작" value={row} onChange={e => setRow(Number(e.target.value))}>
-          {motions.map((m, index) => index === 4 && current?.id === kimPine.id ? null : <option key={index} value={index}>{m.name}</option>)}
+          {motions.map((m, index) => <option key={index} value={index}>{m.name}</option>)}
         </Select>} />
       <SettingsRow name="재생 속도" control={
         <Select label="재생 속도" disabled={disabled} value={motion?.speed ?? 100}

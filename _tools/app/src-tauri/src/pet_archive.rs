@@ -13,7 +13,8 @@ use zip::ZipArchive;
 const MAX_SHEET: u64 = 20 * 1024 * 1024;
 const MAX_MANIFEST: u64 = 64 * 1024;
 const MAX_ZIP: u64 = 32 * 1024 * 1024;
-const KIM_PINE: &str = "2732b0c7b0b16d66f4c387db4bbefd6075b3df84ed0b77975987acd070757d27";
+const KIM_PINE: &str = "d1ff1baa81cb755611cd33d619421e3e41cc82c98e662fbadf6436f46beb0454";
+const KIM_PINE_LEGACY: &str = "2732b0c7b0b16d66f4c387db4bbefd6075b3df84ed0b77975987acd070757d27";
 const BAD_ZIP: &str = "펫 ZIP 파일을 읽을 수 없어요.";
 const BAD_SHEET: &str = "투명 PNG 또는 WebP 펫 이미지가 필요해요.";
 const SAVE_ERROR: &str = "PC에 펫을 저장하지 못했어요.";
@@ -180,7 +181,7 @@ pub(crate) fn import(dir: &Path, path: &Path) -> Result<PetInfo, String> {
         description: meta.description,
         rows,
     };
-    if pet.id == KIM_PINE {
+    if matches!(pet.id.as_str(), KIM_PINE | KIM_PINE_LEGACY) {
         pet.id = "kim-pine".into();
         return Ok(pet);
     }
