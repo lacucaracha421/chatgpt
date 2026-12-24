@@ -64,6 +64,22 @@ fn retention_keeps_current_refresh_and_regions_and_resumes_after_reopen() {
     while step(&mut db).unwrap().cursor != "query2" {}
     assert!(step(&mut db).unwrap().complete);
     assert_eq!(step(&mut db).unwrap().done, 2);
+    // A finished pass repeats after a week, as does one from before the time was kept.
+    for finished in [
+        serde_json::json!(chrono::Utc::now().timestamp() - REPEAT_SECONDS),
+        serde_json::Value::Null,
+    ] {
+        db.execute(
+            "UPDATE notes_state SET value=json_set(value,'$.finished_at',json(?2)) WHERE key=?1",
+            params![MARKER, finished.to_string()],
+        )
+        .unwrap();
+        let again = state(&db).unwrap();
+        assert_eq!((again.done, again.complete), (0, false));
+        initialize(&mut db, 2).unwrap();
+        while !step(&mut db).unwrap().complete {}
+        assert!(state(&db).unwrap().complete);
+    }
     assert!(!db
         .prepare("PRAGMA foreign_key_check")
         .unwrap()

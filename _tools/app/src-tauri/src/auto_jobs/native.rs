@@ -7,7 +7,86 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+/// What the window has to show after a pass. Each job keeps its own history.
+#[derive(Debug, Default)]
+pub struct Upkeep {
+    pub backup_failed: bool,
+    pub trash_failed: bool,
+    pub deleted: u64,
+}
+
+/// A manual run or database optimization owns the job now. The next pass retries it.
+fn attempt<T>(result: Result<T, LibraryError>) -> Result<Option<T>, ()> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(LibraryError::AutoJobBusy) => Ok(None),
+        Err(_) => Err(()),
+    }
+}
+
 impl MemoEditor {
+    /// The webview window requests the same two steps hourly. Both do nothing
+    /// when today's backup exists and no Trash item has passed its retention.
+    pub fn pc_upkeep(&self, settings: &Path, local: &Path) -> Upkeep {
+        self.pc_job_setup(settings, local);
+        let library = self.pc_library();
+        let backup = attempt(library.ensure_daily_backup(chrono::Utc::now()));
+        let trash = attempt(library.purge_expired_trash(chrono::Utc::now()));
+        Upkeep {
+            backup_failed: backup.is_err(),
+            trash_failed: match &trash {
+                Ok(done) => done
+                    .as_ref()
+                    .is_some_and(|r| !r.failed_asset_ids.is_empty()),
+                Err(()) => true,
+            },
+            deleted: trash.ok().flatten().map_or(0, |r| r.deleted_count),
+        }
+    }
+
+    /// Weekly game metadata, for a window that has been inactive. The cache
+    /// keeps the week and the retry interval, so an early call does nothing.
+    pub fn pc_idle_launchbox(&self, settings: &Path, local: &Path) {
+        self.pc_job_setup(settings, local);
+        let library = self.pc_library();
+        let Some(cache) = LAUNCHBOX_CACHE.get() else {
+            return;
+        };
+        let now = chrono::Utc::now().timestamp_millis().max(0) as u64;
+        if crate::workload::is_restricted()
+            || !crate::library::launchbox::refresh_due(cache, now)
+            || !read_db(library).is_ok_and(|db| {
+                count(&db, "SELECT COUNT(*) FROM collections WHERE type='game'")
+                    .is_some_and(|games| games > 0)
+            })
+        {
+            return;
+        }
+        if let Ok(mut run) = Run::begin(library, "launchbox") {
+            let result = crate::library::launchbox::refresh(cache, &AtomicBool::new(false));
+            run.finish(result.is_ok(), None);
+        }
+    }
+
+    /// Weekly removal of superseded character evidence. `idle` ends the pass when
+    /// the user returns; the saved cursor continues it later.
+    pub fn pc_idle_retention(&self, settings: &Path, local: &Path, idle: &AtomicBool) {
+        self.pc_job_setup(settings, local);
+        let library = self.pc_library();
+        if crate::workload::is_restricted()
+            || !crate::workload::launch_maintenance_ready()
+            || !crate::workload::startup_background_ready()
+            || !read_db(library)
+                .is_ok_and(|db| retention::state(&db).is_ok_and(|state| !state.complete))
+        {
+            return;
+        }
+        if let Ok(mut run) = Run::begin(library, retention::JOB) {
+            let result = retention::run(library, || idle.load(Ordering::Acquire));
+            run.finish(result.is_ok(), result.ok());
+        }
+    }
+
     fn pc_job_setup(&self, settings: &Path, local: &Path) {
         let library = self.pc_library();
         if library.machine_settings_path().is_none() && settings.is_absolute() {

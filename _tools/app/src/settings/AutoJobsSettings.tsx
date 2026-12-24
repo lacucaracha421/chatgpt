@@ -38,7 +38,7 @@ const JOBS: Record<AutoJobId, JobDefinition> = {
   cardCutouts: { name: "카드 누끼 만들기", group: "준비", cadence: "새 카드가 들어오면", action: "지금 만들기", busy: "만드는 중…", result: n => `카드 ${count(n)}장` },
   cloudBackfill: { name: "클라우드 동기화", group: "준비", cadence: "바뀌면 바로", action: "지금 동기화", busy: "동기화 중…", result: n => `올림 ${count(n)}개` },
   backup: { name: "관리 정보 백업", group: "정리", cadence: "매일", action: "지금 백업", busy: "백업 중…", result: formatBytes },
-  characterEvidenceRetention: { name: "지난 캐릭터 분석 정리", group: "정리", cadence: "한 번 자동 정리", action: "이어서 정리", busy: "정리 중…", result: n => `이미지 ${count(n)}장 정리` },
+  characterEvidenceRetention: { name: "지난 캐릭터 분석 정리", group: "정리", cadence: "매주 자동 정리", action: "이어서 정리", busy: "정리 중…", result: n => `이미지 ${count(n)}장 정리` },
   databaseOptimize: { name: "DB 최적화", group: "정리", cadence: "수동 · 30초쯤 앱 느려짐", action: "최적화", busy: "최적화 중…", result: n => `DB ${formatBytes(n)}` },
   trash: { name: "휴지통 자동 비우기", group: "정리", cadence: "매일", action: "만료분 비우기", busy: "비우는 중…", result: n => `${count(n)}개 영구 삭제` },
 };

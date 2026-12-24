@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 pub(crate) const JOB: &str = "characterEvidenceRetention";
 pub(crate) const VACUUM_JOB: &str = "databaseOptimize";
 const MARKER: &str = "characterEvidenceRetention:v2";
+/// Publication keeps every review of the current source, so evidence it had to
+/// keep becomes removable later. Look at every asset again after this long.
+const REPEAT_SECONDS: i64 = 7 * 24 * 60 * 60;
 
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct State {
@@ -14,6 +17,23 @@ pub(crate) struct State {
     pub done: u64,
     pub total: u64,
     pub complete: bool,
+    #[serde(default)]
+    pub finished_at: Option<i64>,
+}
+
+impl State {
+    fn finish(&mut self) {
+        self.complete = true;
+        self.finished_at = Some(chrono::Utc::now().timestamp());
+    }
+
+    /// Markers from before repeated passes have no time and are due at once.
+    fn due_again(&self) -> bool {
+        self.complete
+            && self
+                .finished_at
+                .is_none_or(|at| chrono::Utc::now().timestamp() - at >= REPEAT_SECONDS)
+    }
 }
 
 pub(crate) fn state(db: &Connection) -> Result<State, LibraryError> {
@@ -24,8 +44,14 @@ pub(crate) fn state(db: &Connection) -> Result<State, LibraryError> {
             |r| r.get(0),
         )
         .optional()?;
-    raw.map(|raw| serde_json::from_str(&raw).map_err(|_| LibraryError::InvalidCloudResponse))
-        .unwrap_or_else(|| Ok(State::default()))
+    let state: State = raw
+        .map(|raw| serde_json::from_str(&raw).map_err(|_| LibraryError::InvalidCloudResponse))
+        .unwrap_or_else(|| Ok(State::default()))?;
+    Ok(if state.due_again() {
+        State::default()
+    } else {
+        state
+    })
 }
 
 /// Review uses newest predictions per source/target, refresh uses explicit base
@@ -116,7 +142,9 @@ pub(crate) fn initialize(db: &mut Connection, total: u64) -> Result<State, Libra
             ON character_reference_refresh_items(base_evidence_id);",
         )?;
         state.total = total;
-        state.complete = total == 0;
+        if total == 0 {
+            state.finish();
+        }
         save(&tx, &state)?;
     }
     tx.commit()?;
@@ -147,7 +175,7 @@ pub(crate) fn step(db: &mut Connection) -> Result<State, LibraryError> {
             state.done += 1;
         }
     } else {
-        state.complete = true;
+        state.finish();
         state.total = state.done;
     }
     save(&tx, &state)?;
