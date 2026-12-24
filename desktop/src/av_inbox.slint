@@ -363,7 +363,7 @@ export component AvInboxModal inherits Rectangle {
                 VerticalLayout {
                     x: 20px; y: 18px; width: parent.width - 40px; spacing: 12px;
                     Text { text: AvInbox.detail-code + "  ·  " + AvInbox.detail-status; font-size: Graphite.heading; font-weight: 650; color: Graphite.ink; }
-                    Text { text: "품번을 수정해 다시 검색하거나, 같은 품번으로 재시도하십시오."; font-size: Graphite.label; color: Graphite.muted; wrap: word-wrap; }
+                    Text { text: "품번을 수정해 다시 검색하거나, 같은 품번으로 다시 시도하십시오."; font-size: Graphite.label; color: Graphite.muted; wrap: word-wrap; }
                     Rectangle {
                         height: 36px; border-radius: Graphite.control-radius;
                         background: Graphite.bg; border-width: 1px;
@@ -379,7 +379,7 @@ export component AvInboxModal inherits Rectangle {
                     HorizontalLayout {
                         height: 32px; spacing: 8px; alignment: start;
                         PillBtn { label: "수정 후 다시 검색"; primary: true; enabled: !root.busy && !AvInbox.detail-locked && AvInbox.detail-error-code != ""; clicked => { AvInbox.act("fix", AvInbox.detail-error-code); } }
-                        if AvInbox.detail-can-retry: PillBtn { label: "재시도"; enabled: !root.busy && !AvInbox.detail-locked; clicked => { AvInbox.act("retry", ""); } }
+                        if AvInbox.detail-can-retry: PillBtn { label: "다시 시도"; enabled: !root.busy && !AvInbox.detail-locked; clicked => { AvInbox.act("retry", ""); } }
                         PillBtn { label: "버리기"; destructive: true; active: AvInbox.discard-open; enabled: !root.busy && !AvInbox.detail-locked; clicked => { AvInbox.discard-open = !AvInbox.discard-open; } }
                     }
                 }

@@ -26,6 +26,8 @@ mod desktop_check;
 mod details;
 mod discovery;
 mod drop_preview;
+#[cfg(all(windows, feature = "home-account"))]
+mod error_log;
 mod find;
 mod gallery;
 mod home;
@@ -104,7 +106,21 @@ fn register_typefaces(app: &Trial) {
     }
 }
 
+/// The package version rarely changes, so the file date tells builds apart.
+fn version() -> String {
+    let built = std::env::current_exe()
+        .and_then(|exe| exe.metadata()?.modified())
+        .map(|at| {
+            chrono::DateTime::<chrono::Local>::from(at)
+                .format(" · %Y-%m-%d %H:%M 빌드")
+                .to_string()
+        });
+    format!("{}{}", env!("CARGO_PKG_VERSION"), built.unwrap_or_default())
+}
+
 fn main() -> Result<(), slint::PlatformError> {
+    #[cfg(all(windows, feature = "home-account"))]
+    let _log = error_log::attach();
     #[cfg(feature = "home-account")]
     let Some(arguments) = pc_tools::switch::startup(std::env::args_os().skip(1).collect()) else {
         return Ok(());
@@ -134,7 +150,14 @@ fn main() -> Result<(), slint::PlatformError> {
     let app = Trial::new()?;
     #[cfg(windows)]
     register_typefaces(&app);
-    app.set_app_version(env!("CARGO_PKG_VERSION").into());
+    app.set_app_version(version().into());
+    #[cfg(all(windows, feature = "home-account"))]
+    if let Some(folder) = error_log::path().and_then(|p| Some(p.parent()?.to_owned())) {
+        app.set_has_error_log(folder.is_dir());
+        app.on_open_error_log(move || {
+            let _ = archive::launch(&folder.to_string_lossy(), false);
+        });
+    }
     window_state::attach_zoom(&app);
     let weak = app.as_weak();
     app.global::<VideoControls>().on_expand(move |expand| {

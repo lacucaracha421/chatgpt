@@ -515,6 +515,8 @@ component CatalogTools inherits Rectangle {
 
 export component SettingsPage inherits Rectangle {
     in property <string> app-version;
+    in property <bool> has-error-log;
+    callback open-error-log();
     in property <int> app-zoom;
     in property <int> effective-zoom;
     callback choose-zoom(int);
@@ -816,8 +818,13 @@ export component SettingsPage inherits Rectangle {
                 }
                 if root.section == 6: Rectangle {
                     Heading { y: 0px; label: "Lakomics PC"; }
-                    Setting { y: 36px; label: "앱 버전"; value: root.app-version + " · Rust/Slint"; }
-                    Heading { y: 100px; label: "단축키"; }
+                    Setting { y: 36px; label: "앱 버전"; value: root.app-version; }
+                    Setting { y: 72px; label: "오류 기록";
+                        Action { x: parent.width - 142px; width: 142px; height: Graphite.row-height;
+                            label: "폴더 열기"; enabled: root.has-error-log;
+                            trigger => {root.open-error-log();} }
+                    }
+                    Heading { y: 124px; label: "단축키"; }
                     for row[i] in [
                         {keys:"Ctrl + Q", action:"통합 검색"},
                         {keys:"Ctrl + F", action:"현재 화면에서 찾기"},
@@ -830,7 +837,7 @@ export component SettingsPage inherits Rectangle {
                         {keys:"P", action:"선택한 에셋 원본 미리보기"},
                         {keys:"Shift + F10", action:"선택한 에셋 메뉴 열기"}
                     ]: Setting {
-                        y: 144px + 36px * i; height: 36px;
+                        y: 168px + 36px * i; height: 36px;
                         label: row.keys; value: row.action;
                     }
                 }
