@@ -83,18 +83,18 @@ impl Library {
                 AND NOT EXISTS(SELECT 1 FROM character_references WHERE asset_id=a.id)
                 AND NOT EXISTS(SELECT 1 FROM character_learned_references WHERE asset_id=a.id)
                 AND NOT EXISTS(SELECT 1 FROM character_decisions d JOIN character_targets t ON t.id=d.target_id
-                    WHERE d.source_asset_id=a.id AND t.role='character')
+                    WHERE d.source_asset_id=a.id AND t.role='character' AND d.decision<>'rejected')
                 AND NOT EXISTS(SELECT 1 FROM character_tagger_candidates WHERE asset_id=a.id AND reason='veto')",
             params![asset, super::auto_tags::CHARACTER_MIN_SCORE], |r| r.get(0),
         ).optional()?;
         let Some(scan) = scan else { return Ok(false) };
-        if scope::is_user_corrected(c, asset)? {
-            return Ok(false);
-        }
         let job = character_autotag::read_job(c, asset)?.ok_or(Error::Stale)?;
         let [folder] = job.classification_ids.as_slice() else {
             return Ok(false);
         };
+        if scope::placement_protected(c, asset, folder)? {
+            return Ok(false);
+        }
         let Some(mut allowed) = scope::resolve_character_scope(c, asset)? else {
             return Ok(false);
         };
@@ -136,6 +136,7 @@ impl Library {
              WHERE s.asset_id=?1 AND s.source='pixai' AND s.score>=?2
              AND t.series_classification_id IN (SELECT value FROM json_each(e.scope_json,'$.registeredSeriesIds'))
              AND NOT EXISTS(SELECT 1 FROM asset_auto_tag_edits x WHERE x.asset_id=s.asset_id AND x.tag=s.tag AND x.state='removed')
+             AND NOT EXISTS(SELECT 1 FROM character_decisions x WHERE x.source_asset_id=s.asset_id AND x.target_id=t.id AND x.decision='rejected')
              AND NOT EXISTS(SELECT 1 FROM character_target_tagger_tag_exclusions x WHERE x.target_id=t.id AND x.tag=s.tag)
              GROUP BY t.id")?;
         let mut rows = query.query(params![
@@ -189,6 +190,11 @@ impl Library {
                 work
             }
         };
+        if scope::nearest_registered_series(c, folder)?.is_none()
+            && scope::series_dismissed(c, asset, &series)?
+        {
+            return Ok(false);
+        }
         let mixed = candidates.iter().any(|p| p.series != series);
         let mut accepted = 0;
         let mut pending = false;

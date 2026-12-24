@@ -1670,7 +1670,7 @@ impl Library {
         }
     }
     #[cfg(test)]
-    fn finalize_incremental(
+    pub(super) fn finalize_incremental(
         &self,
         tx: &rusqlite::Transaction<'_>,
         job: &Job,
@@ -1838,6 +1838,10 @@ impl Library {
             tx.execute("INSERT INTO character_decisions(target_id,asset_id,source_asset_id,asset_hash,decision,target_fingerprint,baseline_fingerprint,reference_snapshot,origin,created_at)
                 VALUES(?1,?2,?2,?3,'accepted',?4,?5,?6,'automatic',?7)",params![target.id,job.asset_id,job.content_hash,target.fingerprint,context.runtime,serde_json::to_string(&snapshot)?,chrono::Utc::now().to_rfc3339()])?;
         }
+        let user_protected = match job.classification_ids.as_slice() {
+            [folder] => super::character_scope::placement_protected(tx, &job.asset_id, folder)?,
+            _ => user_protected,
+        };
         let active = accepted.is_empty() && !known && !user_protected && !cross_series_crossover
             && self.apply_active_import(tx, &job.asset_id)?;
         if !active {
@@ -1890,6 +1894,7 @@ impl Library {
         if !accepted.is_empty() && accepted_series.len() == 1 {
             let target_series = *accepted_series.iter().next().unwrap();
             if super::character_scope::nearest_registered_series(tx, current_folder)?.is_none()
+                && !super::character_scope::series_dismissed(tx, &job.asset_id, target_series)?
                 && Self::auto_move_asset_classification_in(
                     tx,
                     &job.asset_id,
@@ -1974,7 +1979,11 @@ impl Library {
                 // series may now be outside this folder, opted out or excluded.
                 if !context.scope["registeredSeriesIds"].as_array().is_some_and(|ids| {
                     ids.iter().any(|id| id.as_str() == Some(fallback_series_id.as_str()))
-                }) {
+                }) || super::character_scope::series_dismissed(
+                    tx,
+                    &job.asset_id,
+                    &fallback_series_id,
+                )? {
                     return Ok(());
                 }
                 if !Self::auto_move_asset_classification_in(

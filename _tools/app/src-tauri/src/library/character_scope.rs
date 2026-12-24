@@ -236,6 +236,46 @@ pub(super) fn is_user_corrected(
     )?)
 }
 
+/// Whether a person's choice fixes where this image is filed. In a broad folder, saying only
+/// "not this character" does not: the image still needs a work folder.
+pub(super) fn placement_protected(
+    connection: &Connection,
+    asset_id: &str,
+    folder_id: &str,
+) -> std::result::Result<bool, LibraryError> {
+    if !is_user_corrected(connection, asset_id)? {
+        return Ok(false);
+    }
+    if nearest_registered_series(connection, folder_id)?.is_some() {
+        return Ok(true);
+    }
+    Ok(connection.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM asset_routing_state
+            WHERE asset_id=?1 AND assignment_source='user_corrected'
+         ) OR EXISTS(
+            SELECT 1 FROM character_decisions
+            WHERE source_asset_id=?1 AND origin='manual' AND decision<>'rejected'
+         )",
+        [asset_id],
+        |row| row.get(0),
+    )?)
+}
+
+/// The user already declined moving this image to that series.
+pub(super) fn series_dismissed(
+    connection: &Connection,
+    asset_id: &str,
+    series_id: &str,
+) -> rusqlite::Result<bool> {
+    connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM character_series_suggestion_dismissals
+         WHERE asset_id=?1 AND series_classification_id=?2)",
+        [asset_id, series_id],
+        |row| row.get(0),
+    )
+}
+
 /// A cleared manual placement must not keep unrelated future matches blocked.
 pub(super) fn has_manual_membership(
     connection: &Connection,
