@@ -36,6 +36,12 @@ impl Placement {
     }
 }
 
+/// Load the shared estimate rows before the first series or inspector needs
+/// them. A cold score cache takes seconds to read from disk.
+pub fn warm(root: &Path) {
+    super::character_shadow_review::warm_predictions(root);
+}
+
 pub fn placements(
     db: &Connection,
     root: &Path,
@@ -56,7 +62,7 @@ pub fn placements(
             "LEFT JOIN (SELECT NULL series_id,NULL asset_id WHERE 0) b",
         );
     }
-    let guesses = super::character_shadow_review::series_predictions(root, db, series)
+    let guesses = super::character_shadow_review::series_predictions(root, db, series, asset)
         .unwrap_or_else(|_| "[]".into());
     let provisional = super::character_shadow::provisional::predictions(root, db, series, asset)
         .unwrap_or_else(|_| "[]".into());

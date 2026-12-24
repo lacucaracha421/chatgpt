@@ -285,12 +285,6 @@ pub(super) fn group_picture_sql(filtered: &str, slot: usize) -> String {
     )
 }
 
-// Series views jump between decisions and the linked media rows. Map a
-// bounded prefix on these short-lived readers. SQLite may decline the hint.
-pub(super) fn tune_reader(db: &Connection) {
-    let _ = db.pragma_update_and_check(None, "mmap_size", 256_i64 << 20, |r| r.get::<_, i64>(0));
-}
-
 pub struct SeriesPlace {
     pub series_id: String,
     pub id: String,
@@ -382,7 +376,6 @@ fn read_places(db: &Connection, safe_only: bool) -> rusqlite::Result<Vec<SeriesP
 // A shared image counts once per group, including when two targets match.
 #[cfg(feature = "home-account")]
 pub fn series_group_counts(db: &mut Connection) -> rusqlite::Result<HashMap<String, i32>> {
-    tune_reader(db);
     let snapshot = db.transaction()?;
     let mut owners = snapshot.prepare("SELECT DISTINCT series_id FROM character_groups")?;
     let eligible = super::listing_eligibility(false);
@@ -411,7 +404,6 @@ pub fn series(
 ) -> Result<Series, String> {
     let root = local_root(root)?;
     let (mut db, _guards) = open(&root)?;
-    tune_reader(&db);
     let snapshot = db.transaction().map_err(|_| CATALOG_ERROR)?;
     load(
         &snapshot,
@@ -666,7 +658,6 @@ pub fn overview_people(root: &Path, folder: &str, safe: bool) -> Result<Series, 
     let (db, _guards) = open(&root)?;
     db.busy_timeout(std::time::Duration::from_millis(350))
         .map_err(super::listing_error)?;
-    tune_reader(&db);
     let read = || -> rusqlite::Result<Series> {
         let db = db.unchecked_transaction()?;
         let mut result = Series::default();

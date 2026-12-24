@@ -321,39 +321,67 @@ pub(crate) fn shadow_cache_scored_marker(root: &Path) -> Result<Option<String>> 
     Ok(c.query_row("SELECT MAX(scored_at) FROM scores", [], |r| r.get(0))?)
 }
 
-/// Use the same policy and whole-photo safeguards as the review list. Cache
-/// only the immutable model rows. Eligibility and manual decisions stay live.
-pub(super) fn series_predictions(root: &Path, db: &Connection, series: &str) -> Result<String> {
-    type Cache = (std::path::PathBuf, ShadowStamp, Arc<Vec<ShadowRow>>);
-    static LAST: Mutex<Option<Cache>> = Mutex::new(None);
-    let stamp = shadow_cache_stamp(root);
-    if stamp.0.is_none() {
-        return Ok("[]".into());
-    }
-    let cached = LAST
+type PredictionCache = (std::path::PathBuf, ShadowStamp, Arc<Vec<ShadowRow>>);
+static PREDICTIONS: Mutex<Option<PredictionCache>> = Mutex::new(None);
+
+fn cached_predictions(root: &Path, stamp: &ShadowStamp) -> Option<Arc<Vec<ShadowRow>>> {
+    PREDICTIONS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .as_ref()
-        .filter(|(p, s, _)| p == root && s == &stamp)
-        .map(|x| x.2.clone());
-    let all = if let Some(rows) = cached {
-        rows
-    } else {
-        let Some((_, rows)) = shadow_rows(root, false)? else {
-            return Ok("[]".into());
-        };
-        let rows = Arc::new(rows);
-        if stamp == shadow_cache_stamp(root) {
-            *LAST.lock().unwrap_or_else(PoisonError::into_inner) =
-                Some((root.to_owned(), stamp, rows.clone()));
-        }
-        rows
+        .filter(|(p, s, _)| p == root && s == stamp)
+        .map(|x| x.2.clone())
+}
+
+/// Every reviewable model row, kept until the score cache changes.
+fn prediction_rows(root: &Path) -> Result<Arc<Vec<ShadowRow>>> {
+    let stamp = shadow_cache_stamp(root);
+    if stamp.0.is_none() {
+        return Ok(Arc::default());
+    }
+    if let Some(rows) = cached_predictions(root, &stamp) {
+        return Ok(rows);
+    }
+    let Some((_, rows)) = shadow_rows(root, false)? else {
+        return Ok(Arc::default());
+    };
+    let rows = Arc::new(rows);
+    if stamp == shadow_cache_stamp(root) {
+        *PREDICTIONS.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some((root.to_owned(), stamp, rows.clone()));
+    }
+    Ok(rows)
+}
+
+pub(super) fn warm_predictions(root: &Path) {
+    let _ = prediction_rows(root);
+}
+
+/// Use the same policy and whole-photo safeguards as the review list. Cache
+/// only the immutable model rows. Eligibility and manual decisions stay live.
+/// One `asset` reads its own rows when the full set is not in memory yet.
+pub(super) fn series_predictions(
+    root: &Path,
+    db: &Connection,
+    series: &str,
+    asset: Option<&str>,
+) -> Result<String> {
+    let ready = asset.map(|id| (id, cached_predictions(root, &shadow_cache_stamp(root))));
+    let all = match ready {
+        None => prediction_rows(root)?,
+        Some((_, Some(rows))) => rows,
+        Some((id, None)) => match open_shadow_cache(root)? {
+            Some(cache) => read_score_rows(&cache, false, false, None, Some(id))?
+                .map(|(_, rows)| Arc::new(rows))
+                .unwrap_or_default(),
+            None => Arc::default(),
+        },
     };
     let targets = db.prepare("SELECT id FROM character_targets WHERE series_classification_id=?1 AND enabled=1 AND manual_only=0 AND role='character'")?
         .query_map([series], |r| r.get::<_,String>(0))?.collect::<rusqlite::Result<HashSet<_>>>()?;
     let mut rows = all
         .iter()
-        .filter(|r| targets.contains(&r.target_id))
+        .filter(|r| asset.is_none_or(|id| r.asset_id == id) && targets.contains(&r.target_id))
         .cloned()
         .collect::<Vec<_>>();
     retain_supported_whole_images(db, &mut rows)?;
@@ -383,7 +411,7 @@ fn shadow_rows(root: &Path, doubtful: bool) -> Result<Option<(String, Vec<Shadow
 
 /// [`shadow_rows`] over an already open cache connection.
 fn rows_of_cache(c: &Connection, doubtful: bool) -> Result<Option<(String, Vec<ShadowRow>)>> {
-    read_score_rows(c, doubtful, false, None)
+    read_score_rows(c, doubtful, false, None, None)
 }
 
 fn read_score_rows(
@@ -391,6 +419,7 @@ fn read_score_rows(
     doubtful: bool,
     verification: bool,
     accepted_pairs: Option<&str>,
+    asset: Option<&str>,
 ) -> Result<Option<(String, Vec<ShadowRow>)>> {
     let origin = if super::character_shadow::cache_has_origin(c)? {
         "origin"
@@ -423,11 +452,13 @@ fn read_score_rows(
              FROM local_visual_v1 v CROSS JOIN scores s
              USING(asset_id,target_id,policy_version,content_hash,scored_at)
              WHERE v.policy_version=?1 AND s.verdict IN ('none','abstain')
+               {}
                AND CASE WHEN json_valid(v.evidence)
                    THEN json_extract(v.evidence,'$.headDistance') BETWEEN 0 AND 0.16
                      OR json_extract(v.evidence,'$.wholeDistance') BETWEEN 0 AND 0.16
                      OR json_extract(v.evidence,'$.harukaScore') BETWEEN 0.35 AND 1
-                   ELSE 0 END"
+                   ELSE 0 END",
+            if asset.is_some() { "AND v.asset_id=?2" } else { "" }
         )
     };
     // The verification and auxiliary predicates eliminate almost all evidence.
@@ -456,13 +487,16 @@ fn read_score_rows(
     } else {
         format!(
             "SELECT asset_id,content_hash,target_id,knn3,verdict,native_outcome,scored_at,{origin},{visual} FROM scores
-             WHERE policy_version=?1 AND verdict IN {} {extra_rows}",
-            if doubtful { "('recommended','none')" } else { "('automatic','recommended')" }
+             WHERE policy_version=?1 AND verdict IN {} {} {extra_rows}",
+            if doubtful { "('recommended','none')" } else { "('automatic','recommended')" },
+            if asset.is_some() { "AND asset_id=?2" } else { "" }
         )
     };
     let mut bindings = vec![version.as_str()];
     if let Some(pairs) = accepted_pairs {
         bindings.push(pairs);
+    } else if let Some(asset) = asset {
+        bindings.push(asset);
     }
     let mut rows = c
         .prepare(&sql)?
@@ -1588,7 +1622,7 @@ impl Library {
                         }
                     }
                 }
-                read_score_rows(&c, false, verification, None)
+                read_score_rows(&c, false, verification, None, None)
             })?
             .map(Arc::new),
             None => None,
@@ -1673,7 +1707,7 @@ impl Library {
                     |r| r.get::<_, String>(0),
                 )?)
             })?;
-            rows = read_score_rows(c, true, false, Some(&pairs))?.map(Arc::new);
+            rows = read_score_rows(c, true, false, Some(&pairs), None)?.map(Arc::new);
         }
         // A write between two reads leaves the list under the older key above, so the next
         // call (whose key has moved) computes it again.

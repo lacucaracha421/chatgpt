@@ -40,6 +40,9 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
     assert!(app.get_total() > 0);
     assert!(!app.window().is_visible());
     assert!(!app.get_private_mode());
+    if std::env::var_os("LAKOMICS_BENCH_LOAD").is_some() {
+        return super::load_bench::run(app, start, &root).await;
+    }
     if let Some(path) = std::env::var_os("LAKOMICS_CHECK_SHELF_PREVIEW") {
         // Opt in only on a prepared fixture. Never include covers in routine library checks.
         let folder = PathBuf::from(path);

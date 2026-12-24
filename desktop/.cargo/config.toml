@@ -1,0 +1,5 @@
+[env]
+# Same as ../_tools/app/src-tauri/.cargo/config.toml, which Cargo does not read here.
+# Without it every SQLite allocation waits for one global lock across threads, so
+# background work and the readers behind a screen slow each other down.
+LIBSQLITE3_FLAGS = "-DSQLITE_DEFAULT_MEMSTATUS=0"

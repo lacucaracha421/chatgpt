@@ -43,6 +43,7 @@ mod inspect;
 mod layout;
 mod library;
 mod live;
+mod load_bench;
 mod loader;
 mod media;
 mod organizer;
@@ -58,6 +59,7 @@ mod release_hub;
 mod releases;
 mod resume;
 mod selection;
+mod thumb_cache;
 #[cfg(not(windows))]
 mod video;
 #[cfg(windows)]

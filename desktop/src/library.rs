@@ -269,6 +269,11 @@ fn guarded_reader(db: &Path, readonly_shm: bool) -> Result<(Connection, Vec<File
         "PRAGMA query_only=ON; PRAGMA temp_store=MEMORY; PRAGMA trusted_schema=OFF;",
     )
     .map_err(|_| CATALOG_ERROR)?;
+    // These readers live for one listing and start with nothing cached. Mapping
+    // the file reads pages Windows already holds without copying each one.
+    // SQLite may decline the hint. Add nothing here that reads the schema:
+    // it would wait out a writer before the caller can set a shorter limit.
+    let _ = conn.pragma_update_and_check(None, "mmap_size", 1_i64 << 30, |r| r.get::<_, i64>(0));
     Ok((conn, guards))
 }
 
@@ -527,6 +532,7 @@ pub use series::{
 mod indices;
 pub use indices::{artist_groups, groups, sidebar_counts};
 
+#[derive(Clone)]
 pub struct Group {
     pub icon_key: String,
     pub color_key: String,
@@ -840,9 +846,6 @@ fn read_listing(
         eligible.push(')');
     }
     let (conn, _guards) = open(&root)?;
-    if !q.series_filter.is_empty() {
-        series::tune_reader(&conn);
-    }
     // SQLite retries short locks itself. Never hold folder navigation for
     // the default five seconds while a writer has exclusive access.
     if id.is_none() && q.after.is_none() && limit >= PAGE_SIZE {

@@ -3,7 +3,7 @@ use super::{
     artist_data, artists,
     layout::Images,
     library::{self, Query},
-    loader, ArtistHub, Group, Trial,
+    loader, thumb_cache, ArtistHub, Group, Trial,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 use std::{
@@ -14,7 +14,7 @@ use std::{
     rc::Rc,
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc,
+        mpsc, Arc, Mutex,
     },
 };
 
@@ -50,6 +50,7 @@ fn album_match(id: usize, name: &str, direct: bool) -> bool {
     ALBUMS[id % ALBUMS.len()] == name || (!direct && name == ALBUMS[0] && id % 3 == 1)
 }
 
+#[derive(Clone)]
 pub(super) struct Entry {
     pub group: library::Group,
     pub pictures: Images,
@@ -118,6 +119,83 @@ pub(super) fn samples(area: i32, safe_only: bool) -> Vec<Entry> {
         .collect()
 }
 
+/// The last complete listing of each index. A return visit draws it at once
+/// and replaces it only if the fresh read differs.
+#[derive(Clone)]
+struct Listing {
+    entries: Arc<Vec<Entry>>,
+    hub: Option<Arc<artist_data::Hub>>,
+    stamp: u64,
+}
+
+static LISTINGS: Mutex<Vec<((PathBuf, i32, bool, u32), Listing)>> = Mutex::new(Vec::new());
+
+fn remembered(key: &(PathBuf, i32, bool, u32)) -> Option<Listing> {
+    let kept = LISTINGS.lock().unwrap_or_else(|e| e.into_inner());
+    kept.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
+}
+
+fn read_listing(key: &(PathBuf, i32, bool, u32)) -> Result<Listing, String> {
+    let (root, area, safe_only, seed) = key;
+    // The two artist reads are independent and take about as long.
+    let managed = (*area == 1 && !safe_only).then(|| {
+        let root = root.clone();
+        std::thread::spawn(move || library::artist_groups(&root).map(entries))
+    });
+    let hub = managed
+        .is_some()
+        .then(|| artist_data::load(root, *seed, &[]).ok())
+        .flatten();
+    let managed = managed.and_then(|read| read.join().ok());
+    let entries = match (&hub, managed) {
+        (Some(_), Some(rows)) => rows?,
+        _ => catalog(root, *area, *safe_only)?,
+    };
+    let listing = Listing {
+        stamp: stamp(&entries, hub.as_ref()),
+        entries: Arc::new(entries),
+        hub: hub.map(Arc::new),
+    };
+    let mut kept = LISTINGS.lock().unwrap_or_else(|e| e.into_inner());
+    // Another seed is another set of picks. Only the latest one can return.
+    kept.retain(|(k, _)| (&k.0, k.1, k.2) != (root, *area, *safe_only));
+    kept.push((key.clone(), listing.clone()));
+    Ok(listing)
+}
+
+/// Read the artist index ahead of the first visit.
+pub(super) fn warm(root: &std::path::Path) {
+    let key = (root.to_owned(), 1, false, 0);
+    if remembered(&key).is_none() {
+        let _ = read_listing(&key);
+    }
+}
+
+// Everything the index can show. The day changes the picks with their reasons.
+fn stamp(entries: &[Entry], hub: Option<&artist_data::Hub>) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    for Entry { group: g, pictures } in entries {
+        (&g.id, &g.name, &g.subtitle, &g.aliases, &g.icon_key, &g.color_key).hash(&mut h);
+        (&g.first_saved, &g.last_saved, g.depth, g.count).hash(&mut h);
+        if let Images::Catalog(items) = pictures {
+            for item in items.read().unwrap().iter() {
+                (&item.id, &item.thumbnail).hash(&mut h);
+            }
+        }
+        if let Some(f) = hub.and_then(|hub| hub.flags.get(&g.id)) {
+            (f.main, f.pinned, f.hidden, f.reposter, f.recent_count, &f.last_saved_at).hash(&mut h);
+        }
+    }
+    if let Some(hub) = hub {
+        (hub.main_min_count, hub.recent_min_count, hub.recent_days).hash(&mut h);
+        (hub.unknown_none, hub.unknown_source, hub.source_fillable).hash(&mut h);
+        (&hub.today, &hub.source_token, &hub.merges).hash(&mut h);
+        format!("{:?}", hub.source_preview).hash(&mut h);
+    }
+    h.finish()
+}
+
 struct Job {
     featured: bool,
     index: usize,
@@ -128,7 +206,7 @@ struct Job {
 
 #[derive(Default)]
 struct State {
-    entries: Vec<Entry>,
+    entries: Arc<Vec<Entry>>,
     rows: Vec<Group>,
     artist_order: Vec<(String, String)>,
     featured: Vec<usize>,
@@ -148,14 +226,20 @@ impl State {
         self.filtered.clear();
     }
 
-    fn publish(&mut self, app: &Trial, incoming: Vec<Entry>, data: Option<artist_data::Hub>) {
+    fn publish(&mut self, app: &Trial, incoming: Arc<Vec<Entry>>, data: Option<&artist_data::Hub>) {
+        // A changed listing keeps the covers that are already on screen.
+        let shown: HashMap<_, _> = app
+            .get_places()
+            .iter()
+            .filter(|row| row.covers.row_count() > 0)
+            .map(|row| (row.id, row.covers))
+            .collect();
         self.entries = incoming;
         self.artist_order.clear();
         if app.get_area() == 1 {
             self.artist_order.extend(self.entries.iter().map(|entry| {
                 let g = &entry.group;
                 let date = data
-                    .as_ref()
                     .and_then(|h| h.flags.get(&g.id))
                     .and_then(|f| f.last_saved_at.clone())
                     .unwrap_or_else(|| g.last_saved.clone());
@@ -167,7 +251,7 @@ impl State {
             .iter()
             .map(|entry| {
                 let g = &entry.group;
-                let flags = data.as_ref().and_then(|h| h.flags.get(&g.id));
+                let flags = data.and_then(|h| h.flags.get(&g.id));
                 Group {
                     icon_key: g.icon_key.as_str().into(),
                     color_key: g.color_key.as_str().into(),
@@ -182,13 +266,14 @@ impl State {
                     hidden: flags.is_some_and(|f| f.hidden),
                     reposter: flags.is_some_and(|f| f.reposter),
                     main: flags.is_none_or(|f| f.main || f.pinned),
+                    covers: shown.get(g.id.as_str()).cloned().unwrap_or_default(),
                     ..Default::default()
                 }
             })
             .collect();
         if app.get_area() == 1 {
-            artists::present(app, self.rows.clone(), data.as_ref());
-            self.pick(app, data.as_ref().map_or(&[], |h| h.today.as_slice()));
+            artists::present(app, self.rows.clone(), data);
+            self.pick(app, data.map_or(&[], |h| h.today.as_slice()));
         }
         let visible = self
             .rows
@@ -353,6 +438,28 @@ impl State {
             };
             let cancelled = Arc::new(AtomicBool::new(false));
             self.pending.insert(index, cancelled.clone());
+            // Covers seen a moment ago appear with their row.
+            if let Images::Catalog(items) = &pictures {
+                let ready: Option<Vec<_>> = items
+                    .read()
+                    .unwrap()
+                    .iter()
+                    .take(3)
+                    .map(|item| thumb_cache::get(&item.thumbnail).map(Image::from_rgb8))
+                    .collect();
+                if let Some(covers) = ready.filter(|covers| !covers.is_empty()) {
+                    let (rows, index) = if featured {
+                        (ui.get_today(), index - len)
+                    } else {
+                        (rows.clone(), index)
+                    };
+                    if let Some(mut row) = rows.row_data(index) {
+                        row.covers = ModelRc::from(Rc::new(VecModel::from(covers)));
+                        rows.set_row_data(index, row);
+                    }
+                    continue;
+                }
+            }
             let _ = jobs.send(Job {
                 index: if featured { index - len } else { index },
                 featured,
@@ -367,8 +474,13 @@ impl State {
 fn worker(app: &Trial, fixture: Option<PathBuf>) -> mpsc::Sender<Job> {
     let weak = app.as_weak();
     let (tx, rx) = mpsc::channel::<Job>();
-    std::thread::spawn(move || {
-        for job in rx {
+    let rx = Arc::new(Mutex::new(rx));
+    for _ in 0..4 {
+        let (weak, rx, fixture) = (weak.clone(), rx.clone(), fixture.clone());
+        std::thread::spawn(move || loop {
+            let Ok(job) = rx.lock().unwrap().recv() else {
+                break;
+            };
             let mut buffers = Vec::new();
             for i in 0..job.count {
                 if buffers.len() == 3 || job.cancelled.load(Ordering::Relaxed) {
@@ -396,8 +508,8 @@ fn worker(app: &Trial, fixture: Option<PathBuf>) -> mpsc::Sender<Job> {
                     rows.set_row_data(job.index, row);
                 }
             });
-        }
-    });
+        });
+    }
     tx
 }
 
@@ -533,7 +645,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         let revision = {
             let mut view = state.borrow_mut();
             view.clear_visible();
-            view.entries.clear();
+            view.entries = Default::default();
             view.rows.clear();
             view.artist_order.clear();
             view.featured.clear();
@@ -569,7 +681,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         let Some(root) = root.clone() else {
             state
                 .borrow_mut()
-                .publish(&app, samples(area, safe_only), None);
+                .publish(&app, Arc::new(samples(area, safe_only)), None);
             app.set_places_loading(false);
             app.invoke_filter_places(app.get_place_filter());
             return;
@@ -577,22 +689,22 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         let weak = app.as_weak();
         let state = state.clone();
         let (tx, rx) = futures_channel::oneshot::channel();
-        let seed = state.borrow().seed;
+        let key = (root, area, safe_only, state.borrow().seed);
+        // Stay in the loading state: the earlier rows are only a picture of the
+        // index until the fresh read confirms them.
+        let earlier = remembered(&key);
+        if let Some(listing) = &earlier {
+            let mut view = state.borrow_mut();
+            view.publish(&app, listing.entries.clone(), listing.hub.as_deref());
+            drop(view);
+            app.invoke_filter_places(app.get_place_filter());
+        }
+        let earlier = earlier.map(|listing| listing.stamp);
         std::thread::spawn(move || {
-            let data = if area == 1 && !safe_only {
-                artist_data::load(&root, seed, &[]).ok()
-            } else {
-                None
-            };
-            let rows = if data.is_some() {
-                library::artist_groups(&root).map(entries)
-            } else {
-                catalog(&root, area, safe_only)
-            };
-            let _ = tx.send(rows.map(|rows| (rows, data)));
+            let _ = tx.send(read_listing(&key));
         });
         slint::spawn_local(async move {
-            let rows = rx.await.unwrap_or_else(|_| Err(String::new()));
+            let listing = rx.await.unwrap_or_else(|_| Err(String::new()));
             if state.borrow().revision != revision {
                 return;
             }
@@ -604,12 +716,21 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
             {
                 return;
             }
-            match rows {
-                Ok((groups, data)) => {
-                    state.borrow_mut().publish(&app, groups, data);
+            match listing {
+                Ok(listing) if earlier == Some(listing.stamp) => {}
+                Ok(listing) => {
+                    // A second publication is not a request for other picks.
+                    app.global::<ArtistHub>().set_today(Default::default());
+                    let mut view = state.borrow_mut();
+                    view.publish(&app, listing.entries, listing.hub.as_deref());
+                    drop(view);
                     app.invoke_filter_places(app.get_place_filter());
                 }
-                Err(_) => app.set_places_error(true),
+                Err(_) => {
+                    state.borrow_mut().clear_visible();
+                    app.set_places(Default::default());
+                    app.set_places_error(true);
+                }
             }
         })
         .unwrap();

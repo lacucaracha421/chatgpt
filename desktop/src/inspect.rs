@@ -348,12 +348,25 @@ pub fn bind(
             && index == app.get_facts_index()
             && !app.get_private_mode()
             && !app.get_safe_only();
+        // Moving to a neighbor keeps the earlier facts, inert, until the next
+        // ones arrive. Clearing them first made the whole dock collapse.
+        let hold = index >= 0
+            && index == app.get_facts_index()
+            && !app.get_facts_failed()
+            && (app.get_facts_owner() >= 0 || app.get_facts_held())
+            && !app.get_private_mode()
+            && !app.get_safe_only();
         if !same_item {
-            related::clear(&app, &group);
             app.set_copied(false);
-            app.set_creator_fields(Default::default());
             app.set_facts_owner(-1);
-            app.set_facts(Default::default());
+            app.set_facts_held(hold);
+            if hold {
+                related::suspend(&app, &group);
+            } else {
+                related::clear(&app, &group);
+                app.set_creator_fields(Default::default());
+                app.set_facts(Default::default());
+            }
         }
         app.set_facts_failed(false);
         if index < 0 || app.get_facts_index() != index {
@@ -362,6 +375,8 @@ pub fn bind(
         let id = match &items {
             Images::Sample(ids) => {
                 let id = ids[index as usize];
+                related::clear(&app, &group);
+                app.set_facts_held(false);
                 app.set_facts(present(sample(id)));
                 Related::sample(id).install(
                     &app,
@@ -393,8 +408,20 @@ pub fn bind(
         };
         let series = app.get_series_id().to_string();
         let filter = app.global::<crate::SeriesHub>().get_filter().to_string();
+        if hold && !same_item {
+            // A slow read must not leave another picture's facts on display.
+            let (weak, active, group) = (weak.clone(), active.clone(), group.clone());
+            Timer::single_shot(Duration::from_millis(400), move || {
+                let Some(app) = weak.upgrade() else { return };
+                if active(&app) && app.get_facts_owner() != index {
+                    related::clear(&app, &group);
+                    app.set_facts_held(false);
+                    app.set_facts(Default::default());
+                }
+            });
+        }
         // Coalesce repeated navigation while holding an arrow key.
-        Timer::single_shot(Duration::from_millis(65), move || {
+        Timer::single_shot(Duration::from_millis(40), move || {
             if !weak.upgrade().is_some_and(|app| active(&app)) {
                 return;
             }
@@ -445,6 +472,10 @@ pub fn bind(
                 };
                 if !active(&app) {
                     return;
+                }
+                if !same_item {
+                    related::clear(&app, &group);
+                    app.set_facts_held(false);
                 }
                 match result {
                     Ok(data) => {

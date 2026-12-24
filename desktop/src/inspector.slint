@@ -301,6 +301,7 @@ export component Inspector inherits Rectangle {
     callback classify(string,string);
     in property <bool> copied;
     in property <bool> pending;
+    in property <bool> held;
     in property <bool> failed;
     in property <[PostImage]> siblings;
     in property <[TagChip]> tags;
@@ -330,7 +331,8 @@ export component Inspector inherits Rectangle {
     private property <bool> show-record: true;
     private property <bool> show-post: true;
     private property <bool> full-source;
-    private property <bool> ready: selected && !masked && !pending && !failed;
+    private property <bool> blank: pending && !held;
+    private property <bool> ready: selected && !masked && !blank && !failed;
     private property <bool> show-edit: library && Metadata.editable;
     private property <bool> tag-editable: ready && show-edit && !multiple && detail.kind != "영상" && !Metadata.editing;
     private property <bool> has-source: ready && facts.source != "";
@@ -531,7 +533,7 @@ export component Inspector inherits Rectangle {
                             text:(link.estimates>0?"추정 · ":link.reference?"레퍼런스 · ":"")+link.place;
                             color:link.estimates>0?Graphite.ochre:Graphite.muted;font-size:Graphite.meta;overflow:elide;}
                         TouchArea {x:0px;width:parent.width - 94px;mouse-cursor:pointer;
-                            clicked=>{InspectorData.show-person(link.owner,link.id,link.extras);}}
+                            clicked=>{if !root.pending {InspectorData.show-person(link.owner,link.id,link.extras);}}}
                         if root.classification && (!link.reference || SeriesHub.editable): Action {
                             x:parent.width - 92px;y:9px;width:62px;height:32px;
                             label:link.reference?"편집":link.extras?"지정":"변경";
@@ -539,7 +541,7 @@ export component Inspector inherits Rectangle {
                             shortcut(e)=>{root.shortcut(e)}
                         }
                         Action {x:parent.width - 28px;y:9px;width:28px;height:32px;label:link.name+" 그림 모두 보기";
-                            icon-only:true;icon:"M6 3L11 8L6 13";trigger=>{InspectorData.show-person(link.owner,link.id,link.extras);}shortcut(e)=>{root.shortcut(e)}}
+                            icon-only:true;icon:"M6 3L11 8L6 13";trigger=>{if !root.pending {InspectorData.show-person(link.owner,link.id,link.extras);}}shortcut(e)=>{root.shortcut(e)}}
                     }
                     if !root.viewing: HorizontalLayout {
                         height:32px;spacing:6px;
@@ -562,7 +564,7 @@ export component Inspector inherits Rectangle {
                 artist := Text {
                     x: 0px; y: assignments.y + assignments.height + 8px;
                     width: parent.width - (root.show-edit ? 36px : 0px); height: max(22px, self.preferred-height);
-                    text: root.failed ? "정보 불러오기 실패" : root.pending ? "" :
+                    text: root.failed ? "정보 불러오기 실패" : root.blank ? "" :
                         root.facts.artist-name != "" ? root.facts.artist-name : root.has-artist && root.library ? "작가 미상" : root.detail.artist;
                     wrap: char-wrap; vertical-alignment: center; color: Graphite.ink; font-size: Graphite.body; font-weight: 620;
                 }
@@ -570,7 +572,7 @@ export component Inspector inherits Rectangle {
                     x: parent.width - self.width; y: artist.y - 3px; width: Graphite.tool-height; height: self.width;
                     icon-only: true; icon: "M3 10L11 2L14 5L6 13L2 14Z M9 4L12 7";
                     label: "출처 정보 편집"; active: Metadata.editing;
-                    busy: !root.ready || Metadata.editing || Metadata.saving;
+                    busy: !root.ready || root.pending || Metadata.editing || Metadata.saving;
                     trigger => { Metadata.begin(); }
                     shortcut(e) => { root.shortcut(e) }
                 }
@@ -596,7 +598,7 @@ export component Inspector inherits Rectangle {
                     }
                 }
                 divider := Rectangle {
-                    y: account.y + account.height + (root.has-artist || root.pending ? 47px : 19px);
+                    y: account.y + account.height + (root.has-artist || root.blank ? 47px : 19px);
                     height: 1px; background: Graphite.border;
                 }
                 Disclosure {
@@ -626,7 +628,7 @@ export component Inspector inherits Rectangle {
                         }
                         url := Text {
                             x: 64px; width: parent.width - self.x - (root.has-source ? 34px : 0px);
-                            text: root.has-source ? root.facts.source-label : root.pending ? "" : "—";
+                            text: root.has-source ? root.facts.source-label : root.blank ? "" : "—";
                             wrap: root.full-source ? TextWrap.char-wrap : TextWrap.no-wrap;
                             horizontal-alignment: right; vertical-alignment: center; overflow: elide; color: Graphite.ink; font-weight: 500;
                         }
@@ -655,7 +657,7 @@ export component Inspector inherits Rectangle {
                         y: collected.y + collected.height;
                         height: max(30px, links.preferred-height);
                         Text { x: 0px; y: 0px; width: 48px; height: 30px; text: "폴더"; font-size: Graphite.label; color: Graphite.muted; vertical-alignment: center; }
-                        if !root.pending && (!root.ready || root.facts.folder-paths.length == 0): Text {
+                        if !root.blank && (!root.ready || root.facts.folder-paths.length == 0): Text {
                             text: "—"; color: Graphite.ink; horizontal-alignment: right; vertical-alignment: center;
                         }
                         links := VerticalLayout {
@@ -663,7 +665,7 @@ export component Inspector inherits Rectangle {
                             for path[i] in root.facts.folder-paths: RelatedButton {
                                 height: max(30px, crumb.preferred-height + 10px);
                                 label: path + " 폴더로 이동";
-                                activate => { if root.ready { root.folder-page(root.facts.folder-ids[i], root.facts.folder-names[i]); } }
+                                activate => { if root.ready && !root.pending { root.folder-page(root.facts.folder-ids[i], root.facts.folder-names[i]); } }
                                 shortcut(e) => { root.shortcut(e) }
                                 reveal(y, h) => { root.reveal(y, h); }
                                 crumb := Text {
@@ -828,7 +830,7 @@ export component Inspector inherits Rectangle {
                         spacing:4px; padding-bottom:14px;
                         RelatedButton {
                             height:32px; label:work.name+" 상세 열기";
-                            activate => {root.open-work(work.id);}
+                            activate => {if !root.pending {root.open-work(work.id);}}
                             shortcut(e) => {root.shortcut(e)}
                             reveal(y,h) => {root.reveal(y,h);}
                             Text {width:parent.width - 22px; text:work.name; font-weight:600; color:Graphite.ink; overflow:elide; vertical-alignment:center;}

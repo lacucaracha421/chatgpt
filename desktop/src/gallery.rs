@@ -108,8 +108,16 @@ pub(crate) struct References {
 
 type FirstPaint = Vec<(usize, slint::SharedPixelBuffer<slint::Rgb8Pixel>)>;
 
-// Use the query worker for a short head start on the first two rows. Keep
-// the old grid on screen, never wait for all of a folder's thumbnails.
+// Tiles that can be in view right after a switch, for the current density.
+fn screenful(app: &Trial) -> usize {
+    let columns = app.get_columns().clamp(3, 12) as usize;
+    let tile = (app.get_grid_width() / columns as f32).max(80.);
+    let rows = (app.get_layout_height() / (tile * 0.9)).ceil().max(0.) as usize;
+    (columns * (rows + 1)).clamp(columns * 2, 120)
+}
+
+// Decode the first screen on the query worker while the old grid stays up, so
+// a switch shows finished tiles. A slow disk gives up after a few frames.
 fn first_paint(page: &library::Page, limit: usize, ready: &HashSet<PathBuf>) -> FirstPaint {
     if limit == 0 {
         return Vec::new();
@@ -125,7 +133,7 @@ fn first_paint(page: &library::Page, limit: usize, ready: &HashSet<PathBuf>) -> 
         .map(|(i, _)| i)
         .collect();
     loader::decode_batch(&source, &missing, || {
-        started.elapsed() >= Duration::from_millis(7)
+        started.elapsed() >= Duration::from_millis(60)
     })
 }
 
@@ -151,6 +159,9 @@ fn display(
                 old.read().unwrap().iter().map(|r| &r.thumbnail),
                 new.read().unwrap().iter().map(|r| &r.thumbnail),
             )),
+            (None, Images::Catalog(new)) if !initial.is_empty() => {
+                Some(model(vec![Default::default(); new.read().unwrap().len()]))
+            }
             _ => None,
         }
     } else {
@@ -618,7 +629,7 @@ pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
     app.invoke_request_folders();
 }
 
-fn bind_folders(app: &Trial, root: PathBuf) {
+fn bind_folders(app: &Trial, root: PathBuf, interactive: bool) {
     let pending = Arc::new(AtomicBool::new(false));
     let shown = Cell::new(false);
     let revision = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -705,6 +716,22 @@ fn bind_folders(app: &Trial, root: PathBuf) {
                 }
             });
             #[cfg(feature = "home-account")]
+            if interactive && !safe_only {
+                // Once the first screen has what it needs, read ahead for the
+                // slowest first visits: the artist index and series estimates.
+                static WARM: std::sync::Once = std::sync::Once::new();
+                let root = root.clone();
+                WARM.call_once(|| {
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(1500));
+                        places::warm(&root);
+                        if let Ok(root) = root.canonicalize() {
+                            app_lib::library::character_triage::warm(&root);
+                        }
+                    });
+                });
+            }
+            #[cfg(feature = "home-account")]
             if needs_counts {
                 let Some((mut reader, _guards)) = library::account_connection(&root) else {
                     return;
@@ -786,7 +813,7 @@ pub fn library_session(app: &Trial, root: PathBuf, interactive: bool) {
     super::home::attach(app, Some(root.clone()), None, references.clone(), writer);
     find::attach(app, Some(root.clone()), None);
     places::attach(app, Some(root.clone()), None);
-    bind_folders(app, root.clone());
+    bind_folders(app, root.clone(), interactive);
     app.invoke_request_folders();
     let weak = app.as_weak();
     let previous = Arc::new(Mutex::new(None));
@@ -826,33 +853,19 @@ pub fn library_session(app: &Trial, root: PathBuf, interactive: bool) {
         let epoch = app.get_preview_epoch();
         let mut ready = HashSet::new();
         let mut limit = 0;
-        if query.area == 0
-            && !app.get_keep_position()
-            && !app.get_private_mode()
-            && !app.get_post_mode()
-        {
+        if !app.get_keep_position() && !app.get_private_mode() && !app.get_post_mode() {
+            limit = screenful(&app);
             if let Some(Images::Catalog(items)) = previous.lock().unwrap().as_ref() {
-                limit = app.get_columns().clamp(3, 12) as usize * 2;
-                let start = app
-                    .get_days()
-                    .row_data(app.get_day() as usize)
-                    .map_or(0, |day| day.first as usize);
-                let previews = app.get_previews();
-                for (index, item) in items
-                    .read()
-                    .unwrap()
-                    .iter()
-                    .enumerate()
-                    .skip(start)
-                    .take(limit)
-                {
-                    if previews
-                        .row_data(index)
-                        .is_some_and(|img| img.size().width > 0)
-                    {
-                        ready.insert(item.thumbnail.clone());
-                    }
-                }
+                // Only the window around the current position holds pictures.
+                ready.extend(
+                    items
+                        .read()
+                        .unwrap()
+                        .iter()
+                        .zip(app.get_previews().iter())
+                        .filter(|(_, image)| image.size().width > 0)
+                        .map(|(item, _)| item.thumbnail.clone()),
+                );
             }
         }
         let series_total =

@@ -46,10 +46,15 @@ pub fn bind_filters(app: &Trial) {
 
 pub type Group = Rc<RefCell<Option<Images>>>;
 
-pub fn clear(app: &Trial, group: &Group) {
+/// End every action on the previous picture while its text stays in view.
+pub fn suspend(app: &Trial, group: &Group) {
     app.global::<crate::Metadata>()
         .invoke_tag_action("close".into(), Default::default());
     group.replace(None);
+}
+
+pub fn clear(app: &Trial, group: &Group) {
+    suspend(app, group);
     app.set_siblings(Default::default());
     app.set_tags(Default::default());
     app.set_related_failed(false);

@@ -795,6 +795,8 @@ export component Trial inherits Window {
     }
     in property <Facts> facts;
     in property <int> facts-owner: -1;
+    // The dock still shows the previous picture's facts while the next load.
+    in property <bool> facts-held;
     in property <bool> facts-failed;
     in property <bool> copied;
     out property <int> facts-index: !Archive.opened && !comics-open && !works-open && !home-open && info-open && reveal-info && !loading ? info-index : -1;
@@ -2040,7 +2042,7 @@ export component Trial inherits Window {
         oldest: root.oldest; private-mode: root.private-mode; loading: root.loading;
         info-open: root.info-open; menu-open: root.options-open; expanded: root.maximized;
         area: root.area; overview: root.overview-open;
-        count: root.places-loading || root.places-error ? -1 : root.places.length;
+        count: (root.places-loading && root.places.length == 0) || root.places-error ? -1 : root.places.length;
         back => { if root.area == 4 {root.show-home(root.group-id);} else {root.navigate-back();} }
         global-search => {root.open-find();}
         folder: root.private-mode ? "" : root.overview-open && root.area == 1 ? ArtistHub.title : root.indexed || root.area == 4 ? root.group-name : root.folder-name;
@@ -2544,7 +2546,7 @@ export component Trial inherits Window {
         location: root.in-series && !SeriesHub.at-root ? SeriesHub.current.name : root.indexed ? root.group-name : root.folder-name!="" ? root.folder-name : "모든 에셋";
         path-label: root.in-series && !SeriesHub.at-root ? root.folder-name+(SeriesHub.group-name!="" && SeriesHub.current.kind!="group"?" › "+SeriesHub.group-name:"") : root.folder-id!=""?"모든 에셋":"";
         loaded:root.total;total:root.shown-total;position:root.info-index;shelf:series-shelf.visible;
-        asset-key:root.reveal-info && root.facts-owner==root.info-index ? root.facts.class-asset : "";
+        asset-key:!root.reveal-info ? "" : root.facts-owner==root.info-index ? root.facts.class-asset : root.facts-held ? AssetActions.asset-id(root.info-index) : "";
         walk(d)=>{let i=root.info-index+d;if i>=0 && i<root.total {root.info-target=-1;root.choose(i,false,false);keys.focus();}}
         preview:root.reveal-info ? root.previews[root.info-index] : root.peek-image;
         move-folder=>{root.asset-command("folder-move",root.multi-info ? -1 : root.info-index);}
@@ -2579,6 +2581,7 @@ export component Trial inherits Window {
         privacy => { root.toggle-privacy(); }
         dismiss => { root.navigate-back(); }
         pending: root.facts-index != root.facts-owner;
+        held: root.facts-held;
         failed: root.facts-failed;
         copied: root.copied;
         copy-source => { root.copy-source(); }

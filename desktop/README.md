@@ -401,6 +401,11 @@ Set `LAKOMICS_CHECK_WORK_COVERS` to comma-separated collection IDs for
 `--library-check` to decode specific covers at the new-volume shelf size.
 It prints the dimensions without logging the titles or IDs.
 
+Set `LAKOMICS_BENCH_LOAD=1` with `--library-check` to time loading only:
+blank tiles and the time until none are blank for start, scrolling and folder
+switches, then the reads behind the side panels. It is read-only and quits
+when finished. Compare two builds only with the same optimization level.
+
 Set `LAKOMICS_CHECK_MANGA=1` for the full build's hidden `--library-check`
 to exercise the installed catalog, saved works and local series. It uses
 only existing thumbnails and prints aggregate results. Also set
