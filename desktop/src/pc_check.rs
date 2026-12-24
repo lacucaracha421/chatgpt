@@ -1061,6 +1061,26 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     })
     .await;
     assert_eq!(app.get_total(), 2, "{}", actions.get_problem());
+    // Deleting from the viewer moves on, and undo brings the same image back.
+    app.invoke_open_at(0);
+    press(app, Key::Delete);
+    wait_for(app, "viewer trash", || {
+        !actions.get_busy() && app.get_current() == 1
+    })
+    .await;
+    assert_eq!(actions.get_undo_ids().row_count(), 1);
+    delay(300).await;
+    capture(app, &folder.join("viewer-trash.jpg"));
+    actions.invoke_undo();
+    wait_for(app, "viewer trash undo", || {
+        !actions.get_busy() && app.get_current() == 0
+    })
+    .await;
+    app.invoke_close_viewer();
+    wait_for(app, "gallery after viewer trash", || {
+        !app.get_loading() && app.get_current() < 0 && app.get_total() == 2
+    })
+    .await;
     let before = actions.invoke_asset_id(0);
     let incoming = actions.invoke_asset_id(1);
     db.execute("INSERT INTO similarity_reviews(id,existing_asset_id,candidate_asset_id,distance,fingerprint_kind,review_kind,status,created_at) VALUES('r',?1,?2,12,'pdq-v1','historical','open','2026-12-16T00:00:00Z')",[before.as_str(),incoming.as_str()]).unwrap();

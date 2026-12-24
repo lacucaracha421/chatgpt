@@ -44,6 +44,7 @@ export global Classification {
         if writing || Promotion.saving {return;}
         if Promotion.layer!="" {Promotion.back();}
         else if overlay!="" {overlay=overlay=="merge-group"?"merge":"";}
+        else if Promotion.open && !Promotion.done && !Promotion.leaving && Promotion.unsaved() {Promotion.layer="discard";}
         else {run("close",-1);}
     }
 }
@@ -318,7 +319,7 @@ export component ClassificationDialog inherits Rectangle {
             MoveReview {width:min(parent.width - 24px,470px);height:244px;}
         }
         if root.profile && Promotion.layer=="tile":TileMenu {}
-        if root.profile && Promotion.layer!="" && Promotion.layer!="tile":Sheet {privacy=>{root.privacy();}}
+        if (root.profile || Promotion.layer=="discard") && Promotion.layer!="" && Promotion.layer!="tile":Sheet {privacy=>{root.privacy();}}
         if Classification.writing:TouchArea {scroll-event(_)=>{return accept;}}
     }
 }

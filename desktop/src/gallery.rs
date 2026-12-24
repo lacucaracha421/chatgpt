@@ -392,7 +392,8 @@ fn bind_tail(app: &Trial, root: PathBuf, items: layout::Catalog, query: Query) {
             if !page.more {
                 app.set_matching_count(app.get_total());
             }
-            if app.get_pending_next() && app.get_current() == start - 1 && app.get_total() > start {
+            // The viewer may wait on an earlier item when the ones after it went to Trash.
+            if app.get_pending_next() && app.get_current() >= 0 && app.get_total() > start {
                 app.invoke_open_at(start);
             }
             app.set_pending_next(false);

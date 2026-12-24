@@ -3,6 +3,7 @@ export component Filmstrip inherits Rectangle {
     in property <int> current: -1;
     in property <int> total;
     in property <[int]> order;
+    in property <[bool]> removed;
     pure function page-index(position: int) -> int {
         if (position < 0 || position >= total) { return -1; }
         return order.length > 0 ? order[position] : position;
@@ -66,11 +67,12 @@ export component Filmstrip inherits Rectangle {
             private property <bool> video: root.video-lengths[asset-index] != "";
             private property <bool> masked: root.private-mode || asset-index == root.masked-index;
             private property <bool> active: index == root.neighbor(root.shift);
+            private property <bool> gone: root.removed[asset-index];
             width: root.item-width(index);
             border-radius: Graphite.tile-radius;
             clip: true;
             background: Graphite.panel;
-            opacity: active ? 1 : hit.pressed ? 0.95 : hit.has-hover ? 0.8 : 0.5;
+            opacity: gone ? 0.15 : active ? 1 : hit.pressed ? 0.95 : hit.has-hover ? 0.8 : 0.5;
             if !masked && asset-index >= 0 && asset-index < root.previews.length: Image {
                 width: parent.width; height: parent.height;
                 source: root.previews[parent.asset-index]; image-fit: contain;
@@ -115,7 +117,7 @@ export component Filmstrip inherits Rectangle {
                 }
                 clicked => { if !moved-rail { root.open(parent.index); } }
                 accessible-role: button;
-                accessible-label: (parent.masked ? "비공개" : parent.video ? "영상" : "이미지") + " " + (parent.index + 1);
+                accessible-label: (parent.masked ? "비공개" : parent.video ? "영상" : "이미지") + " " + (parent.index + 1) + (parent.gone ? " · 휴지통" : "");
                 accessible-item-selectable: true;
                 accessible-item-selected: parent.active;
                 accessible-action-default => { root.open(parent.index); }

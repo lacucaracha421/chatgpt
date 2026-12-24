@@ -10,7 +10,6 @@ import type { ImageSimilarityScan, LibraryGateway, SimilarityDecision, Similarit
 import { useGraphite } from "../layout/AppShell";
 import { ViewToolbar } from "../layout/ViewToolbar";
 import { useAssetMask, usePrivacy } from "../privacy/PrivacyContext";
-import { Badge } from "../shared/ui/Badge";
 import { Button } from "../shared/ui/Button";
 import { EmptyState } from "../shared/ui/EmptyState";
 import { SegmentedControl } from "../shared/ui/SegmentedControl";
@@ -34,7 +33,7 @@ type Props = {
 const NO_VIDEO_SELECTION: string[] = [];
 const REVIEW_MODES = [{ value: "image", label: "이미지" }, { value: "video", label: "영상" }] as const;
 const INCOMING_EFFECTS: Record<SimilarityDecision, string | null> = {
-  keep_existing: "새 이미지 영구 삭제",
+  keep_existing: "새 이미지 휴지통 이동",
   replace_existing: "기존 이미지 휴지통 이동",
   keep_both: null,
 };
@@ -243,7 +242,7 @@ function ImageSimilarityReviewBrowser({ gateway, onCountChange, onClose, modeTab
           return <div key={choice.decision} className="similarity-review__choice">
             {effect && <span id={id} className="similarity-review__effect">
               {primary && <span className="sr-only">권장. </span>}
-              {choice.decision === "keep_existing" ? <Badge variant="danger">{effect}</Badge> : effect}
+              {effect}
             </span>}
             <Button variant={primary ? "primary" : "secondary"} aria-description={primary ? "권장" : undefined}
               aria-describedby={effect ? id : undefined} disabled={pending || loading || !!staged}

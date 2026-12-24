@@ -33,6 +33,7 @@ pub(super) struct Draft {
     pub target: Value,
     pub session: i32,
     pub requested: HashSet<String>,
+    start: Value,
 }
 
 impl Draft {
@@ -119,6 +120,9 @@ impl Draft {
             self.suggest(ui);
         }
         self.sync(ui);
+        if initial {
+            self.start = self.entered(ui);
+        }
         ui.set_ready(true);
         Ok(())
     }
@@ -300,29 +304,23 @@ impl Draft {
         }
         false
     }
-    pub fn modified(&self, ui: &Promotion) -> bool {
-        let before = &self.info["before"];
-        let group = self
-            .groups
-            .get(ui.get_group_index() as usize)
-            .map(String::as_str);
-        let cover = self
-            .ids
-            .get(ui.get_cover() as usize)
-            .map_or("", String::as_str);
-        ui.get_added() != 0
-            || ui.get_removed() != 0
-            || ui.get_name().as_str() != text(before, "displayName")
-            || ui.get_description().as_str() != text(before, "description")
-            || ui.get_recognize() != (before["enabled"] == true)
-            || !ui.get_new_group().is_empty()
-            || group != Some(text(before, "groupId"))
-            || cover != text(before, "thumbnailAssetId")
-            || ui.get_tiles().iter().enumerate().any(|(i, t)| {
-                let id = &self.ids[i];
-                t.checked != list(before, "references").iter().any(|r| r == id)
-                    || self.regions.get(id) != before["regions"].get(id)
-            })
+    /// Everything the user can change, to compare with the form as it first loaded.
+    fn entered(&self, ui: &Promotion) -> Value {
+        json!([
+            ui.get_name().trim(),
+            ui.get_description().as_str(),
+            ui.get_recognize(),
+            self.series,
+            self.groups.get(ui.get_group_index() as usize),
+            ui.get_new_group().as_str(),
+            self.ids.get(ui.get_cover() as usize),
+            self.ids,
+            ui.get_tiles().iter().map(|t| t.checked).collect::<Vec<_>>(),
+            self.regions,
+        ])
+    }
+    pub fn unsaved(&self, ui: &Promotion) -> bool {
+        self.entered(ui) != self.start
     }
     pub fn payload(&self, ui: &Promotion) -> Result<Value, &'static str> {
         let name = ui.get_name();

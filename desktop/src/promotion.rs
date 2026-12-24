@@ -126,6 +126,7 @@ impl Dialog {
         ui.set_description_input(Default::default());
         ui.set_recognize(true);
         ui.set_editing(false);
+        ui.set_leaving(false);
         ui.set_added(0);
         ui.set_removed(0);
         ui.set_problem(Default::default());
@@ -526,7 +527,7 @@ impl Dialog {
         let idx = i as usize;
         match op {
             "manage" if ui.get_editing() => {
-                if draft.modified(&ui) {
+                if draft.unsaved(&ui) {
                     ui.set_problem("변경 사항을 저장하거나 취소한 후 고급 관리를 여십시오.".into());
                     return;
                 }
@@ -816,6 +817,12 @@ pub fn attach(
             name.to_string(),
             false,
         );
+    });
+    let (weak, d) = (app.as_weak(), owner.clone());
+    ui.on_unsaved(move || {
+        let app = weak.unwrap();
+        let ui = app.global::<Promotion>();
+        ui.get_ready() && d.draft.borrow().unsaved(&ui)
     });
     let (weak, d) = (app.as_weak(), owner.clone());
     ui.on_reset_form(move || d.clear(&weak.unwrap()));

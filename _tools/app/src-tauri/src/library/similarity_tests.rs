@@ -16,7 +16,7 @@
         },
         Library,
     };
-    use super::{perceptual_hash_from_file, set_after_review_resolving_hook};
+    use super::perceptual_hash_from_file;
 
     #[derive(Clone, Copy)]
     enum StripeDirection {
@@ -993,7 +993,7 @@
     }
 
     #[test]
-    fn keep_existing_removes_only_the_managed_candidate() {
+    fn keep_existing_trashes_the_new_image_and_a_restore_brings_it_back() {
         let fixture = review_fixture();
 
         fixture
@@ -1005,36 +1005,46 @@
             .unwrap();
 
         assert_eq!(fixture.status(&fixture.existing_id), "normal");
-        assert!(!fixture.asset_exists(&fixture.candidate_id));
-        assert!(!fixture.candidate_asset_path.exists());
-        assert!(!fixture.candidate_thumbnail_path.exists());
+        assert_eq!(fixture.status(&fixture.candidate_id), "trash");
+        assert!(fixture.candidate_asset_path.exists());
+        assert!(fixture.candidate_thumbnail_path.exists());
         assert_eq!(
-            fixture
-                .library
-                .list_similarity_reviews(None, 20)
-                .unwrap()
-                .total_count,
-            0
+            fixture.review_state(&fixture.review_id),
+            ("resolved".into(), Some("keep_existing".into()))
         );
+
+        fixture
+            .library
+            .restore_assets(std::slice::from_ref(&fixture.candidate_id))
+            .unwrap();
+        assert_eq!(fixture.status(&fixture.candidate_id), "normal");
+        // The image never reached the server, so the restore must have an upload to resume.
+        let uploads: i64 = fixture
+            .library
+            .connection()
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM cloud_sync_queue WHERE entity_type='asset'
+                 AND entity_id=?1 AND operation='upsert' AND status='pending'",
+                [&fixture.candidate_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(uploads, 1);
     }
 
     #[test]
-    fn keep_existing_resumes_file_cleanup_after_reopen() {
+    fn a_removal_started_by_an_older_version_finishes_after_reopen() {
         let fixture = review_fixture();
-        set_after_review_resolving_hook(|| {
-            Err(LibraryError::WriteAsset {
-                path: PathBuf::from("simulated"),
-                source: std::io::Error::other("simulated interruption"),
-            })
-        });
-        let error = fixture
+        fixture
             .library
-            .decide_similarity_review(SimilarityDecisionRequest {
-                review_id: fixture.review_id.clone(),
-                decision: SimilarityDecision::KeepExisting,
-            })
-            .unwrap_err();
-        assert!(matches!(error, LibraryError::WriteAsset { .. }));
+            .connection()
+            .unwrap()
+            .execute(
+                "UPDATE similarity_reviews SET status='resolving', decision='keep_existing' WHERE id=?1",
+                [&fixture.review_id],
+            )
+            .unwrap();
 
         let root = fixture.library.root().to_path_buf();
         drop(fixture.library);

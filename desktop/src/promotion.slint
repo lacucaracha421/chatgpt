@@ -14,6 +14,13 @@ export global Promotion {
     callback reset-form();
     callback update-groups(string);
     callback managed-back();
+    // Closing drops the form, so ask once when something was filled in or changed.
+    callback unsaved() -> bool;
+    in-out property <bool> leaving;
+    public function discard() {
+        layer="";leaving=true;
+        if embedded {managed-back();} else {close();}
+    }
     out property <bool> proposing:Organizer.mode=="preview";
     public function enlarge(index:int) {
         if proposing {Organizer.run("inspect",index);Organizer.enlarged=true;}
@@ -82,7 +89,9 @@ export global Promotion {
         if proposing {Organizer.close();return;}
         if saving {return;}
         if layer=="" && embedded {managed-back();}
-        else if layer=="" {close();}
+        else if layer=="" {
+            if !done && unsaved() {problem="";layer="discard";} else {close();}
+        }
         else if !busy {layer="";problem="";}
     }
 }
@@ -365,7 +374,7 @@ export component Sheet inherits Rectangle {
         if root.layer!="zoom":Copy {
             x:20px;y:12px;height:34px;width:parent.width - 88px;font-weight:600;color:Graphite.ink;
             text:root.layer=="images"?Promotion.series-name+"  ·  이미지 추가":root.menu?(root.layer=="series"?"시리즈 선택":"그룹 선택"):
-                root.layer=="description"?"캐릭터 설명":root.layer=="new-group"?"새 그룹 만들기":Promotion.replacing-count>0?"새 캐릭터로 이동":"시리즈로 이미지 이동";
+                root.layer=="description"?"캐릭터 설명":root.layer=="discard"?"저장하지 않고 닫기":root.layer=="new-group"?"새 그룹 만들기":Promotion.replacing-count>0?"새 캐릭터로 이동":"시리즈로 이미지 이동";
         }
         if root.menu:Tool {x:parent.width - 54px;y:12px;width:34px;label:"닫기";icon-only:true;
             icon:"M3 3L13 13 M3 13L13 3";trigger=>{Promotion.back();}}
@@ -391,6 +400,10 @@ export component Sheet inherits Rectangle {
                     if e.text==Key.F8 {root.privacy();return accept;}return reject;}
             }
         }
+        if root.layer=="discard":Copy {
+            x:20px;y:54px;width:parent.width - 40px;height:64px;wrap:word-wrap;
+            text:Promotion.editing?"변경한 내용이 저장되지 않았습니다.":"작성 중인 새 캐릭터가 저장되지 않았습니다.";
+        }
         if root.layer=="move":Rectangle {
             x:20px;y:52px;width:parent.width - 40px;height:98px;
             if Promotion.replacing-count>0:Copy {x:0px;y:0px;width:parent.width;height:24px;color:Graphite.ink;
@@ -401,11 +414,12 @@ export component Sheet inherits Rectangle {
         }
         if !root.menu && root.layer!="zoom":Rectangle {
             if root.layer!="move":Copy {x:20px;y:parent.height - 110px;height:36px;width:parent.width - 40px;color:Graphite.danger;text:Promotion.problem;}
-            Tool {x:parent.width - 248px;y:parent.height - 54px;width:80px;label:"취소";trigger=>{Promotion.back();}}
+            Tool {x:parent.width - 248px;y:parent.height - 54px;width:80px;label:root.layer=="discard"?"계속 작성":"취소";trigger=>{Promotion.back();}}
             Primary {x:parent.width - 160px;y:parent.height - 54px;width:140px;
-                label:root.layer=="description"?"적용":root.layer=="images"?Promotion.adding+"장 추가":root.layer=="move"?(Promotion.replacing-count>0?"만들고 옮기기":"이동 후 만들기"):"그룹 지정";
+                label:root.layer=="description"?"적용":root.layer=="discard"?"저장하지 않고 닫기":root.layer=="images"?Promotion.adding+"장 추가":root.layer=="move"?(Promotion.replacing-count>0?"만들고 옮기기":"이동 후 만들기"):"그룹 지정";
                 enabled:root.layer=="images"?Promotion.adding>0:root.layer!="new-group" || Promotion.group-input!="";
-                trigger=>{if root.layer=="description" {Promotion.description=Promotion.description-input;Promotion.back();}
+                trigger=>{if root.layer=="discard" {Promotion.discard();}
+                    else if root.layer=="description" {Promotion.description=Promotion.description-input;Promotion.back();}
                     else {Promotion.run(root.layer=="images"?"append":root.layer=="move"?"submit":"new-group",-1);}}}
         }
     }

@@ -251,9 +251,7 @@ impl Library {
             "resolving" => return Err(LibraryError::SimilarityReviewConflict),
             "open" => match request.decision {
                 SimilarityDecision::KeepExisting => {
-                    self.begin_keep_existing(&request.review_id, &review)?;
-                    run_after_review_resolving_hook()?;
-                    self.finish_keep_existing(&request.review_id, &review)?;
+                    self.resolve_keep_existing(&request.review_id, &review)?;
                 }
                 SimilarityDecision::ReplaceExisting => {
                     self.resolve_replace_existing(&request.review_id, &review)?;
@@ -498,29 +496,35 @@ impl Library {
         Ok(())
     }
 
-    fn begin_keep_existing(
+    /// The new image goes to Library Trash like every other rejected image, so a wrong
+    /// choice can be restored. The upload it never had is queued now: replication skips
+    /// a trashed Asset, and resumes with this row if the user restores it.
+    fn resolve_keep_existing(
         &self,
         review_id: &str,
         review: &StoredReview,
     ) -> Result<(), LibraryError> {
         let (existing_id, candidate_id) = open_review_asset_ids(review)?;
+        let now = chrono::Utc::now().to_rfc3339();
         let mut connection = self.connection()?;
         let transaction = connection.transaction()?;
         verify_asset_status(&transaction, existing_id, "normal")?;
         verify_asset_status(&transaction, candidate_id, "review")?;
-        let changed = transaction.execute(
-            "UPDATE similarity_reviews
-             SET status = 'resolving', decision = 'keep_existing'
-             WHERE id = ?1 AND status = 'open'",
-            [review_id],
+        super::trash::update_trash_status_in_transaction(
+            &transaction,
+            &[candidate_id.to_owned()],
+            "review",
+            "trash",
+            Some(&now),
         )?;
-        if changed != 1 {
-            return Err(LibraryError::SimilarityReviewConflict);
-        }
+        crate::cloud::queue::enqueue_asset_upsert(&transaction, candidate_id, &now)?;
+        resolve_review(&transaction, review_id, "keep_existing")?;
         transaction.commit()?;
         Ok(())
     }
 
+    /// Finish a permanent removal that an older version had started before it stopped.
+    /// Its files may already be gone, so it cannot become a Library Trash item.
     fn finish_keep_existing(
         &self,
         review_id: &str,
@@ -1470,33 +1474,6 @@ pub(crate) fn release_incoming_reviews_without_existing(
         resolve_review(connection, review_id, "keep_both")?;
     }
     Ok(stranded.len())
-}
-
-#[cfg(test)]
-type AfterReviewResolvingHook = Box<dyn FnOnce() -> Result<(), LibraryError>>;
-
-#[cfg(test)]
-thread_local! {
-    static AFTER_REVIEW_RESOLVING_HOOK: std::cell::RefCell<Option<AfterReviewResolvingHook>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-#[cfg(test)]
-fn set_after_review_resolving_hook(hook: impl FnOnce() -> Result<(), LibraryError> + 'static) {
-    AFTER_REVIEW_RESOLVING_HOOK.with(|stored| *stored.borrow_mut() = Some(Box::new(hook)));
-}
-
-#[cfg(test)]
-fn run_after_review_resolving_hook() -> Result<(), LibraryError> {
-    AFTER_REVIEW_RESOLVING_HOOK.with(|stored| {
-        let hook = stored.borrow_mut().take();
-        hook.map_or(Ok(()), |hook| hook())
-    })
-}
-
-#[cfg(not(test))]
-fn run_after_review_resolving_hook() -> Result<(), LibraryError> {
-    Ok(())
 }
 
 pub(crate) fn perceptual_hash_from_file(file: File) -> Result<PerceptualHashResult, LibraryError> {

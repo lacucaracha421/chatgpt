@@ -37,6 +37,7 @@ fn links(items: &Images, rows: ModelRc<i32>) -> Vec<String> {
 pub fn bind(app: &Trial, items: Images) {
     crate::viewer_actions::bind(app, items.clone());
     let ui = app.global::<AssetActions>();
+    ui.set_gone(Default::default());
     let source = items.clone();
     ui.on_asset_id(move |i| match &source {
         Images::Sample(_) => SharedString::default(),
@@ -177,6 +178,42 @@ impl Picker {
 }
 
 type Shared = Rc<RefCell<Picker>>;
+
+/// The next position, in one direction, whose item is still in the page.
+/// Runs past an end as -1 or `total`, like a plain step would.
+fn kept(gone: &ModelRc<bool>, from: i32, step: i32, order: &ModelRc<i32>, total: i32) -> i32 {
+    let mut at = from;
+    while (0..total).contains(&at) {
+        let row = order.row_data(at as usize).unwrap_or(at);
+        if gone.row_data(row as usize) != Some(true) {
+            break;
+        }
+        at += step.signum();
+    }
+    at
+}
+
+/// Mark items the viewer trashed (or got back). Returns the first page index changed.
+fn mark_gone(app: &Trial, ids: &[String], value: bool) -> Option<i32> {
+    let ui = app.global::<AssetActions>();
+    let mut gone: Vec<_> = ui.get_gone().iter().collect();
+    let total = app.get_total().max(0) as usize;
+    gone.resize(total.max(gone.len()), false);
+    let mut first = None;
+    for (i, slot) in gone.iter_mut().enumerate() {
+        if *slot != value
+            && ids
+                .iter()
+                .any(|id| *id == ui.invoke_asset_id(i as i32).as_str())
+        {
+            *slot = value;
+            first.get_or_insert(i as i32);
+        }
+    }
+    ui.set_gone(ModelRc::new(VecModel::from(gone)));
+    first
+}
+
 fn dismiss(app: &Trial, state: &Shared) {
     let ui = app.global::<AssetActions>();
     if ui.get_saving() {
@@ -339,19 +376,32 @@ impl Library {
                         };
                         let n = ui.get_count();
                         let undoing = state.borrow().undoing;
+                        let ids = state.borrow().ids.clone();
                         let trashed = if op == "trash" {
-                            state.borrow().ids.clone()
+                            ids.clone()
                         } else {
                             Vec::new()
                         };
                         dismiss(&app, &state);
                         app.set_folders_ready(false);
                         app.invoke_request_counts();
-                        if op == "trash" && app.get_current() >= 0 {
-                            app.invoke_close_viewer();
-                        }
-                        if app.get_current() >= 0 {
-                            if matches!(op.as_str(), "like" | "unlike") {
+                        if app.get_current() >= 0 && matches!(op.as_str(), "trash" | "restore") {
+                            // The page is reloaded when the viewer closes.
+                            app.set_pending_refresh(true);
+                            let changed = mark_gone(&app, &ids, op == "trash");
+                            if op == "trash" {
+                                app.invoke_pass_removed();
+                            } else if let Some(i) = changed {
+                                let place = app
+                                    .get_viewing_marked()
+                                    .then(|| app.get_marked_indices().iter().position(|n| n == i))
+                                    .flatten();
+                                app.invoke_go_to_position(place.map_or(i, |n| n as i32));
+                            }
+                        } else if app.get_current() >= 0 {
+                            if undoing {
+                                app.set_pending_refresh(true);
+                            } else if matches!(op.as_str(), "like" | "unlike") {
                                 if app.get_favorite()
                                     || app.get_sort_mode() == 2
                                     || app.get_post_mode()
@@ -597,6 +647,17 @@ pub fn attach(
     editing::attach(app, library.clone());
     management::attach(app, library.clone());
     series::attach(app, library.clone(), references);
+    let weak = app.as_weak();
+    app.global::<AssetActions>()
+        .on_kept(move |from, step, order, total| {
+            kept(
+                &weak.unwrap().global::<AssetActions>().get_gone(),
+                from,
+                step,
+                &order,
+                total,
+            )
+        });
     let state = Shared::default();
     transfer::attach(app, library.clone(), state.clone());
     picker::attach(app, state.clone(), library.clone());
@@ -687,7 +748,7 @@ pub fn attach(
         if app.get_private_mode()
             || !app.get_allow_asset_edit()
             || app.get_loading()
-            || app.get_current() >= 0
+            || (app.get_current() >= 0 && ui.get_undo_ids().row_count() == 0)
             || !ui.get_op().is_empty()
         {
             return;

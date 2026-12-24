@@ -235,8 +235,8 @@ export component SimilarityPanel inherits Rectangle {
         for choice[i] in ["keep_existing","replace_existing","keep_both"]: Rectangle {
             visible:Similarity.editable; x:parent.width/2+(i - 1.5)*footer.stride; width:footer.stride;
             if !Similarity.historical && i<2: Text {
-                y:29px;height:20px;text:i==0 ? "새 이미지 영구 삭제" : "기존 이미지 휴지통 이동";
-                color:i==0 ? Graphite.danger : Graphite.muted; font-size:Graphite.meta;vertical-alignment:center;horizontal-alignment:center;
+                y:29px;height:20px;text:i==0 ? "새 이미지 휴지통 이동" : "기존 이미지 휴지통 이동";
+                color:Graphite.muted; font-size:Graphite.meta;vertical-alignment:center;horizontal-alignment:center;
             }
             Action {
                 x:4px;y:54px;width:parent.width - 8px;height:34px;active:Similarity.recommended==i+1;

@@ -121,6 +121,7 @@ component ViewerEdge inherits TouchArea {
 export component ViewerControls inherits Rectangle {
     in property <int> current: -1;
     in property <[int]> order;
+    in property <[bool]> removed;
     in property <int> total;
     in property <bool> has-more;
     in property <int> matching;
@@ -305,7 +306,7 @@ export component ViewerControls inherits Rectangle {
             opacity: root.strip-visible ? 1 : 0;
             animate opacity { duration: root.reduced-motion ? 0ms : 200ms; easing: ease-out; }
             y: stage.height - self.height; height: 152px; width: stage.width;
-            current: root.current; total: root.total; previews: root.previews; order: root.order;
+            current: root.current; total: root.total; previews: root.previews; order: root.order; removed: root.removed;
             private-mode: root.private-mode; masked-index: root.masked-index; video-lengths: root.video-lengths;
             open(index) => { root.open(index); }
         }

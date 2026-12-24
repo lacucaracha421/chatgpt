@@ -236,7 +236,7 @@ component ReviewOverview inherits Rectangle {
             border-radius:Graphite.control-radius;background:Graphite.surface;
             border-width:1px;border-color:Graphite.border;
             for tab[t] in [
-                {mode:"overview", label:"자동 분류 확인 " + Organizer.total, active:root.is-overview},
+                {mode:"overview", label:"자동 분류 확인" + (Organizer.total>0 ? " " + Organizer.total : ""), active:root.is-overview},
                 {mode:"suggest", label:"캐릭터 제안 " + Organizer.suggest-count, active:root.is-suggest || root.is-ignored}
             ]: Rectangle {
                 x:2px + t*135px;y:2px;width:135px;height:28px;
@@ -472,7 +472,7 @@ component ReviewOverview inherits Rectangle {
             }
         }
     }
-    if !Organizer.busy && Organizer.sections.length==0 && Organizer.problem=="":Text {
+    if root.is-overview && !Organizer.busy && Organizer.sections.length==0 && Organizer.problem=="":Text {
         x:root.rail;width:parent.width - self.x;vertical-alignment:center;horizontal-alignment:center;text:Organizer.warning!=""?"확인 목록 일부 불러오기 실패":"확인할 항목 없음";color:Graphite.muted;}
     Text {x:root.rail;y:parent.height - 32px;height:32px;width:parent.width - self.x;vertical-alignment:center;horizontal-alignment:center;
         text:Organizer.problem!=""?Organizer.problem:progress.shown?"확인 목록 불러오는 중…":Organizer.warning;

@@ -1243,16 +1243,29 @@ export component Trial inherits Window {
         open-at(marked-indices[0]);
     }
     public function go-to-position(position: int) {
-        if position == total && current == total - 1 && can-extend {
+        let target = AssetActions.gone.length == 0 ? position : AssetActions.kept(position,
+            position < viewer-position ? -1 : 1, subset-position >= 0 ? marked-indices : [], viewer-total);
+        if target == total && can-extend && (current == total - 1 || AssetActions.gone.length > 0) {
             pending-next = true;
             load-more();
             return;
         }
-        let index = page-index(position);
+        let index = page-index(target);
         if (index < 0) {return;}
-        if (subset-position >= 0) { subset-position = position; }
+        if (subset-position >= 0) { subset-position = target; }
         open-at(index);
     }
+    // Leave an item that was just moved to Trash without leaving the viewer.
+    public function pass-removed() {
+        let order = subset-position >= 0 ? marked-indices : [];
+        let next = AssetActions.kept(viewer-position, 1, order, viewer-total);
+        if next < viewer-total || (subset-position < 0 && can-extend) {go-to-position(next);}
+        else {
+            let back = AssetActions.kept(viewer-position, -1, order, viewer-total);
+            if back >= 0 {go-to-position(back);} else {close-viewer();}
+        }
+    }
+    out property <bool> viewing-marked: subset-position >= 0;
     in-out property <int> current: -1;
     in-out property <float> zoom: 1;
     in property <image> original;
@@ -1757,6 +1770,13 @@ export component Trial inherits Window {
                 if (event.text == Key.RightArrow) { root.go-to-position(root.viewer-position + 1); return accept; }
                 if (event.text == Key.LeftArrow) { root.go-to-position(root.viewer-position - 1); return accept; }
                 if (root.hidden-item) { return reject; }
+                if root.allow-asset-edit && !root.post-mode && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta {
+                    if event.text == Key.Delete {root.asset-command("trash",root.current); return accept;}
+                    if event.text == "f" || event.text == "F" {
+                        root.asset-command(root.likes[root.current] ? "unlike" : "like",root.current);
+                        return accept;
+                    }
+                }
                 if !event.modifiers.control && (event.text == "t" || event.text == "T") {viewer.toggle-text(); return accept;}
                 if (!root.library && event.text == Key.F2) { viewer.begin-edit(); return accept; }
                 if (event.text == Key.F5) { root.refresh-item(root.current); return accept; }
@@ -2507,7 +2527,7 @@ export component Trial inherits Window {
         order: root.subset-position >= 0 ? root.marked-indices : [];
         library: root.library; hidden-item: root.hidden-item; private-mode: root.private-mode;
         masked-index: root.masked-index; video-lengths: root.video-lengths;
-        previews: root.previews; original: root.original;
+        previews: root.previews; original: root.original; removed: AssetActions.gone;
         video-frame: root.video-frame; frame-number: root.frame-number; video-error: root.video-error;
         paused <=> root.paused; sound-on <=> root.sound-on;
         has-sound: root.has-sound; audio-error: root.audio-error;
@@ -2635,7 +2655,7 @@ export component Trial inherits Window {
         }
         if AssetActions.can-undo || AssetActions.reject-undo: Action {
             x:parent.width - 80px; width:74px; height:30px;
-            enabled: !root.loading && root.current < 0 && AssetActions.op == "" &&
+            enabled: !root.loading && (root.current < 0 || AssetActions.batch-undo || AssetActions.undo-ids.length > 0) && AssetActions.op == "" &&
                 (AssetActions.group-undo=="" || (SeriesHub.editable && !root.series-loading && !SeriesHub.saving && SeriesHub.dialog==""));
             active:true; label:"실행 취소"; trigger => {if AssetActions.batch-undo {Classification.run("undo",-1);}else if AssetActions.reject-undo {SeriesHub.classify("undo");}else{AssetActions.undo();}}
             shortcut(e) => {root.nav-key(e)}

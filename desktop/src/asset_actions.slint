@@ -66,6 +66,9 @@ export global AssetActions {
     in-out property <int> notice-id;
     pure callback all-liked([int],[bool]) -> bool;
     pure callback source-count([int]) -> int;
+    // Items moved to Trash from the open viewer. The page itself is reloaded on close.
+    in property <[bool]> gone;
+    callback kept(int,int,[int],int) -> int;
 }
 
 export component AssetBar inherits Rectangle {
