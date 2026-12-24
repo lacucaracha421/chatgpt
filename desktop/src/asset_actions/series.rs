@@ -495,11 +495,10 @@ fn sync(
         && (app.get_folders().iter().any(|f| f.id == id && f.series)
             || (!app.get_folders_ready() && app.get_series_id() == id));
     let mut st = shared.borrow_mut();
-    // A direct folder query must not publish portraits from its descendants.
+    // The character strip navigates the folder tree. Only the grid follows direct_only.
     let parent_series = !registered
         && app.get_area() == 0
         && !id.is_empty()
-        && !app.get_direct_only()
         && app
             .global::<crate::IndexTree>()
             .invoke_has_series_below(app.get_folders(), id.clone());
@@ -516,9 +515,7 @@ fn sync(
     }
     let overview = (!registered
         && app.get_area() == 0
-        && (id.is_empty()
-            || parent_series
-            || (!app.get_direct_only() && !app.get_folders_ready())))
+        && (id.is_empty() || parent_series || !app.get_folders_ready()))
     .then(|| id.to_string());
     let same_scope = !registered
         && !retained

@@ -11,7 +11,7 @@ export component FolderShelf inherits Rectangle {
     in property <bool> available;
     in property <bool> editable;
     callback new-series();
-    private property <bool> can-create: editable && !safe-only && selected != "" && IndexTree.series-parent(folders,selected);
+    out property <bool> can-create: editable && !safe-only && selected != "" && IndexTree.series-parent(folders,selected);
     callback pick(int);
     callback shortcut(KeyEvent) -> EventResult;
     private property <[int]> entries: selected == "" ? [] : IndexTree.children(folders, selected);

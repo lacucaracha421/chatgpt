@@ -2808,6 +2808,12 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     .await;
     assert!(!app.get_direct_only());
     assert_eq!(app.get_total(), branch.count);
+    let parent_grid_height = app.get_grid_height();
+    let parent_strip = || {
+        assert!(hub.get_cross());
+        assert!(hub.get_cards().iter().any(|c| c.owner_id == other_series));
+        assert_eq!(app.get_grid_height(), parent_grid_height);
+    };
     capture(app, &folder.join("series-parent.jpg"));
     super::desktop_check::click(
         app,
@@ -2815,25 +2821,29 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         73.,
         slint::platform::PointerEventButton::Left,
     );
+    parent_strip();
     wait_for(app, "direct pictures in a series parent", || {
-        arrived() && app.get_direct_only() && !hub.get_cross()
+        arrived() && app.get_direct_only()
     })
     .await;
+    parent_strip();
     assert!(app.get_total() < branch.count);
     capture(app, &folder.join("series-parent-direct.jpg"));
     app.invoke_browse(app.get_query(), app.get_favorite(), app.get_oldest(), 0);
     wait_for(app, "refresh direct pictures", arrived).await;
-    assert!(app.get_direct_only() && !hub.get_cross());
+    assert!(app.get_direct_only());
+    parent_strip();
     super::desktop_check::click(
         app,
         app.get_workspace_rail() + 54.,
-        263.,
+        73.,
         slint::platform::PointerEventButton::Left,
     );
-    wait_for(app, "restore parent series and portraits", || {
-        arrived() && !app.get_direct_only() && hub.get_cross() && app.get_total() == branch.count
+    wait_for(app, "restore descendant pictures", || {
+        arrived() && !app.get_direct_only() && app.get_total() == branch.count
     })
     .await;
+    parent_strip();
     app.invoke_visit(5, "0".into(), Default::default());
     wait_for(app, "people in all assets", || {
         arrived()

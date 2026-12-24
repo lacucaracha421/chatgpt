@@ -2187,6 +2187,8 @@ export component Trial inherits Window {
         toggle(open) => {root.toggle-shelf(open);}
         folders:root.folders; matching:root.shown-total;
         folder-scope: folder-shelf.has-children && SeriesHub.cross;
+        can-create: self.folder-scope && folder-shelf.can-create;
+        new-series => {folder-shelf.new-series();}
         pick(i)=>{root.pick-folder(i);}
         selection: root.marked-indices;
         x: grid.x; y: folder-shelf.y; width: grid.width;

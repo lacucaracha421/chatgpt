@@ -855,8 +855,9 @@ folder to fold its children. With keyboard focus in the tree, use Up and
 Down to move, Left and Right to fold or expand, and Enter to select.
 Ordinary folders open with direct members. Folders containing registered series initially
 include descendants. Use 하위 폴더 포함 or 이 폴더만 above the gallery to
-change the scope. In a series parent, 이 폴더만 hides the descendant
-character strip and shows only assets assigned directly to the parent.
+change the scope. In a series parent, 이 폴더만 limits the grid to assets
+assigned directly to the parent. The character strip and scope controls
+stay in place so you can still navigate to characters in child series.
 The media switch (전체, 이미지, 영상) stays in the title bar when browsing
 folders. In empty results, 필터 초기화 clears the search and
 result filters within the current location, preserving sort and rating.

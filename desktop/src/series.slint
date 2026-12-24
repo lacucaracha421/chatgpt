@@ -484,6 +484,8 @@ export component SeriesMenu inherits Rectangle {
 // Compact person strip and gallery controls.
 export component SeriesShelf inherits Rectangle {
     in property <bool> folder-scope;
+    in property <bool> can-create;
+    callback new-series();
     in property <bool> safe-only;
     in property <bool> available: true;
     in property <[int]> selection;
@@ -693,7 +695,7 @@ export component SeriesShelf inherits Rectangle {
                         trigger=>{SeriesHub.filter-pair("");}shortcut(e)=>{root.shortcut(e)}
                     }
                 }
-                if !root.person && (!root.folder-scope || root.viewport>=440px): Action {
+                if !root.person && (!root.folder-scope || root.viewport >= (root.can-create ? 478px : 440px)): Action {
                     label: "그림 " + SeriesHub.number(root.matching); width:92px;
                     active: true; busy: !root.ready;
                     trigger => {root.toggle(true);}
@@ -703,6 +705,11 @@ export component SeriesShelf inherits Rectangle {
                     width:94px; label:"인물 " + SeriesHub.number(SeriesHub.member-count) + "명";
                     busy:!root.ready; trigger=>{SeriesHub.directory=true;}
                     shortcut(e)=>{root.shortcut(e)}
+                }
+                if root.can-create: Action {
+                    width:root.viewport >= 566px ? 128px : 32px; icon-only:self.width==32px;
+                    label:"시리즈 만들기"; icon:"M2 8H14 M8 2V14"; busy:!root.ready;
+                    trigger=>{root.new-series();} shortcut(e)=>{root.shortcut(e)}
                 }
                 if (root.detail && !root.person) || root.excluded-active: Action {
                     label:root.in-group ? "그룹 전체" : "시리즈 전체"; width:94px;
