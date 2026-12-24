@@ -5,13 +5,7 @@ use serde_json::{json, Value};
 
 impl MemoEditor {
     pub fn trashed_works(&self) -> Result<Value, &'static str> {
-        #[cfg(windows)]
         let config = std::env::var_os("APPDATA").map(std::path::PathBuf::from);
-        #[cfg(not(windows))]
-        let config = std::env::var_os("XDG_CONFIG_HOME")
-            .map(std::path::PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .or_else(|| Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join(".config")));
         if let Some(path) = config
             .map(|p| p.join("com.lakomics.desktop/library-machine.json"))
             .filter(|p| p.is_absolute() && p.is_file())

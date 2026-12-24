@@ -471,6 +471,7 @@ impl Library {
         Ok(self.catalog_lookup()?.suggest(text, limit))
     }
 
+    #[cfg(test)]
     pub fn online_catalog_work_detail(
         &self,
         identity: &CatalogWorkIdentity,
@@ -585,53 +586,6 @@ impl Library {
                 })
                 .collect(),
         })
-    }
-
-    /// 카탈로그 표지 원본 URL을 조회해 디스크 캐시 프록시로 내려준다.
-    /// URL은 카탈로그 DB에 저장된 ehgt.org 값만 신뢰한다.
-    pub(crate) fn online_catalog_thumbnail(
-        &self,
-        identity: &CatalogWorkIdentity,
-    ) -> Result<super::remote_media::RemoteMedia, LibraryError> {
-        self.online_catalog_thumbnail_with(identity, super::remote_media::load_catalog_thumbnail)
-    }
-
-    fn online_catalog_thumbnail_with(
-        &self,
-        identity: &CatalogWorkIdentity,
-        load: impl FnOnce(
-            &Path,
-            &CatalogWorkIdentity,
-            &str,
-        ) -> Result<super::remote_media::RemoteMedia, LibraryError>,
-    ) -> Result<super::remote_media::RemoteMedia, LibraryError> {
-        let work_id = identity.khentai_numeric_id()?;
-        let catalog_path = self.root.join("catalogs/kdata.db");
-        if !catalog_path.exists() {
-            return Err(LibraryError::OnlineCatalogNotInstalled);
-        }
-        let url = {
-            // Read `kdata.db` directly under the catalog file read-lock so thumbnail fetches
-            // never contend on the global `library.sqlite` lock or repeat `ATTACH DATABASE`.
-            let _file_guard = self
-                .catalog_file_lock
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let connection = Connection::open_with_flags(
-                &catalog_path,
-                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-            )?;
-            let thumb: Option<String> = connection
-                .query_row(
-                    "SELECT Thumb FROM Works WHERE Id = ?1 AND Expunged = 0",
-                    [work_id as i64],
-                    |row| row.get(0),
-                )
-                .optional()?
-                .ok_or(LibraryError::MediaNotFound)?;
-            validated_thumbnail_url(thumb).ok_or(LibraryError::MediaNotFound)?
-        };
-        load(&self.root, identity, &url)
     }
 
     fn catalog_lookup(&self) -> Result<CatalogLookupCache, LibraryError> {
@@ -1086,45 +1040,6 @@ mod tests {
             format!("const a={tag_json};export{{a as default}};"),
         )
         .unwrap();
-    }
-
-    #[test]
-    fn thumbnail_fetch_releases_the_library_database_lock() {
-        let library_root = tempfile::tempdir().unwrap();
-        let vck_root = tempfile::tempdir().unwrap();
-        write_vck_fixture(vck_root.path(), 1, r#"{}"#);
-        let url = "https://ehgt.org/cover.jpg";
-        Connection::open(vck_root.path().join("data/kdata.db"))
-            .unwrap()
-            .execute("UPDATE Works SET Thumb = ?1 WHERE Id = 1", [url])
-            .unwrap();
-        let library = Library::open(library_root.path()).unwrap();
-        library.import_vck_catalog(vck_root.path()).unwrap();
-        let identity = CatalogWorkIdentity::khentai(1);
-        let expected_root = library.root().to_path_buf();
-        let guard = library.database_lock.lock().unwrap();
-        let reader = library.clone();
-        let (send, receive) = std::sync::mpsc::channel();
-        let worker = std::thread::spawn(move || {
-            let media = reader
-                .online_catalog_thumbnail_with(&identity, |root, work, resolved_url| {
-                    assert_eq!(root, expected_root.as_path());
-                    assert_eq!(work, &identity);
-                    assert_eq!(resolved_url, url);
-                    Ok(super::super::remote_media::RemoteMedia {
-                        bytes: vec![1, 2, 3],
-                        mime: "image/jpeg",
-                    })
-                })
-                .unwrap();
-            send.send(media).unwrap();
-        });
-        let result = receive.recv_timeout(std::time::Duration::from_secs(5));
-        drop(guard);
-        worker.join().unwrap();
-        let media = result.unwrap();
-        assert_eq!(media.bytes, [1, 2, 3]);
-        assert_eq!(media.mime, "image/jpeg");
     }
 
     #[test]

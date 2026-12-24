@@ -40,10 +40,8 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Emitter, Manager};
 
 const STATE_FILE: &str = "file-exchange.json";
-const EVENT: &str = "exchange://changed";
 const FOLDER_NAME: &str = "Lakomics";
 pub(crate) const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const HISTORY_DAYS: i64 = 7;
@@ -738,15 +736,7 @@ fn app() -> Option<&'static Host> {
 }
 
 fn save_dir(app: &Host) -> Option<PathBuf> {
-    let Host::Tauri(app) = app else {
-        return app.native_downloads();
-    };
-    let paths = app.path();
-    paths
-        .download_dir()
-        .ok()
-        .or_else(|| paths.home_dir().ok().map(|home| home.join("Downloads")))
-        .map(|dir| dir.join(FOLDER_NAME))
+    Some(app.save_dir())
 }
 
 /// Push the current state to the UI and the tray.
@@ -820,13 +810,7 @@ fn emit() {
     for row in &payload.received {
         crate::activities::finish(&format!("transfer-receive:{}", row.transfer_id), None);
     }
-    let unseen = payload.unseen;
-    if let Host::Tauri(handle) = app {
-        let _ = handle.emit(EVENT, payload);
-        crate::workload::set_received_indicator(handle, unseen);
-    } else {
-        native::changed(unseen);
-    }
+    native::changed(payload.unseen);
 }
 
 /// Failed activity rows are terminal history: `activities::finish` only finishes
@@ -880,9 +864,7 @@ struct Context {
 }
 
 fn endpoint(app: &Host) -> Result<String, Availability> {
-    let library = app.library().ok_or_else(|| {
-        Availability::unavailable("라이브러리를 열면 보내기/받기를 쓸 수 있습니다.")
-    })?;
+    let library = app.library();
     let root = library.root().to_path_buf();
     let cached = {
         let state = lock();
@@ -942,9 +924,7 @@ fn token() -> Result<String, Availability> {
 
 fn context(app: &Host) -> Result<Context, Availability> {
     let base = endpoint(app)?;
-    let library = app
-        .library()
-        .ok_or_else(|| Availability::unavailable("라이브러리를 열어 주세요."))?;
+    let library = app.library();
     context_with(&library, &base, token, || lock().stored.device_id.clone())
 }
 
@@ -1339,14 +1319,8 @@ fn set_availability(availability: Availability) {
 
 /// 5 s while the main window is shown, 15 s while it is hidden in the tray or minimised,
 /// 60 s in lightweight mode.
-fn poll_interval(app: &Host) -> Duration {
-    let Host::Tauri(app) = app else {
-        return pass_interval(native::in_background(), crate::workload::is_restricted());
-    };
-    let background = app.get_webview_window("main").is_none_or(|window| {
-        !window.is_visible().unwrap_or(true) || window.is_minimized().unwrap_or(false)
-    });
-    pass_interval(background, crate::workload::is_restricted())
+fn poll_interval() -> Duration {
+    pass_interval(native::in_background(), crate::workload::is_restricted())
 }
 
 fn pass_interval(background: bool, restricted: bool) -> Duration {
@@ -1420,7 +1394,7 @@ fn receiver_loop(app: Host) {
                     message: None,
                     needs_token: false,
                 });
-                delay = poll_interval(&app);
+                delay = poll_interval();
             }
             Err(error) => {
                 forget_rejected_token(&error);
@@ -2548,14 +2522,6 @@ fn settle(cancel: &Arc<AtomicBool>, result: Result<(), ApiError>) {
 
 // --- start --------------------------------------------------------------------
 
-/// Load the local state and start the receiver and sender threads. Called once from
-/// `setup`, after the tray exists.
-pub(crate) fn start(app: AppHandle) {
-    let config = app.path().app_config_dir().ok();
-    let local = app.path().app_local_data_dir().ok();
-    start_host(Host::Tauri(app), config, local);
-}
-
 fn start_host(app: Host, config: Option<PathBuf>, local: Option<PathBuf>) {
     if runtime().app.set(app.clone()).is_err() {
         return;
@@ -2658,11 +2624,6 @@ fn start_host(app: Host, config: Option<PathBuf>, local: Option<PathBuf>) {
 // Every command is `async`, so it runs on the async runtime and never on the main
 // thread, which the tray and menus need to stay free.
 
-#[tauri::command]
-pub(crate) async fn exchange_snapshot(app: AppHandle) -> Snapshot {
-    current_snapshot(&Host::Tauri(app))
-}
-
 /// Split files into server batches of at most [`MAX_BATCH_FILES`].
 fn batches<T>(items: Vec<T>) -> Vec<Vec<T>> {
     let mut batches = Vec::new();
@@ -2671,16 +2632,6 @@ fn batches<T>(items: Vec<T>) -> Vec<Vec<T>> {
         batches.push(items.by_ref().take(MAX_BATCH_FILES).collect());
     }
     batches
-}
-
-/// Queue files for sending. `to_device` may be omitted when exactly one other device
-/// is registered. Returns how many files were queued.
-#[tauri::command]
-pub(crate) async fn exchange_send(
-    paths: Vec<String>,
-    to_device: Option<String>,
-) -> Result<usize, String> {
-    enqueue(paths.into_iter().map(PathBuf::from).collect(), to_device)
 }
 
 fn enqueue(paths: Vec<PathBuf>, to_device: Option<String>) -> Result<usize, String> {
@@ -2766,12 +2717,6 @@ fn enqueue(paths: Vec<PathBuf>, to_device: Option<String>) -> Result<usize, Stri
     Ok(queued)
 }
 
-/// Withdraw a send (or remove a failed one), or decline a received file, also while it
-/// is downloading.
-#[tauri::command]
-pub(crate) async fn exchange_cancel(transfer_id: String) {
-    cancel(transfer_id);
-}
 fn cancel(transfer_id: String) {
     {
         let mut state = lock();
@@ -2820,10 +2765,6 @@ fn cancel(transfer_id: String) {
     emit();
 }
 
-#[tauri::command]
-pub(crate) async fn exchange_retry(transfer_id: String) {
-    retry(transfer_id);
-}
 fn retry(transfer_id: String) {
     {
         let mut state = lock();
@@ -2872,39 +2813,6 @@ fn mark_seen() {
     emit();
 }
 
-/// Mark received files as seen (the panel is open) and clear the tray count.
-#[tauri::command]
-pub(crate) async fn exchange_mark_seen() {
-    mark_seen();
-}
-
-/// Whether tablets can reach this PC's direct receiver through the Windows firewall.
-#[tauri::command]
-pub(crate) async fn exchange_direct_receive_status() -> firewall::DirectReceive {
-    let listening = LAN_LISTENING.load(Ordering::Relaxed);
-    tauri::async_runtime::spawn_blocking(move || firewall::status(listening))
-        .await
-        .unwrap_or(firewall::DirectReceive::Unknown)
-}
-
-/// Adds the Private-profile inbound allow rule through one elevated helper (one UAC prompt)
-/// and reports how it went together with the re-checked state.
-#[tauri::command]
-pub(crate) async fn exchange_open_firewall() -> firewall::OpenResult {
-    let listening = LAN_LISTENING.load(Ordering::Relaxed);
-    tauri::async_runtime::spawn_blocking(move || firewall::open(listening, lan::PORT))
-        .await
-        .unwrap_or(firewall::OpenResult {
-            outcome: firewall::OpenOutcome::Failed,
-            state: firewall::DirectReceive::Unknown,
-        })
-}
-
-#[tauri::command]
-pub(crate) async fn exchange_refresh() {
-    wake_receiver();
-}
-
 fn received_path(transfer_id: &str) -> Result<PathBuf, String> {
     let path = lock()
         .stored
@@ -2913,53 +2821,6 @@ fn received_path(transfer_id: &str) -> Result<PathBuf, String> {
         .map(|row| row.path.clone());
     path.filter(|path| path.is_file())
         .ok_or_else(|| "파일이 옮겨졌거나 삭제되었습니다.".to_owned())
-}
-
-#[tauri::command]
-pub(crate) async fn exchange_open(app: AppHandle, transfer_id: String) -> Result<(), String> {
-    use tauri_plugin_opener::OpenerExt;
-    let path = received_path(&transfer_id)?;
-    app.opener()
-        .open_path(path.to_string_lossy(), None::<&str>)
-        .map_err(|_| "파일을 열지 못했습니다.".to_owned())
-}
-
-#[tauri::command]
-pub(crate) async fn exchange_reveal(app: AppHandle, transfer_id: String) -> Result<(), String> {
-    use tauri_plugin_opener::OpenerExt;
-    let path = received_path(&transfer_id)?;
-    app.opener()
-        .reveal_item_in_dir(path)
-        .map_err(|_| "폴더를 열지 못했습니다.".to_owned())
-}
-
-/// A small JPEG of a sent or received image for the timeline (empty when there is none).
-#[tauri::command]
-pub(crate) async fn exchange_thumbnail(transfer_id: String) -> tauri::ipc::Response {
-    thumbnail::response(transfer_id).await
-}
-
-#[tauri::command]
-pub(crate) async fn exchange_open_folder(app: AppHandle) -> Result<(), String> {
-    open_folder(&app)
-}
-
-/// Open `<Downloads>/Lakomics` (creating it) and mark received files as seen; also the
-/// tray entry's action (run off the main thread).
-pub(crate) fn open_folder(app: &AppHandle) -> Result<(), String> {
-    use tauri_plugin_opener::OpenerExt;
-    let dir = save_dir(&Host::Tauri(app.clone())).ok_or("다운로드 폴더를 찾을 수 없습니다.")?;
-    fs::create_dir_all(&dir).map_err(|_| "다운로드 폴더를 만들지 못했습니다.".to_owned())?;
-    mark_seen();
-    app.opener()
-        .open_path(dir.to_string_lossy(), None::<&str>)
-        .map_err(|_| "폴더를 열지 못했습니다.".to_owned())
-}
-
-/// Save (or, with `None`, delete) this PC's own exchange token and resume at once.
-#[tauri::command]
-pub(crate) async fn exchange_set_token(token: Option<String>) -> Result<(), String> {
-    set_token(token)
 }
 
 fn set_token(token: Option<String>) -> Result<(), String> {

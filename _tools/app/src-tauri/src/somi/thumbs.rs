@@ -108,36 +108,6 @@ pub(crate) fn saved(key: &str) -> bool {
     }
     exists
 }
-fn format(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
-    if bytes.starts_with(&[255, 216, 255]) {
-        Some(("jpg", "image/jpeg"))
-    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
-        Some(("webp", "image/webp"))
-    } else {
-        None
-    }
-}
-pub(crate) fn read(key: &str) -> Option<(Vec<u8>, &'static str)> {
-    if !AUTHENTICATED.load(Ordering::Acquire) || !valid_key(key) {
-        return None;
-    }
-    let root = ROOT.get()?;
-    for ext in ["webp", "jpg"] {
-        if let Ok(f) = std::fs::File::open(file(root, key, ext)) {
-            let mut b = Vec::new();
-            f.take((LIMIT + 1) as u64).read_to_end(&mut b).ok()?;
-            if b.len() > LIMIT {
-                return None;
-            }
-            let (_, mime) = format(&b)?;
-            return Some((b, mime));
-        }
-    }
-    if let Ok(mut set) = saved_set().lock() {
-        set.remove(key);
-    }
-    None
-}
 /// Reader pages have different paths from covers. Revalidate each redirect
 /// before fetching it and never publish full pages to the thumbnail store.
 pub(super) fn page(raw: &str) -> Result<Vec<u8>, String> {
@@ -248,7 +218,7 @@ mod tests {
             .write_to(&mut original, image::ImageFormat::Png)
             .unwrap();
         let bytes = shrink(original.get_ref()).unwrap();
-        assert_eq!(format(&bytes), Some(("webp", "image/webp")));
+        assert!(bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"));
         let image = image::load_from_memory(&bytes).unwrap();
         assert_eq!((image.width(), image.height()), (COVER_WIDTH, COVER_HEIGHT));
         eprintln!(

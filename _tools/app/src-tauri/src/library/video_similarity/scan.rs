@@ -297,7 +297,6 @@ impl Library {
         }
         let mut options = OpenOptions::new();
         options.read(true);
-        #[cfg(windows)]
         {
             use std::os::windows::fs::OpenOptionsExt;
             // Other readers (FFmpeg) are allowed; writes and path replacement are not.

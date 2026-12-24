@@ -295,7 +295,7 @@ fn av_stashdb_portrait_preview_reencodes_caps_and_persists() {
     assert!(lib.use_av_stashdb_portrait("p", &portraits).is_err());
 }
 #[test]
-fn av_stashdb_preview_cannot_survive_profile_change_or_discard() {
+fn av_stashdb_preview_cannot_survive_a_profile_change() {
     let (_dir, lib) = setup();
     let profiles = AvProfileState::default();
     let portraits = AvPortraitState::default();
@@ -314,12 +314,6 @@ fn av_stashdb_preview_cannot_survive_profile_change_or_discard() {
     lib.dismiss_av_performer_profile("p", &profiles).unwrap();
     assert!(matches!(
         lib.use_av_stashdb_portrait("p", &portraits),
-        Err(AvError::Stale)
-    ));
-    refresh(&lib, &profiles, &http, true);
-    http.during = Some(Box::new(|| portraits.discard(&lib, "p")));
-    assert!(matches!(
-        lib.preview_av_stashdb_portrait_with("p", "photo", &portraits, &http),
         Err(AvError::Stale)
     ));
 }
@@ -450,7 +444,6 @@ fn av_stashdb_relay_old_server_and_not_configured_leave_everything_unchanged() {
     let state = AvProfileState::default();
     let mut relay = relay_fake(&lib, vec![]);
     relay.status = json!({"tmdb":true});
-    assert!(!lib.stashdb_status_with(&relay).unwrap().supported);
     assert!(matches!(
         lib.queue_av_performer_profile_relay_with("p", None, &state, &relay),
         Err(AvError::StashdbRelay("av_stashdb_unsupported", _))
@@ -532,7 +525,7 @@ fn av_stashdb_relay_http_uses_client_auth_status_and_redacts_errors() {
 }
 
 #[test]
-fn av_stashdb_relay_portrait_prepares_manifest_preserves_optimistic_bytes_and_stale_guard() {
+fn av_stashdb_relay_portrait_prepares_manifest_and_preserves_optimistic_bytes() {
     use crate::library::collection_authority::tests::provider_commands;
     let (_dir, lib) = active_setup();
     let portraits = AvPortraitState::default();
@@ -588,14 +581,6 @@ fn av_stashdb_relay_portrait_prepares_manifest_preserves_optimistic_bytes_and_st
         .clone()
         .unwrap();
     assert_eq!(post, json!({"stashdbId":"one","imageId":"photo"}));
-    lib.preview_av_stashdb_portrait_relay_with("p", "photo", &portraits, &relay)
-        .unwrap();
-    relay.during = Some(Box::new(|| portraits.discard(&lib, "p")));
-    assert!(matches!(
-        lib.use_av_stashdb_portrait_relay_with("p", &portraits, &relay),
-        Err(AvError::Stale)
-    ));
-    assert_eq!(provider_commands(&lib).len(), 1);
 }
 
 impl StashdbRelay for (CloudClient, String) {

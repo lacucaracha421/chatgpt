@@ -1,9 +1,14 @@
+#[cfg(test)]
 use rusqlite::params;
 
 #[cfg(test)]
 use crate::library::models::{AssetQuery, AssetSort};
-use crate::library::{error::LibraryError, validated_asset_ids, Library};
+#[cfg(test)]
+use crate::library::error::LibraryError;
+#[cfg(test)]
+use crate::library::{validated_asset_ids, Library};
 
+#[cfg(test)]
 impl Library {
     pub fn set_asset_favorite(&self, asset_id: &str, favorite: bool) -> Result<(), LibraryError> {
         self.set_assets_favorite(&[asset_id.to_owned()], favorite)

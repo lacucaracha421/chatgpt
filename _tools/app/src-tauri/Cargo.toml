@@ -3,7 +3,6 @@ name = "lakomics"
 version = "0.2.0"
 description = "Local-first media library"
 edition = "2021"
-default-run = "lakomics"
 
 [workspace]
 members = ["crates/artist-style-math", "crates/lakomics-archive"]
@@ -37,7 +36,6 @@ sha2 = "0.11.0"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 webp = { version = "0.3.1", default-features = false }
 pdqhash = "=0.1.1"
-tauri-plugin-dialog = "2"
 tiny_http = "0.12.0"
 ureq = { version = "3.4.0", features = ["json"] }
 url = "2"
@@ -60,18 +58,7 @@ rcgen = { version = "0.14", default-features = false, features = ["crypto", "rin
 tempfile = "3.27.0"
 
 [target.'cfg(windows)'.dependencies]
-drag = "2.1.1"
-webview2-com = "0.38"
-windows = { version = "0.61", default-features = false }
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-gtk = "0.18"
-webkit2gtk = { version = "2.0.2", features = ["v2_28"] }
-libc = "0.2"
-secret-service = { version = "5.2", features = ["rt-async-io-crypto-rust"] }
-async-io = "2"
-futures-lite = "2"
 
 # Keep decoding and PDQ math optimized while retaining normal app debug builds.
 # Version qualifiers distinguish the app image stack from pdqhash's legacy stack.

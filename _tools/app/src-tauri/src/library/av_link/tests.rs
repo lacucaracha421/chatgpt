@@ -511,13 +511,7 @@ fn av_link_apply_new_crops_fields_people_and_media_route() {
     let candidate = lib.get_av_link_candidate(&id, None).unwrap();
     assert!(candidate.current.is_none());
     assert!(candidate.jacket_url.ends_with(&id));
-    let response = crate::media_protocol::media_response(
-        Some(&lib),
-        &tauri::http::Method::GET,
-        &format!("/av-link-jacket/{id}"),
-    );
-    assert_eq!(response.status(), 200);
-    assert_eq!(response.headers()["cache-control"], "no-store");
+    assert!(!lib.av_link_jacket(&id).unwrap().0.is_empty());
     let path = stored(&lib.connection().unwrap(), &id).unwrap().path;
     let result = lib.apply_av_link(&id, new_request()).unwrap();
     let connection = lib.connection().unwrap();
@@ -557,15 +551,7 @@ fn av_link_apply_new_crops_fields_people_and_media_route() {
     assert!(!lib.root().join(path).exists());
     assert_eq!(lib.av_link_pending_count().unwrap(), 0);
     assert!(lib.apply_av_link(&id, new_request()).is_err());
-    assert_eq!(
-        crate::media_protocol::media_response(
-            Some(&lib),
-            &tauri::http::Method::GET,
-            &format!("/av-link-jacket/{id}")
-        )
-        .status(),
-        404
-    );
+    assert!(lib.av_link_jacket(&id).is_err());
 }
 #[test]
 fn av_link_existing_apply_keeps_manual_surface_unselected_fields_and_existing_credits() {
@@ -671,8 +657,6 @@ fn av_link_stale_revision_and_invalid_person_roll_back() {
         lib.apply_av_link(&id, request.clone()),
         Err(AvError::Stale)
     ));
-    let error: crate::commands::CommandError = AvError::Stale.into();
-    assert_eq!(error.code, "av_stale");
     request.expected_revision = Some(lib.get_av_cover_set(&target).unwrap().revision);
     request.performers = vec![PersonChoice::Link {
         name_ja: "葵つかさ".into(),
@@ -891,39 +875,6 @@ fn av_link_series_variants_and_invalid_apply_geometry() {
             .unwrap(),
         0
     );
-}
-#[test]
-fn av_link_jacket_route_validates_identity_and_canvas_origin() {
-    let (_dir, lib) = setup();
-    let id = found(&lib);
-    for path in [
-        "/av-link-jacket/../library.sqlite".to_string(),
-        format!("/av-link-jacket/{id}/more"),
-    ] {
-        assert_eq!(
-            crate::media_protocol::media_response(Some(&lib), &tauri::http::Method::GET, &path)
-                .status(),
-            400
-        );
-    }
-    let path = format!("/av-link-jacket/{id}");
-    let mut response =
-        crate::media_protocol::media_response(Some(&lib), &tauri::http::Method::GET, &path);
-    crate::collectible_cors::allow_cover_canvas(&mut response, Some("tauri://localhost"), &path);
-    assert_eq!(
-        response.headers()["access-control-allow-origin"],
-        "tauri://localhost"
-    );
-    let mut response =
-        crate::media_protocol::media_response(Some(&lib), &tauri::http::Method::GET, &path);
-    crate::collectible_cors::allow_cover_canvas(
-        &mut response,
-        Some("https://untrusted.invalid"),
-        &path,
-    );
-    assert!(!response
-        .headers()
-        .contains_key("access-control-allow-origin"));
 }
 
 #[test]

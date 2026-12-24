@@ -86,12 +86,7 @@ impl MediaReads {
         drop(readers);
         let connection = match reader.connection.take() {
             Some(connection) => connection,
-            None => {
-                let _open = crate::media_protocol_timing::stage(
-                    crate::media_protocol_timing::Stage::DatabaseOpen,
-                );
-                open(database)?
-            }
+            None => open(database)?,
         };
         let result = read(&connection);
         // A failed read may have left the handle in an unknown state; open a fresh one next time.

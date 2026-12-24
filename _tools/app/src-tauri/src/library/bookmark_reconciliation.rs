@@ -30,7 +30,9 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::Serialize;
 
 use crate::cloud::client::{CloudClient, MobileCatalogBookmarkItem, MobileCatalogChange};
-use crate::library::{credential, error::LibraryError, Library};
+use crate::library::{error::LibraryError, Library};
+#[cfg(test)]
+use crate::library::credential;
 
 /// The contract this build speaks. A server advertising another version is a
 /// version-skew state, not a transient error.
@@ -189,6 +191,7 @@ fn apply_change(
 }
 
 impl Library {
+    #[cfg(test)]
     /// Durable local cursor, for callers that only want the stored state.
     pub fn catalog_bookmark_sync_state(
         &self,
@@ -213,6 +216,7 @@ impl Library {
         Ok(read_state(&connection)?.map(|state| state.cursor))
     }
 
+    #[cfg(test)]
     /// Adopt or catch up with the server bookmark authority.
     ///
     /// Adoption is explicit and server-driven: the PC only starts tracking an

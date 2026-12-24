@@ -1,6 +1,5 @@
 //! Recomputable scan state; human decisions are owned by characters.rs.
 use super::{
-    character_worker::{RuntimeConfig, BASELINE},
     characters::{self, Error, Result, Target},
     Library,
 };
@@ -20,9 +19,6 @@ use std::{
 #[path = "character_review.rs"]
 mod review;
 pub use review::{ReviewPage, ReviewQuery};
-#[path = "character_comparisons.rs"]
-mod comparisons;
-use comparisons::Comparisons;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -69,131 +65,6 @@ struct ScanInput {
 }
 
 impl Library {
-    pub fn start_character_scan(
-        &self,
-        target_id: &str,
-        expected_fingerprint: &str,
-        config: RuntimeConfig,
-    ) -> Result<ScanStatus> {
-        self.start_character_scan_mode(target_id, expected_fingerprint, config, false)
-    }
-
-    pub fn start_character_scan_mode(
-        &self,
-        target_id: &str,
-        expected_fingerprint: &str,
-        config: RuntimeConfig,
-        automatic: bool,
-    ) -> Result<ScanStatus> {
-        let target = self.get_character_target(target_id)?;
-        if !target.ready {
-            return Err(Error::Invalid("시리즈 안의 레퍼런스 5장을 확인해 주세요."));
-        }
-        if target.fingerprint != expected_fingerprint {
-            return Err(Error::Stale);
-        }
-        let mut state = self
-            .character_scan
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if state
-            .status
-            .as_ref()
-            .is_some_and(|s| matches!(s.state.as_str(), "running" | "cancelling"))
-        {
-            return Err(Error::Invalid("이미 캐릭터 분석이 실행 중입니다."));
-        }
-        let status = ScanStatus {
-            automatic,
-            automatic_queued: 0,
-            id: uuid::Uuid::new_v4().to_string(),
-            target_id: target.id.clone(),
-            target_fingerprint: target.fingerprint.clone(),
-            runtime_fingerprint: None,
-            state: "running".into(),
-            total: 0,
-            completed: 0,
-            errors: 0,
-            reused: 0,
-            cache_hits: 0,
-            extractions: 0,
-            error: None,
-        };
-        if let Some(previous) = state.status.take() {
-            let rows = std::mem::take(&mut state.results);
-            state
-                .previous
-                .insert(previous.target_id.clone(), (previous, rows));
-        }
-        state.previous.remove(target_id);
-        state.cancel = Arc::new(AtomicBool::new(false));
-        let cancel = state.cancel.clone();
-        state.status = Some(status.clone());
-        drop(state);
-        let library = self.clone();
-        std::thread::spawn(move || {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                library.run_character_scan(&target, config, cancel.clone(), automatic)?;
-                if automatic || cancel.load(Ordering::Acquire) {
-                    return Ok(0);
-                }
-                let (ids, runtime_fingerprint) = {
-                    let state = library
-                        .character_scan
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    let runtime_fingerprint = state
-                        .status
-                        .as_ref()
-                        .and_then(|status| status.runtime_fingerprint.clone())
-                        .ok_or(Error::Stale)?;
-                    let ids = state
-                        .results
-                        .values()
-                        .filter(|row| matches!(row.state.as_str(), "recommended" | "unmatched"))
-                        .map(|row| row.asset_id.clone())
-                        .collect::<Vec<_>>();
-                    (ids, runtime_fingerprint)
-                };
-                library.queue_analyzed_character_assets(
-                    &target,
-                    &ids,
-                    &runtime_fingerprint,
-                    &cancel,
-                )
-            }));
-            let mut state = library
-                .character_scan
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let status = state.status.as_mut().unwrap();
-            if cancel.load(Ordering::Acquire) {
-                status.state = "cancelled".into();
-            } else {
-                match result {
-                    Ok(Ok(queued)) => {
-                        status.automatic_queued = queued;
-                        status.state = "completed".into();
-                    }
-                    Ok(Err(Error::Stale)) => {
-                        status.state = "stale".into();
-                        status.error =
-                            Some("분석 중 캐릭터 설정이나 레퍼런스가 바뀌었습니다.".into());
-                    }
-                    Ok(Err(error)) => {
-                        status.state = "failed".into();
-                        status.error = Some(error.to_string());
-                    }
-                    Err(_) => {
-                        status.state = "failed".into();
-                        status.error = Some("캐릭터 분석 작업이 중단되었습니다.".into());
-                    }
-                }
-            }
-        });
-        Ok(status)
-    }
-
     pub fn character_scan_status(&self) -> Option<ScanStatus> {
         self.character_scan
             .lock()
@@ -202,6 +73,7 @@ impl Library {
             .clone()
     }
 
+    #[cfg(test)]
     pub fn character_scan_runs(&self) -> Vec<ScanStatus> {
         let state = self
             .character_scan
@@ -240,6 +112,7 @@ impl Library {
             .store(true, Ordering::Release);
     }
 
+    #[cfg(test)]
     pub fn character_scan_results(
         &self,
         id: &str,
@@ -349,28 +222,12 @@ impl Library {
             .collect()
     }
 
-    fn ensure_current_target(&self, target: &Target) -> Result<()> {
-        let current = self.get_character_target(&target.id)?;
-        if current.fingerprint != target.fingerprint
-            || current
-                .usable_references()
-                .map(|r| (&r.asset_id, &r.asset_hash))
-                .collect::<Vec<_>>()
-                != target
-                    .usable_references()
-                    .map(|r| (&r.asset_id, &r.asset_hash))
-                    .collect::<Vec<_>>()
-        {
-            return Err(Error::Stale);
-        }
-        Ok(())
-    }
-
     #[cfg(test)]
     fn character_scan_inputs(&self, target: &Target) -> Result<Vec<ScanInput>> {
         self.character_scan_inputs_mode(target, false)
     }
 
+    #[cfg(test)]
     fn character_scan_inputs_mode(
         &self,
         target: &Target,
@@ -404,239 +261,6 @@ impl Library {
             rows
         };
         Ok(inputs)
-    }
-
-    fn run_character_scan(
-        &self,
-        target: &Target,
-        config: RuntimeConfig,
-        cancel: Arc<AtomicBool>,
-        automatic: bool,
-    ) -> Result<()> {
-        let references = self.reference_inputs(target)?;
-        let inputs = self
-            .character_scan_inputs_mode(target, automatic)?
-            .into_iter()
-            .filter(|input| !references.iter().any(|r| r.hash == input.hash))
-            .collect::<Vec<_>>();
-        {
-            let mut state = self
-                .character_scan
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            state.status.as_mut().unwrap().total = 0;
-            for input in &inputs {
-                state.results.insert(
-                    input.id.clone(),
-                    ScanResult {
-                        asset_id: input.id.clone(),
-                        content_hash: input.hash.clone(),
-                        state: "pending".into(),
-                        evidence: None,
-                        error: None,
-                    },
-                );
-            }
-        }
-        let cache = self.root.join(".cache/characters");
-        let ready = self.character_worker_pool.with(
-            &config,
-            &cache,
-            cancel.clone(),
-            !automatic,
-            |_, ready| Ok(ready.clone()),
-        )?;
-        if ready["type"] != "ready" || ready["baselineFingerprint"] != BASELINE {
-            return Err(worker_error(&ready));
-        }
-        let runtime = ready["runtimeFingerprint"]
-            .as_str()
-            .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-            .ok_or_else(|| worker_error(&ready))?;
-        self.character_scan
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .status
-            .as_mut()
-            .unwrap()
-            .runtime_fingerprint = Some(runtime.into());
-        let comparisons = Comparisons::open(self)?;
-        let mut pending = Vec::new();
-        for input in inputs {
-            let key = Comparisons::key(self, target, runtime, &input).ok();
-            if let Some(mut row) = key
-                .as_deref()
-                .map(|key| comparisons.get(key))
-                .transpose()?
-                .flatten()
-            {
-                if let Some(evidence) = row.evidence.as_mut() {
-                    evidence["automaticScope"] = json!(automatic);
-                }
-                self.character_scan
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .results
-                    .insert(input.id, row);
-            } else {
-                pending.push((input, key));
-            }
-        }
-        {
-            let mut state = self
-                .character_scan
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let reused = state.results.len() - pending.len();
-            let status = state.status.as_mut().unwrap();
-            status.total = pending.len();
-            status.reused = reused;
-        }
-        if pending.is_empty() {
-            self.ensure_current_target(target)?;
-            return Ok(());
-        }
-        let refs = references
-            .iter()
-            .zip(target.usable_references())
-            .map(|(input, reference)| {
-                let mut value = self.wire_input(input)?;
-                value["region"] = serde_json::to_value(&reference.region)?;
-                Ok(value)
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let hashes: Vec<_> = references.iter().map(|r| r.hash.as_str()).collect();
-        for (input, comparison_key) in pending {
-            if cancel.load(Ordering::Acquire) {
-                return Err(Error::Worker("취소됨".into()));
-            }
-            self.ensure_current_target(target)?;
-            let verification_start = std::time::Instant::now();
-            let current = self.current_input_mode(target, &input.id, automatic);
-            let event = match current {
-                Ok(current) if current.hash == input.hash => match self.wire_input(&current) {
-                    Ok(mut request) => {
-                        if std::env::var_os("LAKOMICS_CHARACTER_PROFILE").as_deref()
-                            == Some(std::ffi::OsStr::new("1"))
-                        {
-                            eprintln!(
-                                "character_profile native_input_verification_ms={:.3}",
-                                verification_start.elapsed().as_secs_f64() * 1000.0
-                            );
-                        }
-                        request["type"] = json!("query");
-                        let event = self.character_worker_pool.with(
-                            &config,
-                            &cache,
-                            cancel.clone(),
-                            !automatic,
-                            |worker, _| {
-                                worker.send(&json!({"type":"prepare","references":refs}))?;
-                                let prepared = worker.receive()?;
-                                if prepared["type"] != "prepared"
-                                    || prepared["referenceHashes"] != json!(hashes)
-                                {
-                                    return Err(worker_error(&prepared));
-                                }
-                                worker.send(&request)?;
-                                worker.receive()
-                            },
-                        )?;
-                        if event["assetId"] != input.id
-                            || (event["type"] != "result" && event["type"] != "asset_error")
-                        {
-                            return Err(worker_error(&event));
-                        }
-                        event
-                    }
-                    Err(error) => json!({"type":"asset_error", "error":error.to_string()}),
-                },
-                _ => json!({"type":"asset_error", "error":"자산이 이동되거나 변경되었습니다."}),
-            };
-            self.ensure_current_target(target)?;
-            let mut row = ScanResult {
-                asset_id: input.id.clone(),
-                content_hash: input.hash.clone(),
-                state: "error".into(),
-                evidence: None,
-                error: None,
-            };
-            if event["type"] == "result" {
-                if event["contentHash"] != input.hash
-                    || event["referenceHashes"] != json!(hashes)
-                    || event["baselineFingerprint"] != BASELINE
-                    || !event["passed"].is_boolean()
-                    || !event["distance"].as_f64().is_some_and(|d| d.is_finite())
-                {
-                    return Err(worker_error(&event));
-                }
-                match self
-                    .current_input_mode(target, &input.id, automatic)
-                    .and_then(|current| {
-                        if current.hash != input.hash {
-                            return Err(Error::Stale);
-                        }
-                        self.verify_input(&current)
-                    }) {
-                    Ok(()) => {
-                        row.state = if event["passed"] == true {
-                            "recommended"
-                        } else {
-                            "unmatched"
-                        }
-                        .into();
-                        row.evidence = Some(event.clone());
-                        row.evidence.as_mut().unwrap()["runtimeFingerprint"] = json!(runtime);
-                        row.evidence.as_mut().unwrap()["learnedReferences"] =
-                            json!(target.usable_learned_references().collect::<Vec<_>>());
-                        row.evidence.as_mut().unwrap()["automaticScope"] = json!(automatic);
-                    }
-                    Err(_) => row.state = "stale".into(),
-                }
-            } else {
-                row.error = Some(event["error"].as_str().unwrap_or("이미지 분석 실패").into());
-            }
-            if let Some(key) = comparison_key {
-                comparisons.put(&target.id, &key, &row)?;
-            }
-            self.update_scan_counters(&event);
-            let mut state = self
-                .character_scan
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let status = state.status.as_mut().unwrap();
-            status.completed += 1;
-            if row.state == "error" {
-                status.errors += 1;
-            }
-            state.results.insert(input.id, row);
-        }
-        self.ensure_current_target(target)?;
-        self.reference_inputs(target)?;
-        Ok(())
-    }
-
-    fn wire_input(&self, input: &ScanInput) -> Result<Value> {
-        self.open_library_media(&input.path)?;
-        let path = std::fs::canonicalize(self.root.join(&input.path))?;
-        if !path.starts_with(std::fs::canonicalize(&self.root)?) {
-            return Err(Error::Invalid("라이브러리 밖의 이미지입니다."));
-        }
-        Ok(json!({"assetId":input.id, "path":path, "hash":input.hash}))
-    }
-
-    fn update_scan_counters(&self, event: &Value) {
-        let mut state = self
-            .character_scan
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let status = state.status.as_mut().unwrap();
-        if let Some(hits) = event["cacheHits"].as_u64() {
-            status.cache_hits = hits;
-        }
-        if let Some(misses) = event["extractions"].as_u64() {
-            status.extractions = misses;
-        }
     }
 }
 
@@ -729,15 +353,6 @@ impl Library {
             Ok((row.asset_id, json!({"scanId":id,"runtimeFingerprint":status.runtime_fingerprint,"prediction":evidence,"references":target.usable_references().collect::<Vec<_>>()})))
         }).collect()
     }
-}
-
-fn worker_error(event: &Value) -> Error {
-    Error::Worker(
-        event["error"]
-            .as_str()
-            .unwrap_or("캐릭터 worker 프로토콜 또는 baseline 불일치")
-            .into(),
-    )
 }
 
 #[cfg(test)]

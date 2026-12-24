@@ -339,6 +339,7 @@ impl Library {
         Ok(urls)
     }
 
+    #[cfg(test)]
     /// Refresh only retained rows, using the same membership predicates as paging.
     /// This never scans forward from page one to rediscover a user's viewport.
     pub fn refresh_assets(&self, query: AssetQuery, asset_ids: Vec<String>) -> Result<Vec<AssetSummary>, LibraryError> {

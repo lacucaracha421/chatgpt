@@ -113,7 +113,6 @@ fn is_address_failure(error: &ureq::Error) -> bool {
         ureq::Error::Timeout(_) => true,
         ureq::Error::Io(error) => {
             // A VPN or firewall on Windows can report a blocked address as WSAEACCES.
-            #[cfg(windows)]
             if error.raw_os_error() == Some(10013) {
                 return true;
             }

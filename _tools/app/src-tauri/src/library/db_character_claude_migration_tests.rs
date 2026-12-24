@@ -95,8 +95,8 @@
 fn member_run_migrates_134_without_changing_pairwise_settings() {
     let temp = tempfile::tempdir().unwrap();
     let library = crate::library::Library::open(temp.path()).unwrap();
-    library.set_claude_settings(true, 20.0).unwrap();
     let mut connection = library.connection().unwrap();
+    connection.execute("UPDATE character_claude_settings SET enabled=1,monthly_cap_usd=20.0", []).unwrap();
     connection.execute_batch(crate::library::db::UNDO_AFTER_138).unwrap();
     connection.execute_batch("ALTER TABLE collection_volume_ranges DROP COLUMN restart_numbering; DROP VIEW character_member_pending;
         DROP TABLE character_member_recommendations;

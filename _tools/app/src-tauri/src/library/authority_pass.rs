@@ -89,15 +89,6 @@ impl AuthoritySchedule {
         }
     }
 
-    /// Work outside a pass (the Asset lane) changed local state: return to the fast
-    /// interval without forcing an immediate pass.
-    pub(crate) fn changed_elsewhere(&mut self, now: Instant) {
-        self.idle = 0;
-        if !self.running {
-            self.due = self.due.min(now + DELAYS[0]);
-        }
-    }
-
     pub(crate) fn begin(&mut self) {
         self.running = true;
         self.woken_while_running = false;
@@ -230,18 +221,6 @@ impl Library {
                 .invalidate(super::credential::CredentialTarget::CloudApi);
         }
         Ok((outcome, status))
-    }
-
-    /// The Asset lane against the status a metadata pass just read.
-    ///
-    /// It runs on its own single-flight thread because materialization may download
-    /// media for minutes; the metadata lanes must keep converging meanwhile.
-    pub(crate) fn run_asset_lane(
-        &self,
-        status: &SyncStatus,
-        restricted: bool,
-    ) -> Result<AssetLaneOutcome, LibraryError> {
-        self.run_asset_lane_with_progress(status, restricted, &|_| {})
     }
 
     pub(super) fn run_asset_lane_with_progress(
@@ -1298,12 +1277,6 @@ mod tests {
         schedule.wake(t0);
         assert_eq!(schedule.finished(false, false, false, t0), Duration::ZERO);
         assert!(schedule.due(t0));
-        // An Asset-lane change outside a pass returns to the fast interval.
-        schedule.begin();
-        assert_eq!(schedule.finished(false, false, false, t0), Duration::from_secs(15));
-        schedule.changed_elsewhere(t0);
-        assert!(!schedule.due(t0 + Duration::from_secs(4)));
-        assert!(schedule.due(t0 + Duration::from_secs(5)));
         // Lightweight mode keeps at least the old 20 s Asset spacing.
         schedule.begin();
         assert_eq!(schedule.finished(true, true, false, t0), RESTRICTED_FLOOR);

@@ -7,6 +7,7 @@ use super::{
 };
 
 impl Library {
+    #[cfg(test)]
     pub fn move_character_folder(
         &self,
         series_id: &str,

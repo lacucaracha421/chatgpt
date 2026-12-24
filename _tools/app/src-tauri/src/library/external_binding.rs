@@ -1,11 +1,13 @@
 use rusqlite::{params, Connection};
 
+#[cfg(test)]
+use super::Library;
 use super::{
     error::LibraryError,
     models::{ExternalBinding, ExternalBindingInput},
-    Library,
 };
 
+#[cfg(test)]
 impl Library {
     pub fn list_collection_external_bindings(
         &self,

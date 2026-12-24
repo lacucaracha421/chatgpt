@@ -13,7 +13,7 @@
 //! GIF row of the main library. The Private Vault (plain folder index and encrypted store) is
 //! a separate store whose items are never rows of `assets`, so the picker cannot reach them.
 //! Privacy mode and the NSFW filter live only in the PC window's saved UI preferences; the
-//! backend asks the window for them (`PrivacyGate`) and refuses (423) when it cannot know.
+//! native app passes them in, and privacy mode refuses every picker route (423).
 //!
 //! Reads go through `Library::read_without_lock`, so a long picker query never holds the
 //! app's `database_lock`. Filesystem paths never leave this module.
@@ -22,13 +22,10 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     io::Read,
-    sync::{Condvar, Mutex, PoisonError},
-    time::{Duration, Instant},
 };
 
 use rusqlite::{params_from_iter, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
 use super::{cors_headers, ApiError, ApiRequest, ApiResponse};
@@ -56,10 +53,6 @@ pub(crate) struct Privacy {
     pub(crate) nsfw_filter: bool,
 }
 
-/// Fresh enough for one panel interaction (a batch plus its 18 thumbnails).
-const PRIVACY_FRESH: Duration = Duration::from_millis(1000);
-const PRIVACY_WAIT: Duration = Duration::from_millis(1500);
-
 /// Presentation preferences reported with the privacy answer by the PC window.
 #[derive(Debug, Clone, Default)]
 pub(super) struct PickerContext {
@@ -72,147 +65,6 @@ impl From<Privacy> for PickerContext {
     fn from(privacy: Privacy) -> Self {
         Self { privacy, ..Self::default() }
     }
-}
-
-#[derive(Default)]
-struct GateState {
-    latest: Option<(PickerContext, Instant)>,
-    pending: Option<String>,
-}
-
-/// Brings the PC window's saved privacy settings to the extension service thread. The page
-/// answers a one-time nonce through the `report_picker_privacy` command; any other report is
-/// ignored. No answer in time means "unknown", which the routes treat as locked.
-#[derive(Default)]
-pub(crate) struct PrivacyGate {
-    state: Mutex<GateState>,
-    changed: Condvar,
-}
-
-impl PrivacyGate {
-    /// Accepts the page's answer to the pending request only.
-    #[cfg(test)]
-    pub(crate) fn report(&self, nonce: &str, privacy: Privacy) -> bool {
-        self.report_context(nonce, privacy.into())
-    }
-
-    pub(super) fn report_context(&self, nonce: &str, context: PickerContext) -> bool {
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        if state.pending.as_deref() != Some(nonce) {
-            return false;
-        }
-        state.pending = None;
-        state.latest = Some((context, Instant::now()));
-        self.changed.notify_all();
-        true
-    }
-
-    /// The last answer when it is fresh, otherwise a new one: `ask` receives the nonce and
-    /// must hand it to the page (returning false when it could not). Concurrent callers share
-    /// one question.
-    #[cfg(test)]
-    fn read(
-        &self,
-        ask: impl Fn(&str) -> bool,
-        fresh_for: Duration,
-        wait: Duration,
-    ) -> Result<Privacy, ApiError> {
-        self.read_context(ask, fresh_for, wait).map(|context| context.privacy)
-    }
-
-    fn read_context(
-        &self,
-        ask: impl Fn(&str) -> bool,
-        fresh_for: Duration,
-        wait: Duration,
-    ) -> Result<PickerContext, ApiError> {
-        let started = Instant::now();
-        let deadline = started + wait;
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        loop {
-            if let Some((context, at)) = &state.latest {
-                if at.elapsed() < fresh_for || *at >= started {
-                    return Ok(context.clone());
-                }
-            }
-            if state.pending.is_none() {
-                let nonce = Uuid::new_v4().simple().to_string();
-                state.pending = Some(nonce.clone());
-                drop(state);
-                let sent = ask(&nonce);
-                state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-                if !sent {
-                    if state.pending.as_deref() == Some(nonce.as_str()) {
-                        state.pending = None;
-                    }
-                    return Err(ApiError::PickerPrivacyUnavailable);
-                }
-                continue;
-            }
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                state.pending = None;
-                return Err(ApiError::PickerPrivacyUnavailable);
-            }
-            state = self
-                .changed
-                .wait_timeout(state, remaining)
-                .unwrap_or_else(PoisonError::into_inner)
-                .0;
-        }
-    }
-}
-
-/// Reads the saved UI preferences in the main window (`lakomics.uiPreferences.v1`). A missing
-/// window, a page that does not answer, or unreadable storage is "unknown".
-pub(super) fn read_context(
-    app: &AppHandle,
-    gate: &PrivacyGate,
-    library: Option<&Library>,
-    folders_requested: bool,
-) -> Result<PickerContext, ApiError> {
-    // buildTree uses localeCompare("ko") for unranked folders. Resolve that fallback
-    // in the same PC WebView instead of approximating its collation in SQLite.
-    gate.read_context(
-        |nonce| {
-            let folders = if !folders_requested {
-                Some(Vec::new())
-            } else {
-                library.and_then(|library| {
-                    library
-                        .read_without_lock(|connection| {
-                            let mut statement =
-                                connection.prepare("SELECT id,name FROM classification_entries")?;
-                            let rows = statement
-                                .query_map([], |row| {
-                                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-                                })?
-                                .collect::<Result<Vec<_>, _>>()?;
-                            Ok(rows)
-                        })
-                        .ok()
-                })
-            };
-            let Some(folders) = folders else {
-                return false;
-            };
-            app.get_webview_window("main")
-                .is_some_and(|window| window.eval(privacy_probe_script(nonce, &folders)).is_ok())
-        },
-        if folders_requested {
-            Duration::ZERO
-        } else {
-            PRIVACY_FRESH
-        },
-        PRIVACY_WAIT,
-    )
-}
-
-fn privacy_probe_script(nonce: &str, folders: &[(String, String)]) -> String {
-    let folders = serde_json::to_string(folders).expect("folder names serialize");
-    format!(
-        "(function(){{var p=false,n=false,v={{}},o=[],pins=[];try{{v=JSON.parse(window.localStorage.getItem('lakomics.uiPreferences.v1')||'{{}}');if(v&&typeof v==='object'){{p=v.privacyMode===true;n=v.nsfwFilter===true;}}}}catch(e){{return;}}try{{v=v&&typeof v==='object'?v:{{}};var ids=Array.isArray(v.classificationOrderIds)?v.classificationOrderIds:[],rank=new Map(ids.map((id,i)=>[id,i]));o={folders}.sort((a,b)=>(rank.get(a[0])??Number.MAX_SAFE_INTEGER)-(rank.get(b[0])??Number.MAX_SAFE_INTEGER)||a[1].localeCompare(b[1],'ko')).map(a=>a[0]);pins=Array.isArray(v.pinnedClassificationIds)?v.pinnedClassificationIds.filter(id=>typeof id==='string'):[];}}catch(e){{o=[];pins=[];}}try{{window.__TAURI_INTERNALS__.invoke('report_picker_privacy',{{nonce:'{nonce}',privacyMode:p,nsfwFilter:n,orderIds:o,pinnedIds:pins}});}}catch(e){{}}}})();"
-    )
 }
 
 /// Errors of picker routes are never cached.

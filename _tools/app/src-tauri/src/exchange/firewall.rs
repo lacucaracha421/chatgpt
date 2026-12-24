@@ -166,7 +166,6 @@ pub(super) fn outcome_from_exit(code: Option<i32>) -> OpenOutcome {
     }
 }
 
-#[cfg(windows)]
 mod windows {
     use super::*;
     use std::{
@@ -261,19 +260,13 @@ pub(super) fn status(listening: bool) -> DirectReceive {
     if !listening {
         return DirectReceive::Unsupported;
     }
-    #[cfg(windows)]
     {
         windows::status()
-    }
-    #[cfg(not(windows))]
-    {
-        DirectReceive::Unsupported
     }
 }
 
 /// Runs the elevated helper once (one UAC prompt) and re-reads the state afterwards.
 pub(super) fn open(listening: bool, port: u16) -> OpenResult {
-    #[cfg(windows)]
     if listening {
         let outcome = windows::open(port);
         return OpenResult {
@@ -387,13 +380,6 @@ mod tests {
         assert_eq!(outcome_from_exit(Some(1)), OpenOutcome::Failed);
         assert_eq!(outcome_from_exit(Some(4)), OpenOutcome::Failed);
         assert_eq!(outcome_from_exit(None), OpenOutcome::Failed);
-    }
-
-    #[cfg(not(windows))]
-    #[test]
-    fn other_platforms_have_no_firewall_to_open() {
-        assert_eq!(status(true), DirectReceive::Unsupported);
-        assert_eq!(open(true, 53318).outcome, OpenOutcome::Failed);
     }
 
     #[test]

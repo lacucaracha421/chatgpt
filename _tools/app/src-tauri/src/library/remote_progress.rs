@@ -7,14 +7,6 @@ use super::{
     Library,
 };
 
-pub(crate) fn get_progress(
-    library: &Library,
-    provider: &str,
-    work_id: &str,
-) -> Result<Option<RemoteReadingProgress>, LibraryError> {
-    get_progress_on(&*library.connection()?, provider, work_id)
-}
-
 pub(super) fn get_progress_on(
     db: &rusqlite::Connection,
     provider: &str,
@@ -85,6 +77,15 @@ fn validate_identity(provider: &str, work_id: &str) -> Result<(), LibraryError> 
         return Err(LibraryError::InvalidRemoteReadingProgress);
     }
     Ok(())
+}
+
+#[cfg(test)]
+pub(crate) fn get_progress(
+    library: &Library,
+    provider: &str,
+    work_id: &str,
+) -> Result<Option<RemoteReadingProgress>, LibraryError> {
+    get_progress_on(&*library.connection()?, provider, work_id)
 }
 
 #[cfg(test)]

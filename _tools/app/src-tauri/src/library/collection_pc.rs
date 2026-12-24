@@ -1,19 +1,22 @@
 //! PC work records and bounded, resumable cover focus. The Collections replica publishes
 //! them only to servers that advertise the matching replica feature.
 use super::{
-    character_worker::RuntimeConfig,
     collection::{normalized_description, validated_personal_rating},
     error::LibraryError,
     Library,
 };
+#[cfg(test)]
+use super::character_worker::RuntimeConfig;
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::{
-    io::Read,
-    process::{Command, Stdio},
-    sync::{mpsc, Mutex, TryLockError},
-    time::{Duration, Instant},
-};
+#[cfg(test)]
+use std::io::Read;
+#[cfg(test)]
+use std::process::{Command, Stdio};
+#[cfg(test)]
+use std::sync::{mpsc, Mutex, TryLockError};
+#[cfg(test)]
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -38,6 +41,7 @@ pub enum WorkRecordEdit {
     MyScore { value: Option<f64> },
     Memo { value: Option<String> },
 }
+#[cfg(test)]
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CoverFocus {
@@ -46,6 +50,7 @@ pub struct CoverFocus {
     pub focus_x: Option<f64>,
     pub method: String,
 }
+#[cfg(test)]
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FocusJobResult {
@@ -65,7 +70,9 @@ pub(crate) fn allowed_statuses(kind: &str) -> &'static [&'static str] {
 }
 /// The owned-platform limit (characters), shared with the replica server and the tablet.
 pub(crate) const MAX_PLATFORM_CHARS: usize = 200;
+#[cfg(test)]
 static FOCUS_JOB: Mutex<()> = Mutex::new(());
+#[cfg(test)]
 const BATCH_SIZE: usize = 16;
 
 /// Record a work's 상태 for a Collection of type `kind`; returns whether the row changed.
@@ -203,6 +210,7 @@ impl Library {
         drop(c);
         self.collection_work_record(id)
     }
+    #[cfg(test)]
     pub fn collection_cover_focus(&self, id: &str) -> Result<Vec<CoverFocus>, LibraryError> {
         let c = self.connection()?;
         let mut s=c.prepare("SELECT f.volume_id,f.cover_artwork_id,f.focus_x,f.method FROM collection_volume_cover_focus f JOIN collection_volumes v ON v.id=f.volume_id AND v.cover_artwork_id=f.cover_artwork_id WHERE v.collection_id=?1 ORDER BY v.edition_index,v.volume_number")?;
@@ -218,6 +226,7 @@ impl Library {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
     }
+    #[cfg(test)]
     pub(crate) fn store_cover_focus(&self, focus: &CoverFocus) -> Result<bool, LibraryError> {
         super::collection_authority::fence_collection_operation(&*self.connection()?)?;
         if focus
@@ -231,6 +240,7 @@ impl Library {
         let changed=self.connection()?.execute("INSERT INTO collection_volume_cover_focus(volume_id,cover_artwork_id,focus_x,method) SELECT v.id,v.cover_artwork_id,?3,?4 FROM collection_volumes v JOIN collections c ON c.id=v.collection_id WHERE v.id=?1 AND v.cover_artwork_id=?2 AND c.type='manga' ON CONFLICT(volume_id) DO UPDATE SET cover_artwork_id=excluded.cover_artwork_id,focus_x=excluded.focus_x,method=excluded.method",params![focus.volume_id,focus.cover_artwork_id,focus.focus_x,focus.method])?;
         Ok(changed > 0)
     }
+    #[cfg(test)]
     /// Explicit screen-triggered job, not library-open/startup maintenance. One detector
     /// child across all libraries; at most sixteen covers per invocation, each with a deadline.
     /// Completed/no-person rows are skipped. Failures remain eligible on the next open.
@@ -307,6 +317,7 @@ impl Library {
         outcome
     }
 }
+#[cfg(test)]
 fn detect_focus(config: &RuntimeConfig, path: &std::path::Path) -> Option<(Option<f64>, String)> {
     let mut command = Command::new(&config.python);
     command
@@ -323,7 +334,6 @@ fn detect_focus(config: &RuntimeConfig, path: &std::path::Path) -> Option<(Optio
         .env("OMP_NUM_THREADS", "1")
         .env("MKL_NUM_THREADS", "1")
         .env("ORT_DISABLE_TELEMETRY", "1");
-    #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x08000000);
@@ -492,60 +502,5 @@ mod tests {
         f.focus_x = None;
         assert!(!l.store_cover_focus(&f).unwrap());
         assert!(l.collection_cover_focus("m").unwrap().is_empty());
-    }
-    #[test]
-    #[cfg(unix)]
-    fn collection_pc_focus_job_is_bounded_resumable_serial_and_failure_keeps_centre() {
-        let (t, l) = fixture();
-        let script = t.path().join("cover_focus.py");
-        std::fs::write(t.path().join("cover.png"), b"fixture bytes").unwrap();
-        std::fs::write(&script, "print('{\"focusX\":0.25,\"method\":\"head\"}')").unwrap();
-        let config = RuntimeConfig {
-            performance: crate::performance::Profile::Laptop.budgets(),
-            python: std::path::PathBuf::from("/usr/bin/python3"),
-            script: t.path().join("scan_worker.py"),
-            models: t.path().into(),
-            augmentation_model: None,
-            shadow_model: None,
-            s36_shadow_disabled: true,
-        };
-        for n in 2..=17 {
-            l.connection().unwrap().execute("INSERT INTO collection_volumes(id,collection_id,volume_number,edition_index,sort_order,cover_artwork_id,created_at,updated_at) VALUES(?1,'m',?2,0,?2,'a','c','u')",params![format!("v{n}"),n]).unwrap();
-        }
-        {
-            let _guard = FOCUS_JOB.lock().unwrap();
-            assert!(
-                l.compute_collection_cover_focus("m", &config, &|_| panic!(
-                    "busy job cannot report"
-                ))
-                .unwrap()
-                .busy
-            );
-        }
-        // Invalid output never stores a guessed focus; retry remains possible.
-        std::fs::write(&script, "print('{\"focusX\":2.0,\"method\":\"head\"}')").unwrap();
-        let failed = l
-            .compute_collection_cover_focus("m", &config, &|_| {
-                panic!("invalid output cannot report")
-            })
-            .unwrap();
-        assert_eq!((failed.processed, failed.failed), (16, 16));
-        assert!(l.collection_cover_focus("m").unwrap().is_empty());
-        std::fs::write(&script, "print('{\"focusX\":0.25,\"method\":\"head\"}')").unwrap();
-        let first = l
-            .compute_collection_cover_focus("m", &config, &|_| {})
-            .unwrap();
-        assert_eq!((first.processed, first.failed), (16, 0));
-        assert_eq!(l.collection_cover_focus("m").unwrap().len(), 16);
-        let second = l
-            .compute_collection_cover_focus("m", &config, &|_| {})
-            .unwrap();
-        assert_eq!((second.processed, second.failed), (1, 0));
-        assert_eq!(
-            l.compute_collection_cover_focus("m", &config, &|_| {})
-                .unwrap()
-                .processed,
-            0
-        );
     }
 }

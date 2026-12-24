@@ -58,6 +58,7 @@ pub struct PreflightReport {
     pub assets: Vec<PreflightAssetReport>,
 }
 
+#[cfg(test)]
 /// 운영 staged rollout에서 사용할 혼합 표본을 결정한다. 실제 큐 변경은
 /// 별도의 bounded seed가 맡으며, 이 함수는 preflight 결과만 읽는다.
 pub fn select_mixed_rollout_asset_ids(
@@ -130,6 +131,7 @@ pub fn select_mixed_rollout_asset_ids(
     Ok(selected)
 }
 
+#[cfg(test)]
 /// 하나의 분류에 속하는 ready, 미복제 자산 전체를 고른다. Batch 6의
 /// 허용 범위(100..=500)를 벗어나면 큐를 바꾸기 전에 거부한다.
 pub fn select_classification_rollout_asset_ids(

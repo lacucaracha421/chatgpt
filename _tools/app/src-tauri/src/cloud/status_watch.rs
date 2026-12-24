@@ -86,10 +86,6 @@ pub(crate) fn observe_card_signal(endpoint: &str, body: &[u8]) {
     }
 }
 
-pub(crate) fn take_cards_signal() -> bool {
-    CARDS_SIGNAL.swap(false, Ordering::AcqRel)
-}
-
 /// A publisher log head moved: the publication lanes should run now instead of on their
 /// next 10 s tick.
 pub(crate) fn take_publication_wake() -> bool {
@@ -447,20 +443,6 @@ pub(crate) fn live_status(endpoint: &str, now: i64) -> Option<SyncStatus> {
         return None;
     }
     entry.status.clone()
-}
-
-/// The capture inbox is empty and a live watcher will signal the next capture: the capture
-/// poll may rest until `cloud://captures-pending`.
-pub(crate) fn captures_quiet(endpoint: &str, now: i64) -> bool {
-    let hub = hub();
-    let Some(entry) = hub.get(&endpoint_key(endpoint)) else {
-        return false;
-    };
-    entry.live_owner.is_some()
-        && entry
-            .trusted_logs(now)
-            .and_then(|logs| logs.captures)
-            .is_some_and(|captures| captures.pending == 0)
 }
 
 /// Whether a publication lane should read its log now (see [`decide`]). `last_checked` is

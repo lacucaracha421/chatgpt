@@ -5,9 +5,8 @@ use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
     io::{BufReader, Cursor, Read, Write},
-    path::{Path, PathBuf},
+    path::Path,
 };
-use tauri::{AppHandle, Manager};
 use zip::ZipArchive;
 
 const MAX_SHEET: u64 = 20 * 1024 * 1024;
@@ -37,22 +36,8 @@ pub struct PetInfo {
     pub rows: u32,
 }
 
-fn directory(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(app
-        .path()
-        .app_config_dir()
-        .map_err(|_| LOAD_ERROR)?
-        .join("desktop-pets"))
-}
-
 fn valid_id(id: &str) -> bool {
     id.len() == 64 && id.bytes().all(|ch| ch.is_ascii_hexdigit())
-}
-
-pub(crate) fn exists(app: &AppHandle, id: &str) -> bool {
-    valid_id(id)
-        && directory(app)
-            .is_ok_and(|dir| dir.join(format!("{id}.json")).is_file() && dir.join(id).is_file())
 }
 
 fn bounded(reader: impl Read, limit: u64) -> std::io::Result<Vec<u8>> {
@@ -217,38 +202,6 @@ pub(crate) fn list(dir: &Path) -> Result<Vec<PetInfo>, String> {
         .collect();
     pets.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
     Ok(pets)
-}
-
-#[tauri::command]
-pub(crate) async fn import_desktop_pet(app: AppHandle, path: String) -> Result<PetInfo, String> {
-    tauri::async_runtime::spawn_blocking(move || import(&directory(&app)?, Path::new(&path)))
-        .await
-        .map_err(|_| BAD_ZIP)?
-}
-
-#[tauri::command]
-pub(crate) async fn desktop_pet_list(app: AppHandle) -> Result<Vec<PetInfo>, String> {
-    tauri::async_runtime::spawn_blocking(move || list(&directory(&app)?))
-        .await
-        .map_err(|_| LOAD_ERROR)?
-}
-
-#[tauri::command]
-pub(crate) async fn desktop_pet_sheet(
-    app: AppHandle,
-    id: String,
-) -> Result<tauri::ipc::Response, String> {
-    if !valid_id(&id) {
-        return Err(LOAD_ERROR.into());
-    }
-    tauri::async_runtime::spawn_blocking(move || {
-        let file = File::open(directory(&app)?.join(id)).map_err(|_| LOAD_ERROR)?;
-        bounded(file, MAX_SHEET)
-            .map(tauri::ipc::Response::new)
-            .map_err(|_| LOAD_ERROR.to_owned())
-    })
-    .await
-    .map_err(|_| LOAD_ERROR)?
 }
 
 #[cfg(test)]

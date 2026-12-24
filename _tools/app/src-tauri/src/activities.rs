@@ -4,12 +4,8 @@ use serde::Serialize;
 use std::{
     collections::BTreeMap,
     sync::{Arc, Condvar, Mutex, OnceLock},
-    time::{Duration, Instant},
 };
-use tauri::Emitter;
 
-pub const EVENT: &str = "library://activities-changed";
-const COALESCE: Duration = Duration::from_millis(250);
 const HOUR: i64 = 3_600_000;
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -46,7 +42,6 @@ struct Registry {
     pauses: BTreeMap<String, Option<String>>,
     dismissed: BTreeMap<String, (String, Option<String>)>,
     dirty: bool,
-    last_emit: Option<Instant>,
     publication_pending: Vec<String>,
     publication_running: BTreeMap<String, usize>,
     publication_error: Option<String>,
@@ -260,18 +255,6 @@ impl Registry {
                 .collect(),
         }
     }
-    fn take_event(&mut self, now: Instant) -> bool {
-        if !self.dirty
-            || self
-                .last_emit
-                .is_some_and(|last| now.duration_since(last) < COALESCE)
-        {
-            return false;
-        }
-        self.dirty = false;
-        self.last_emit = Some(now);
-        true
-    }
 }
 
 #[derive(Default)]
@@ -293,36 +276,6 @@ fn change(f: impl FnOnce(&mut Registry)) {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner));
     shared.wake.notify_one();
-}
-
-pub fn setup(app: &tauri::AppHandle) {
-    let app = app.clone();
-    let shared = shared().clone();
-    std::thread::spawn(move || loop {
-        let mut registry = shared
-            .registry
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        while !registry.dirty {
-            registry = shared
-                .wake
-                .wait(registry)
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-        }
-        if !registry.take_event(Instant::now()) {
-            let delay = COALESCE.saturating_sub(registry.last_emit.unwrap().elapsed());
-            drop(
-                shared
-                    .wake
-                    .wait_timeout(registry, delay)
-                    .unwrap_or_else(std::sync::PoisonError::into_inner),
-            );
-            continue;
-        }
-        let snapshot = registry.snapshot(now());
-        drop(registry);
-        let _ = app.emit(EVENT, snapshot);
-    });
 }
 
 pub fn report(
@@ -566,7 +519,6 @@ impl Drop for Job {
     }
 }
 
-#[tauri::command]
 pub fn activity_snapshot() -> Snapshot {
     shared()
         .registry
@@ -574,7 +526,6 @@ pub fn activity_snapshot() -> Snapshot {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .snapshot(now())
 }
-#[tauri::command]
 pub fn dismiss_activity(id: String) {
     change(|registry| {
         if registry
@@ -797,18 +748,6 @@ mod tests {
         r.finish("a", None, 40);
         assert_eq!(r.snapshot(40).jobs[0].state, "done");
         assert_eq!(r.snapshot(HOUR + 40).jobs.len(), 0);
-    }
-    #[test]
-    fn activity_registry_coalesces_with_trailing_change() {
-        let mut r = Registry::default();
-        let at = Instant::now();
-        r.update(row("a"), 0);
-        assert!(r.take_event(at));
-        r.update(row("b"), 1);
-        assert!(!r.take_event(at + Duration::from_millis(249)));
-        assert!(r.dirty);
-        assert!(r.take_event(at + COALESCE));
-        assert!(!r.take_event(at + COALESCE * 2));
     }
     #[test]
     fn activity_registry_deferred_work_stays_waiting_with_its_progress() {

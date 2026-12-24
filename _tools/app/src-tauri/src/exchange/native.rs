@@ -6,24 +6,16 @@ use std::sync::atomic::{AtomicU64, AtomicUsize};
 pub use super::firewall::{DirectReceive, OpenOutcome, OpenResult};
 
 #[derive(Clone)]
-pub(super) enum Host {
-    Tauri(AppHandle),
-    Pc(Arc<Library>, PathBuf),
+pub(super) struct Host {
+    library: Arc<Library>,
+    downloads: PathBuf,
 }
 impl Host {
-    pub(super) fn library(&self) -> Option<Library> {
-        match self {
-            Self::Tauri(handle) => handle
-                .state::<crate::commands::AppState>()
-                .current_library(),
-            Self::Pc(lib, _) => Some((**lib).clone()),
-        }
+    pub(super) fn library(&self) -> Library {
+        (*self.library).clone()
     }
-    pub(super) fn native_downloads(&self) -> Option<PathBuf> {
-        match self {
-            Self::Pc(_, path) => Some(path.join(FOLDER_NAME)),
-            _ => None,
-        }
+    pub(super) fn save_dir(&self) -> PathBuf {
+        self.downloads.join(FOLDER_NAME)
     }
 }
 
@@ -53,7 +45,10 @@ impl MemoEditor {
             return;
         }
         start_host(
-            Host::Pc(Arc::new(self.pc_library().clone()), downloads),
+            Host {
+                library: Arc::new(self.pc_library().clone()),
+                downloads,
+            },
             Some(config),
             Some(local),
         );
@@ -62,7 +57,7 @@ impl MemoEditor {
 
 fn active() -> Result<&'static Host, String> {
     app()
-        .filter(|a| matches!(a, Host::Pc(..)) && revision() > 0)
+        .filter(|_| revision() > 0)
         .ok_or_else(|| "파일 전송 서비스 연결 필요".into())
 }
 pub struct Settings {

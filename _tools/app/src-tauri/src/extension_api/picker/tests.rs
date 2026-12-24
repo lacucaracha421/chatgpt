@@ -1,11 +1,4 @@
-use std::{
-    collections::HashMap,
-    fs,
-    sync::atomic::{AtomicUsize, Ordering},
-    sync::Arc,
-    thread,
-    time::{Duration, Instant},
-};
+use std::{collections::HashMap, fs, time::Instant};
 
 use super::*;
 use crate::extension_api::{dispatch_with_picker, EXTENSION_ORIGIN};
@@ -652,26 +645,6 @@ fn picker_follows_the_pc_privacy_mode_and_nsfw_filter() {
         assert_eq!(response.header("Cache-Control"), Some("no-store"));
     }
 
-    // Unknown privacy state is treated as locked.
-    let (unknown, _) = dispatch_with_picker(
-        ApiRequest::get("/v1/picker/folders", EXTENSION_ORIGIN, BEARER),
-        Some(&library),
-        TOKEN,
-        || Err(ApiError::PickerPrivacyUnavailable),
-    );
-    assert_eq!(
-        (unknown.status, code(&unknown).as_str()),
-        (423, "pickerPrivacyUnavailable")
-    );
-    // ...but only after authorization.
-    let (unauthorized, _) = dispatch_with_picker(
-        ApiRequest::get("/v1/picker/folders", EXTENSION_ORIGIN, None),
-        Some(&library),
-        TOKEN,
-        || Err(ApiError::PickerPrivacyUnavailable),
-    );
-    assert_eq!(unauthorized.status, 401);
-
     // NSFW filter: only `g`; unrated and others stay hidden everywhere.
     let filtered = Privacy {
         privacy_mode: false,
@@ -704,101 +677,6 @@ fn picker_follows_the_pc_privacy_mode_and_nsfw_filter() {
             );
         }
     }
-}
-
-#[test]
-fn picker_privacy_gate_asks_once_and_fails_closed() {
-    let privacy = Privacy {
-        privacy_mode: true,
-        nsfw_filter: true,
-    };
-
-    // The page answers the pending question; a second reader within the fresh window reuses it.
-    let gate = Arc::new(PrivacyGate::default());
-    let asked = Arc::new(AtomicUsize::new(0));
-    let answer = {
-        let gate = gate.clone();
-        let asked = asked.clone();
-        move |nonce: &str| {
-            asked.fetch_add(1, Ordering::SeqCst);
-            let gate = gate.clone();
-            let nonce = nonce.to_owned();
-            thread::spawn(move || {
-                thread::sleep(Duration::from_millis(30));
-                assert!(!gate.report("forged", Privacy::default()));
-                assert!(gate.report(&nonce, privacy));
-                assert!(
-                    !gate.report(&nonce, Privacy::default()),
-                    "an answer works once"
-                );
-            });
-            true
-        }
-    };
-    let (first, second) = thread::scope(|scope| {
-        let first =
-            scope.spawn(|| gate.read(&answer, Duration::from_secs(5), Duration::from_secs(5)));
-        let second =
-            scope.spawn(|| gate.read(&answer, Duration::from_secs(5), Duration::from_secs(5)));
-        (first.join().unwrap(), second.join().unwrap())
-    });
-    assert_eq!((first, second), (Ok(privacy), Ok(privacy)));
-    assert_eq!(
-        gate.read(&answer, Duration::from_secs(5), Duration::from_secs(5)),
-        Ok(privacy)
-    );
-    assert_eq!(asked.load(Ordering::SeqCst), 1);
-
-    // A stale answer is asked again.
-    let stale = PrivacyGate::default();
-    let later = Privacy {
-        privacy_mode: false,
-        nsfw_filter: true,
-    };
-    thread::scope(|scope| {
-        let answer_with = |value: Privacy| {
-            let stale = &stale;
-            move |nonce: &str| {
-                let nonce = nonce.to_owned();
-                scope.spawn(move || assert!(stale.report(&nonce, value)));
-                true
-            }
-        };
-        assert_eq!(
-            stale.read(answer_with(privacy), Duration::ZERO, Duration::from_secs(5)),
-            Ok(privacy)
-        );
-        assert_eq!(
-            stale.read(answer_with(later), Duration::ZERO, Duration::from_secs(5)),
-            Ok(later)
-        );
-    });
-
-    // No answer in time, or no way to ask, is "unavailable"; a later question still works.
-    let silent = PrivacyGate::default();
-    let started = Instant::now();
-    assert_eq!(
-        silent.read(|_| true, Duration::from_secs(5), Duration::from_millis(80)),
-        Err(ApiError::PickerPrivacyUnavailable)
-    );
-    assert!(started.elapsed() >= Duration::from_millis(70));
-    assert_eq!(
-        silent.read(|_| false, Duration::from_secs(5), Duration::from_secs(5)),
-        Err(ApiError::PickerPrivacyUnavailable)
-    );
-    thread::scope(|scope| {
-        let answered = silent.read(
-            |nonce| {
-                let nonce = nonce.to_owned();
-                let silent = &silent;
-                scope.spawn(move || assert!(silent.report(&nonce, Privacy::default())));
-                true
-            },
-            Duration::from_secs(5),
-            Duration::from_secs(5),
-        );
-        assert_eq!(answered, Ok(Privacy::default()));
-    });
 }
 
 #[test]
@@ -1663,21 +1541,6 @@ fn picker_uses_pc_folder_group_character_order_and_pins() {
     // Old/missing presentation reports stay usable with no pins; privacy remains gated.
     let unpinned = json(&get(&library, OFF, "/v1/picker/folders"));
     assert!(unpinned["entries"].as_array().unwrap().iter().all(|e| e["pinned"] == false && e["pinOrder"].is_null()));
-}
-
-#[test]
-fn picker_context_gate_keeps_order_and_pins_with_the_nonce_answer() {
-    let gate = PrivacyGate::default();
-    let context = gate.read_context(|nonce| {
-        assert!(!gate.report_context("forged", PickerContext::default()));
-        gate.report_context(nonce, PickerContext {
-            privacy: OFF,
-            order_ids: vec!["z".into(), "a".into()],
-            pinned_ids: vec!["a".into(), "z".into()],
-        })
-    }, Duration::ZERO, Duration::from_secs(1)).unwrap();
-    assert_eq!(context.order_ids, vec!["z", "a"]);
-    assert_eq!(context.pinned_ids, vec!["a", "z"]);
 }
 
 #[test]

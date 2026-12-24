@@ -46,7 +46,6 @@ unsafe extern "C" fn opened(
     ffi::SQLITE_OK
 }
 
-#[cfg(windows)]
 fn cpu() -> Duration {
     use windows_sys::Win32::{
         Foundation::FILETIME,
@@ -70,7 +69,6 @@ fn cpu() -> Duration {
     Duration::from_nanos((ticks(kernel) + ticks(user)) * 100)
 }
 
-#[cfg(windows)]
 fn measure(name: &str, mut probe: impl FnMut()) {
     probe();
     SQL.with(|map| map.borrow_mut().clear());
@@ -95,7 +93,6 @@ fn measure(name: &str, mut probe: impl FnMut()) {
 }
 
 #[test]
-#[cfg(windows)]
 #[ignore = "real-data copy only; run alone with --ignored --nocapture --test-threads=1"]
 fn real_data_publication_tick_cost() {
     let root =

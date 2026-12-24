@@ -28,38 +28,6 @@ impl From<LibraryError> for VerifyError {
         Self::Library(error)
     }
 }
-impl From<VerifyError> for crate::commands::CommandError {
-    fn from(error: VerifyError) -> Self {
-        let (code, message) = match error {
-            VerifyError::Library(error) => return error.into(),
-            VerifyError::Http(401 | 403) => return LibraryError::CloudUnauthorized.into(),
-            VerifyError::Http(404) => (
-                "collection_authority_verify_unsupported",
-                "서버가 컬렉션 이전 점검을 지원하지 않습니다.",
-            ),
-            VerifyError::Http(413) | VerifyError::TooLarge => (
-                "collection_authority_verify_too_large",
-                "점검 자료가 서버의 크기 제한을 넘었습니다.",
-            ),
-            VerifyError::Http(_) => (
-                "collection_authority_verify_rejected",
-                "서버가 컬렉션 이전 점검을 처리하지 못했습니다.",
-            ),
-            VerifyError::Save => (
-                "collection_authority_report_save_failed",
-                "점검 보고서를 PC에 저장하지 못했습니다.",
-            ),
-            VerifyError::Busy => (
-                "collection_authority_verify_busy",
-                "컬렉션 이전 점검이 이미 진행 중입니다.",
-            ),
-        };
-        Self {
-            code,
-            message: message.into(),
-        }
-    }
-}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -322,41 +290,12 @@ mod collection_baseline_command_tests {
             } else {
                 assert!(matches!(error,VerifyError::Http(s) if s==status));
             }
-            let mapped = crate::commands::CommandError::from(error);
-            assert!(!mapped.message.contains("secret"));
+            assert!(!format!("{error:?}").contains("secret"));
             assert_eq!(
                 server.join().unwrap()[0].1.as_deref(),
                 Some("Bearer publisher")
             );
         }
-    }
-    #[test]
-    fn maps_errors_without_echoing_server_payloads() {
-        for (status, code) in [
-            (404, "collection_authority_verify_unsupported"),
-            (413, "collection_authority_verify_too_large"),
-            (422, "collection_authority_verify_rejected"),
-            (500, "collection_authority_verify_rejected"),
-        ] {
-            assert_eq!(
-                crate::commands::CommandError::from(VerifyError::Http(status)).code,
-                code
-            );
-        }
-        for status in [401, 403] {
-            assert_eq!(
-                crate::commands::CommandError::from(VerifyError::Http(status)).code,
-                crate::commands::CommandError::from(LibraryError::CloudUnauthorized).code
-            );
-        }
-        assert_eq!(
-            crate::commands::CommandError::from(VerifyError::Save).code,
-            "collection_authority_report_save_failed"
-        );
-        assert_eq!(
-            crate::commands::CommandError::from(VerifyError::Busy).code,
-            "collection_authority_verify_busy"
-        );
     }
     #[test]
     fn saves_the_unmodified_report_in_app_data() {

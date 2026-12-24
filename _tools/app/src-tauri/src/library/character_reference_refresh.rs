@@ -109,6 +109,7 @@ impl Library {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn request_character_reference_refresh(
         &self,
         target_id: &str,

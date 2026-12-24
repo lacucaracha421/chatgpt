@@ -21,13 +21,7 @@ pub(super) fn runtime() -> Result<crate::library::character_worker::RuntimeConfi
 
 pub(super) fn runtime_paths() -> Result<(std::path::PathBuf, std::path::PathBuf)> {
     use std::path::PathBuf;
-    #[cfg(windows)]
     let base = std::env::var_os("APPDATA").map(PathBuf::from);
-    #[cfg(not(windows))]
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")));
     let settings = base
         .filter(|p| p.is_absolute())
         .ok_or(Error::Invalid("캐릭터 설정 위치를 찾을 수 없습니다."))?

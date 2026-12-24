@@ -419,7 +419,6 @@ fn restore_guard_blocks_new_scan_until_replacement_finishes() {
 fn native_ffmpeg_reencode_and_negative_timeline() {
     use crate::library::{image_fingerprint::fingerprint, video_media};
     use image::{ImageBuffer, Rgb};
-    #[cfg(windows)]
     use std::os::windows::process::CommandExt;
     use std::process::Command;
     let directory = tempfile::tempdir().unwrap();
@@ -439,7 +438,6 @@ fn native_ffmpeg_reencode_and_negative_timeline() {
     let run = |args: Vec<std::ffi::OsString>| {
         let mut cmd = Command::new(&ffmpeg);
         cmd.args(args);
-        #[cfg(windows)]
         cmd.creation_flags(0x08000000);
         let output = cmd.output().unwrap();
         assert!(

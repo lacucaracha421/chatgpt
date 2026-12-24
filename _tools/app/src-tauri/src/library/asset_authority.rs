@@ -647,6 +647,7 @@ fn parse(value: Value) -> Result<AssetProjection, LibraryError> {
     Ok(p)
 }
 impl Library {
+    #[cfg(test)]
     pub fn sync_asset_authority(&self) -> Result<AssetSyncResult, LibraryError> {
         let config = self.cloud_sync_config()?;
         if !config.enabled {
@@ -666,6 +667,7 @@ impl Library {
         }
         result
     }
+    #[cfg(test)]
     pub(crate) fn sync_assets_with(
         &self,
         client: &CloudClient,

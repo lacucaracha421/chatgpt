@@ -4,12 +4,8 @@ use serde_json;
 use std::fmt;
 use zeroize::Zeroize;
 
-#[cfg(all(windows, not(test)))]
+#[cfg(not(test))]
 pub(crate) use windows::WindowsCredentialBackend as OsCredentialBackend;
-#[cfg(target_os = "linux")]
-mod linux;
-#[cfg(all(target_os = "linux", not(test)))]
-pub(crate) use linux::LinuxCredentialBackend as OsCredentialBackend;
 
 // Ordinary unit tests must never open the desktop credential store, including
 // indirect calls from Library methods. Native acceptance tests are explicitly ignored.
@@ -27,7 +23,6 @@ const EXCHANGE_TARGET: &str = "Lakomics/FileExchange";
 const IGDB_TARGET: &str = "Lakomics/Igdb";
 const TMDB_TARGET: &str = "Lakomics/Tmdb";
 const STASHDB_TARGET: &str = "Lakomics/StashDb";
-const CLAUDE_TARGET: &str = "Lakomics/Claude";
 
 #[derive(Debug, serde::Serialize)]
 pub struct StashdbCredentialStatus {
@@ -86,129 +81,21 @@ fn delete_stashdb_key<B: CredentialBackend>(
     backend.delete(STASHDB_TARGET).map_err(map_backend_error)?;
     Ok(StashdbCredentialStatus { configured: false })
 }
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn read_stashdb_key_os() -> Result<Option<StashdbCredentials>, LibraryError> {
     read_stashdb_key(&OsCredentialBackend)
-}
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn read_stashdb_key_os() -> Result<Option<StashdbCredentials>, LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
 }
 pub(crate) fn stashdb_credential_status() -> Result<StashdbCredentialStatus, LibraryError> {
     Ok(StashdbCredentialStatus {
         configured: read_stashdb_key_os()?.is_some(),
     })
 }
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn set_stashdb_credentials_os(
     key: &str,
 ) -> Result<StashdbCredentialStatus, LibraryError> {
     set_stashdb_key(&OsCredentialBackend, key)
 }
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn set_stashdb_credentials_os(
-    _key: &str,
-) -> Result<StashdbCredentialStatus, LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn delete_stashdb_credentials_os() -> Result<StashdbCredentialStatus, LibraryError> {
     delete_stashdb_key(&OsCredentialBackend)
-}
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn delete_stashdb_credentials_os() -> Result<StashdbCredentialStatus, LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[derive(Debug, serde::Serialize)]
-pub struct ClaudeCredentialStatus {
-    pub configured: bool,
-}
-
-// The Anthropic API key cannot be serialized or returned by a command.
-pub(crate) struct ClaudeCredentials {
-    pub api_key: String,
-}
-impl fmt::Debug for ClaudeCredentials {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("ClaudeCredentials(<redacted>)")
-    }
-}
-impl Drop for ClaudeCredentials {
-    fn drop(&mut self) {
-        self.api_key.zeroize();
-    }
-}
-fn validate_claude_key(value: &str) -> Result<ClaudeCredentials, LibraryError> {
-    let key = value.trim();
-    if key.is_empty() || key.len() > 2048 || !key.bytes().all(|b| (33..=126).contains(&b)) {
-        return Err(LibraryError::InvalidClaudeCredentialValue);
-    }
-    Ok(ClaudeCredentials {
-        api_key: key.to_owned(),
-    })
-}
-fn read_claude_key<B: CredentialBackend>(
-    backend: &B,
-) -> Result<Option<ClaudeCredentials>, LibraryError> {
-    backend
-        .read(CLAUDE_TARGET)
-        .map_err(map_backend_error)?
-        .map(|bytes| {
-            let value = String::from_utf8(bytes)
-                .map_err(|_| LibraryError::InvalidClaudeCredentialValue)?;
-            validate_claude_key(&value)
-        })
-        .transpose()
-}
-fn set_claude_key<B: CredentialBackend>(
-    backend: &B,
-    key: &str,
-) -> Result<ClaudeCredentialStatus, LibraryError> {
-    let key = validate_claude_key(key)?;
-    backend
-        .write(CLAUDE_TARGET, key.api_key.as_bytes())
-        .map_err(map_backend_error)?;
-    Ok(ClaudeCredentialStatus { configured: true })
-}
-fn delete_claude_key<B: CredentialBackend>(
-    backend: &B,
-) -> Result<ClaudeCredentialStatus, LibraryError> {
-    backend.delete(CLAUDE_TARGET).map_err(map_backend_error)?;
-    Ok(ClaudeCredentialStatus { configured: false })
-}
-#[cfg(any(windows, target_os = "linux"))]
-pub(crate) fn read_claude_key_os() -> Result<Option<ClaudeCredentials>, LibraryError> {
-    read_claude_key(&OsCredentialBackend)
-}
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn read_claude_key_os() -> Result<Option<ClaudeCredentials>, LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-pub(crate) fn claude_credential_status() -> Result<ClaudeCredentialStatus, LibraryError> {
-    Ok(ClaudeCredentialStatus {
-        configured: read_claude_key_os()?.is_some(),
-    })
-}
-#[cfg(any(windows, target_os = "linux"))]
-pub(crate) fn set_claude_credentials_os(
-    key: &str,
-) -> Result<ClaudeCredentialStatus, LibraryError> {
-    set_claude_key(&OsCredentialBackend, key)
-}
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn set_claude_credentials_os(
-    _key: &str,
-) -> Result<ClaudeCredentialStatus, LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-#[cfg(any(windows, target_os = "linux"))]
-pub(crate) fn delete_claude_credentials_os() -> Result<ClaudeCredentialStatus, LibraryError> {
-    delete_claude_key(&OsCredentialBackend)
-}
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn delete_claude_credentials_os() -> Result<ClaudeCredentialStatus, LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
 }
 
 /// Which cloud secret a worker needs.
@@ -274,12 +161,10 @@ impl Drop for CloudCredential {
     }
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn notes_key(target: &str) -> Result<Option<Vec<u8>>, LibraryError> {
     OsCredentialBackend.read(target).map_err(map_backend_error)
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn set_notes_key(target: &str, value: &[u8]) -> Result<(), LibraryError> {
     OsCredentialBackend
         .write(target, value)
@@ -295,20 +180,11 @@ pub(crate) fn set_lan_identity_key(value: &[u8]) -> Result<(), LibraryError> {
     set_notes_key("Lakomics/LanIdentity", value)
 }
 
-/// Interactive unlock of the OS credential store (the Linux keyring password dialog).
-/// Only for an explicit user action such as opening Notes; background readers never
-/// call this. Windows has no locked state to resolve.
-#[cfg(all(target_os = "linux", not(test)))]
-pub(crate) fn unlock_store_interactive() -> Result<(), LibraryError> {
-    linux::unlock_interactive().map_err(map_backend_error)
-}
-
-#[cfg(not(all(target_os = "linux", not(test))))]
 pub(crate) fn unlock_store_interactive() -> Result<(), LibraryError> {
     Ok(())
 }
 
-#[cfg(all(test, any(windows, target_os = "linux")))]
+#[cfg(test)]
 pub(crate) fn delete_notes_test_key(target: &str) {
     OsCredentialBackend
         .delete(target)
@@ -321,11 +197,11 @@ pub(crate) enum CredentialError {
     /// The store exists but cannot serve this request (for example a session-only
     /// collection). Kept unconditional rather than Linux-only so the backend contract,
     /// and the broker built on it, are identical on every platform.
-    #[cfg_attr(all(not(target_os = "linux"), not(test)), allow(dead_code))]
+    #[cfg_attr(not(test), allow(dead_code))]
     Unavailable,
     /// The store is present but locked. On Linux this is the Secret Service collection
     /// being locked, which a background reader must never try to unlock.
-    #[cfg_attr(all(not(target_os = "linux"), not(test)), allow(dead_code))]
+    #[cfg_attr(not(test), allow(dead_code))]
     Locked,
 }
 
@@ -391,7 +267,6 @@ fn map_backend_error(error: CredentialError) -> LibraryError {
     }
 }
 
-#[cfg(target_os = "windows")]
 mod windows {
     use std::{ptr, slice};
 
@@ -481,18 +356,15 @@ mod windows {
 /// This device's own token for the file exchange (보내기/받기). The server refuses the
 /// shared Cloud API token there, because one shared credential cannot keep a device
 /// from reading another device's inbox; library sync keeps using the Cloud API token.
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn set_exchange_token(value: &str) -> Result<(), LibraryError> {
     CredentialService::new(&OsCredentialBackend, EXCHANGE_TARGET).set(value)
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn delete_exchange_token() -> Result<(), LibraryError> {
     CredentialService::new(&OsCredentialBackend, EXCHANGE_TARGET).delete()
 }
 
 /// The stored exchange token, or `None` when this device has none.
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn read_exchange_token() -> Result<Option<String>, LibraryError> {
     let service = CredentialService::new(&OsCredentialBackend, EXCHANGE_TARGET);
     if !service.configured()? {
@@ -501,7 +373,6 @@ pub(crate) fn read_exchange_token() -> Result<Option<String>, LibraryError> {
     service.read().map(Some)
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn cloud_api_token_status() -> Result<bool, LibraryError> {
     cloud_api_token_status_with(&OsCredentialBackend)
 }
@@ -511,14 +382,12 @@ pub(crate) fn cloud_api_token_status() -> Result<bool, LibraryError> {
 /// Invalidation is unconditional and happens whether or not the write succeeded, because
 /// the only safe assumption after a credential mutation is that the process no longer
 /// knows what the store holds.
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn set_cloud_api_token_os(token: &str) -> Result<(), LibraryError> {
     let result = set_cloud_api_token(&OsCredentialBackend, token);
     super::credential_broker::broker().invalidate(CredentialTarget::CloudApi);
     result
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn delete_cloud_api_token_os() -> Result<(), LibraryError> {
     let result = OsCredentialBackend
         .delete(CLOUD_API_TARGET)
@@ -533,24 +402,20 @@ pub(crate) fn delete_cloud_api_token_os() -> Result<(), LibraryError> {
 /// This is the accessor every cloud worker uses. Reading through the process-session
 /// broker is what keeps a transient keyring lock from stopping capture polling, metadata
 /// publication and replication once the process already holds a valid credential.
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn read_cloud_api_token_os() -> Result<CloudCredential, LibraryError> {
     super::credential_broker::broker().credential(CredentialTarget::CloudApi)
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn cloud_publisher_token_status() -> Result<bool, LibraryError> {
     cloud_publisher_token_status_with(&OsCredentialBackend)
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn set_cloud_publisher_token_os(token: &str) -> Result<(), LibraryError> {
     let result = set_cloud_publisher_token(&OsCredentialBackend, token);
     super::credential_broker::broker().invalidate(CredentialTarget::CloudPublisher);
     result
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn delete_cloud_publisher_token_os() -> Result<(), LibraryError> {
     let result = OsCredentialBackend
         .delete(CLOUD_PUBLISHER_TARGET)
@@ -560,72 +425,14 @@ pub(crate) fn delete_cloud_publisher_token_os() -> Result<(), LibraryError> {
 }
 
 /// The publisher credential from the process session; see [`read_cloud_api_token_os`].
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn read_cloud_publisher_token_os() -> Result<CloudCredential, LibraryError> {
     super::credential_broker::broker().credential(CredentialTarget::CloudPublisher)
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn set_exchange_token(_value: &str) -> Result<(), LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn delete_exchange_token() -> Result<(), LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn read_exchange_token() -> Result<Option<String>, LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn cloud_api_token_status() -> Result<bool, LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn set_cloud_api_token_os(_token: &str) -> Result<(), LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn delete_cloud_api_token_os() -> Result<(), LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn read_cloud_api_token_os() -> Result<CloudCredential, LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn cloud_publisher_token_status() -> Result<bool, LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn set_cloud_publisher_token_os(_token: &str) -> Result<(), LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn delete_cloud_publisher_token_os() -> Result<(), LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn read_cloud_publisher_token_os() -> Result<CloudCredential, LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn igdb_credential_status() -> Result<IgdbCredentialStatus, LibraryError> {
     igdb_credentials_status(&OsCredentialBackend)
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn set_igdb_credentials_os(
     client_id: &str,
     client_secret: &str,
@@ -633,77 +440,28 @@ pub(crate) fn set_igdb_credentials_os(
     set_igdb_credentials(&OsCredentialBackend, client_id, client_secret)
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn delete_igdb_credentials_os() -> Result<IgdbCredentialStatus, LibraryError> {
     delete_igdb_credentials(&OsCredentialBackend)
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn read_igdb_credentials_os() -> Result<IgdbCredentials, LibraryError> {
     read_igdb_credentials(&OsCredentialBackend)
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn tmdb_credential_status() -> Result<TmdbCredentialStatus, LibraryError> {
     tmdb_token_status(&OsCredentialBackend)
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn set_tmdb_token_os(token: &str) -> Result<TmdbCredentialStatus, LibraryError> {
     set_tmdb_token(&OsCredentialBackend, token)
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn delete_tmdb_token_os() -> Result<TmdbCredentialStatus, LibraryError> {
     delete_tmdb_token(&OsCredentialBackend)
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn read_tmdb_token_os() -> Result<TmdbCredentials, LibraryError> {
     read_tmdb_token(&OsCredentialBackend)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn igdb_credential_status() -> Result<IgdbCredentialStatus, LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn set_igdb_credentials_os(
-    _client_id: &str,
-    _client_secret: &str,
-) -> Result<IgdbCredentialStatus, LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn delete_igdb_credentials_os() -> Result<IgdbCredentialStatus, LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn read_igdb_credentials_os() -> Result<IgdbCredentials, LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn tmdb_credential_status() -> Result<TmdbCredentialStatus, LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn set_tmdb_token_os(_token: &str) -> Result<TmdbCredentialStatus, LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn delete_tmdb_token_os() -> Result<TmdbCredentialStatus, LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn read_tmdb_token_os() -> Result<TmdbCredentials, LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
 }
 
 #[cfg(test)]
@@ -743,32 +501,6 @@ mod tests {
             "other-token"
         );
         assert!(super::read_stashdb_key_os().unwrap().is_none());
-    }
-
-    #[test]
-    fn claude_credential_isolated_redacted_and_deleted() {
-        let backend = FakeBackend::default();
-        assert!(super::read_claude_key(&backend).unwrap().is_none());
-        super::set_stashdb_key(&backend, "other-token").unwrap();
-        let status = super::set_claude_key(&backend, "  sk-ant-secret  ").unwrap();
-        assert_eq!(
-            serde_json::to_value(status).unwrap(),
-            serde_json::json!({"configured":true})
-        );
-        let secret = super::read_claude_key(&backend).unwrap().unwrap();
-        assert_eq!(secret.api_key, "sk-ant-secret");
-        assert!(!format!("{secret:?}").contains("sk-ant-secret"));
-        for key in ["", " ", "secret\r\nHeader"] {
-            let err = super::set_claude_key(&backend, key).unwrap_err();
-            assert!(!format!("{err:?} {err}").contains("secret"));
-        }
-        assert!(!super::delete_claude_key(&backend).unwrap().configured);
-        assert!(super::read_claude_key(&backend).unwrap().is_none());
-        assert_eq!(
-            super::read_stashdb_key(&backend).unwrap().unwrap().api_key,
-            "other-token"
-        );
-        assert!(super::read_claude_key_os().unwrap().is_none());
     }
 
     #[derive(Default)]
@@ -1192,54 +924,20 @@ fn read_tmdb_token_with<B: CredentialBackend>(
     read_tmdb_token(backend)
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn kakao_key_status() -> Result<bool, LibraryError> {
     CredentialService::new(&OsCredentialBackend, KAKAO_TARGET).configured()
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn set_kakao_key(value: &str) -> Result<(), LibraryError> {
     CredentialService::new(&OsCredentialBackend, KAKAO_TARGET).set(value)
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn delete_kakao_key() -> Result<(), LibraryError> {
     CredentialService::new(&OsCredentialBackend, KAKAO_TARGET).delete()
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn read_kakao_key() -> Result<String, LibraryError> {
     CredentialService::new(&OsCredentialBackend, KAKAO_TARGET).read()
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn kakao_key_status() -> Result<bool, LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn set_kakao_key(_value: &str) -> Result<(), LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn delete_kakao_key() -> Result<(), LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn read_kakao_key() -> Result<String, LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn notes_key(_target: &str) -> Result<Option<Vec<u8>>, LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) fn set_notes_key(_target: &str, _value: &[u8]) -> Result<(), LibraryError> {
-    Err(LibraryError::CredentialStoreUnavailable)
 }
 
 /// Test doubles for the process-session broker.

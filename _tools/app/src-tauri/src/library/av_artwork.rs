@@ -40,6 +40,7 @@ impl Library {
         Ok(LocalArtworkPreview { path:path.into(),surface,sha256:digest(&bytes),width,height,mime_type:format.to_mime_type().into(),thumbnail_bytes:thumbnail.into_inner() })
     }
     pub fn get_av_cover_set(&self,id: &str) -> Result<AvCoverSet,AvError> { cover_set(&*self.connection()?,id) }
+    #[cfg(test)]
     /// The spine shelf reads a window of works at once; a work that is gone or not AV is left out.
     pub fn list_av_cover_sets(&self,ids: &[String]) -> Result<Vec<AvCoverSetEntry>,AvError> {
         let connection = self.connection()?;

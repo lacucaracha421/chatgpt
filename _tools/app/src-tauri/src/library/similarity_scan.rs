@@ -26,6 +26,7 @@ struct ScanAsset {
 }
 
 impl Library {
+    #[cfg(test)]
     pub fn get_image_similarity_scan(&self) -> Result<Option<ImageSimilarityScan>, LibraryError> {
         let connection = self.connection()?;
         scan_progress(&connection)

@@ -1,23 +1,11 @@
-use std::{
-    collections::BTreeSet,
-    path::Path,
-    sync::atomic::{AtomicBool, Ordering},
-};
+use std::{collections::BTreeSet, path::Path};
 
 use rusqlite::{params, Connection};
 #[cfg(test)]
 use rusqlite::OptionalExtension;
 use serde_json::Value;
-use tauri::AppHandle;
 
-use crate::catalog_transport::{search_page_path, CatalogTransport};
-
-use super::{
-    catalog_checkpoint,
-    error::LibraryError,
-    models::{CatalogLanguage, CatalogUpdateResult, CatalogUpdateStopReason},
-    Library,
-};
+use super::{catalog_checkpoint, error::LibraryError, models::CatalogLanguage};
 
 mod native;
 
@@ -34,28 +22,6 @@ const CURSOR_KEY: &str = "lakomics_update_cursor";
 struct UpdateCheckpoint {
     watermark: u64,
     cursor: u64,
-}
-
-#[derive(Default)]
-pub(crate) struct CatalogUpdateState {
-    running: AtomicBool,
-}
-
-pub(crate) struct CatalogUpdateGuard<'a>(&'a AtomicBool);
-
-impl Drop for CatalogUpdateGuard<'_> {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
-    }
-}
-
-impl CatalogUpdateState {
-    pub(crate) fn begin(&self) -> Option<CatalogUpdateGuard<'_>> {
-        self.running
-            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
-            .ok()
-            .map(|_| CatalogUpdateGuard(&self.running))
-    }
 }
 
 #[derive(Debug)]
@@ -132,180 +98,6 @@ pub(crate) fn is_update_due(
     last_attempt_at
         .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
         .is_none_or(|last| now.signed_duration_since(last).num_seconds() >= interval_seconds as i64)
-}
-
-pub(crate) async fn execute_catalog_update(
-    library: Library,
-    transport: &CatalogTransport,
-    app: &AppHandle,
-    vps_base_url: Option<String>,
-    language: CatalogLanguage,
-    max_pages: u32,
-) -> Result<CatalogUpdateResult, LibraryError> {
-    let mut activity = crate::activities::Job::start(format!("catalog-refresh:{language:?}"), "catalog_refresh", "온라인 카탈로그 갱신", None);
-    if language == CatalogLanguage::Korean {
-        library.record_catalog_update_attempt(&chrono::Utc::now().to_rfc3339())?;
-    }
-    let previous_revision = library.catalog_source_revision().ok().flatten();
-    let outcome =
-        run_catalog_update(&library, transport, app, vps_base_url, language, max_pages).await;
-    // An interrupted stream may already have committed content. Derived count
-    // preparation must not change the ingestion result or checkpoint semantics.
-    let _ = library.catalog_source_published(previous_revision.as_deref());
-    let outcome = match outcome {
-        Ok(mut result) => {
-            library.rebuild_catalog_suggestions()?;
-            let stream = catalog_checkpoint::statuses(&library.root().join("catalogs/kdata.db"))?
-                .into_iter()
-                .find(|stream| stream.language == language)
-                .unwrap();
-            result.last_success_at = stream.last_progress_at;
-            if language == CatalogLanguage::Korean {
-                if result.reason == CatalogUpdateStopReason::RateLimited {
-                    library
-                        .record_catalog_update_error("온라인 카탈로그 요청 한도를 초과했습니다")?;
-                } else if let Some(at) = &result.last_success_at {
-                    library.record_catalog_update_success(at, result.added)?;
-                }
-            }
-            Ok(result)
-        }
-        Err(error) => {
-            let path = library.root().join("catalogs/kdata.db");
-            if path.exists() {
-                let _ = catalog_checkpoint::record_error(&path, language, &error.to_string());
-            }
-            if language == CatalogLanguage::Korean {
-                let _ = library.record_catalog_update_error(&error.to_string());
-            }
-            Err(error)
-        }
-    };
-    if library.root().join("catalogs/kdata.db").is_file() {
-        if let Err(error) =
-            catalog_checkpoint::record_finished(&library.root().join("catalogs/kdata.db"), language)
-        {
-            eprintln!("catalog run finish: {error}");
-        }
-    }
-    activity.complete(&outcome);
-    outcome
-}
-
-async fn run_catalog_update(
-    library: &Library,
-    transport: &CatalogTransport,
-    app: &AppHandle,
-    vps_base_url: Option<String>,
-    language: CatalogLanguage,
-    max_pages: u32,
-) -> Result<CatalogUpdateResult, LibraryError> {
-    if !(1..=MAX_UPDATE_PAGES).contains(&max_pages) {
-        return Err(LibraryError::InvalidOnlineCatalog);
-    }
-    let catalog_path = library.root().join("catalogs/kdata.db");
-    if !catalog_path.exists() {
-        return Err(LibraryError::OnlineCatalogNotInstalled);
-    }
-    // Japanese cannot silently fall back to the old Korean-only transport.
-    if language == CatalogLanguage::Japanese && vps_base_url.is_none() {
-        return Err(LibraryError::CatalogJapaneseTransportRequired);
-    }
-    let vps_source = match vps_base_url.as_deref() {
-        Some(base_url) => Some((
-            crate::catalog_source::VpsCatalogSource::new(base_url)?,
-            crate::library::credential::read_cloud_api_token_os()?.expose().to_owned(),
-        )),
-        None => None,
-    };
-    let path = catalog_path.clone();
-    let mut checkpoint = tauri::async_runtime::spawn_blocking(move || {
-        catalog_checkpoint::start(&path, language, &chrono::Utc::now().to_rfc3339())
-    })
-    .await
-    .map_err(|_| LibraryError::CatalogTransportUnavailable)??;
-    let mut added = 0;
-    let mut pages = 0;
-    while pages < max_pages {
-        let body = if let Some((vps, token)) = &vps_source {
-            crate::catalog_source::retry_transient(|| {
-                vps.fetch_search_page_for_language_bearer(checkpoint.cursor, language, token)
-            })
-            .await?
-        } else {
-            let Some(body) =
-                fetch_with_retry(transport, app, &search_page_path(checkpoint.cursor)).await?
-            else {
-                catalog_checkpoint::record_error(
-                    &catalog_path,
-                    language,
-                    "온라인 카탈로그 요청 한도를 초과했습니다",
-                )?;
-                return Ok(CatalogUpdateResult {
-                    language,
-                    added,
-                    pages,
-                    reason: CatalogUpdateStopReason::RateLimited,
-                    last_success_at: None,
-                });
-            };
-            body
-        };
-        let page = RemoteCatalogPage::parse(&body)?;
-        let path = catalog_path.clone();
-        let expected = checkpoint.clone();
-        let (page_added, next) = tauri::async_runtime::spawn_blocking(move || {
-            commit_stream_page(
-                &path,
-                language,
-                &expected,
-                &page,
-                chrono::Utc::now().timestamp(),
-            )
-        })
-        .await
-        .map_err(|_| LibraryError::CatalogTransportUnavailable)??;
-        added += page_added;
-        pages += 1;
-        crate::activities::report(&format!("catalog-refresh:{language:?}"), "catalog_refresh", "온라인 카탈로그 갱신", "running", pages as u64, None, Some(format!("{} · {pages}페이지", if language == CatalogLanguage::Korean { "한국어" } else { "일본어" })), None, None, None);
-        let up_to_date = checkpoint.initial_complete
-            && checkpoint.cursor.is_none()
-            && next.pending_max == checkpoint.watermark;
-        checkpoint = next;
-        if checkpoint.cursor.is_none() {
-            return Ok(CatalogUpdateResult {
-                language,
-                added,
-                pages,
-                reason: if up_to_date {
-                    CatalogUpdateStopReason::UpToDate
-                } else {
-                    CatalogUpdateStopReason::Completed
-                },
-                last_success_at: None,
-            });
-        }
-        if pages < max_pages {
-            delay(std::time::Duration::from_millis(400)).await?;
-        }
-    }
-    Ok(CatalogUpdateResult {
-        language,
-        added,
-        pages,
-        reason: CatalogUpdateStopReason::PageLimit,
-        last_success_at: None,
-    })
-}
-
-fn commit_stream_page(
-    path: &Path,
-    language: CatalogLanguage,
-    expected: &catalog_checkpoint::Checkpoint,
-    page: &RemoteCatalogPage,
-    crawled_at: i64,
-) -> Result<(u64, catalog_checkpoint::Checkpoint), LibraryError> {
-    commit_page(path, language, expected, page, crawled_at, PageTrack::Main)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -411,30 +203,6 @@ fn commit_page(
     catalog_checkpoint::save_status(&transaction, language, &status)?;
     transaction.commit()?;
     Ok((added, next))
-}
-
-async fn fetch_with_retry(
-    transport: &CatalogTransport,
-    app: &AppHandle,
-    path: &str,
-) -> Result<Option<String>, LibraryError> {
-    for attempt in 0..3 {
-        match transport.fetch_text(app, path).await {
-            Ok(body) => return Ok(Some(body)),
-            Err(LibraryError::CatalogTransportRejected(429)) if attempt == 2 => return Ok(None),
-            Err(error) if attempt == 2 => return Err(error),
-            Err(_) => {
-                delay(std::time::Duration::from_millis(750 * (1 << attempt))).await?;
-            }
-        }
-    }
-    unreachable!()
-}
-
-async fn delay(duration: std::time::Duration) -> Result<(), LibraryError> {
-    tauri::async_runtime::spawn_blocking(move || std::thread::sleep(duration))
-        .await
-        .map_err(|_| LibraryError::CatalogTransportUnavailable)
 }
 
 impl RemoteWork {
@@ -692,6 +460,17 @@ fn load_checkpoint(path: &Path) -> Result<Option<UpdateCheckpoint>, LibraryError
 }
 
 #[cfg(test)]
+fn commit_stream_page(
+    path: &Path,
+    language: CatalogLanguage,
+    expected: &catalog_checkpoint::Checkpoint,
+    page: &RemoteCatalogPage,
+    crawled_at: i64,
+) -> Result<(u64, catalog_checkpoint::Checkpoint), LibraryError> {
+    commit_page(path, language, expected, page, crawled_at, PageTrack::Main)
+}
+
+#[cfg(test)]
 #[path = "catalog_stream_tests.rs"]
 mod stream_tests;
 
@@ -704,7 +483,7 @@ mod tests {
     use super::super::Library;
     use super::{
         highest_stored_id, import_targeted_work, is_update_due, load_checkpoint, next_page_cursor, write_catalog_page,
-        write_catalog_page_with_checkpoint, CatalogUpdateState, RemoteCatalogPage,
+        write_catalog_page_with_checkpoint, RemoteCatalogPage,
         UpdateCheckpoint,
     };
     use rusqlite::Connection;
@@ -903,15 +682,6 @@ mod tests {
                 .unwrap(),
             2
         );
-    }
-
-    #[test]
-    fn rejects_an_overlapping_catalog_update() {
-        let state = CatalogUpdateState::default();
-        let first = state.begin().unwrap();
-        assert!(state.begin().is_none());
-        drop(first);
-        assert!(state.begin().is_some());
     }
 
     #[test]

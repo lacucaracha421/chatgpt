@@ -1,7 +1,4 @@
-use std::{
-    io::Read,
-    path::{Path, PathBuf},
-};
+use std::io::Read;
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -30,16 +27,6 @@ pub(crate) struct RemoteGalleryManifest {
     pub(crate) provider: String,
     pub(crate) work_id: String,
     pub(crate) pages: Vec<RemotePageDescriptor>,
-}
-
-impl RemoteGalleryManifest {
-    pub(crate) fn khentai(work_id: u64, pages: Vec<RemotePageDescriptor>) -> Self {
-        Self {
-            provider: super::catalog_provider::LEGACY_VCK_PROVIDER.into(),
-            work_id: work_id.to_string(),
-            pages,
-        }
-    }
 }
 
 #[derive(Deserialize)]
@@ -135,63 +122,9 @@ pub(crate) fn fetch_khentai_gallery(
 }
 
 
-pub(crate) fn load_valid_manifest(
-    root: &Path,
-    work_id: u64,
-) -> Result<Option<RemoteGalleryManifest>, LibraryError> {
-    let Ok(bytes) = std::fs::read(manifest_path(root, work_id)) else {
-        return Ok(None);
-    };
-    let Ok(manifest) = serde_json::from_slice::<RemoteGalleryManifest>(&bytes) else {
-        return Ok(None);
-    };
-    let valid = manifest.provider == super::catalog_provider::LEGACY_VCK_PROVIDER
-        && manifest.work_id == work_id.to_string()
-        && !manifest.pages.is_empty()
-        && manifest.pages.iter().all(|page| {
-            page.expires_at
-                .is_none_or(|expires| expires - 60 > chrono::Utc::now().timestamp())
-        });
-    Ok(valid.then_some(manifest))
-}
-
-pub(crate) fn manifest_path(root: &Path, work_id: u64) -> PathBuf {
-    root.join("cache/remote-manga/manifests")
-        .join(format!("khentai-{work_id}.json"))
-}
-
-pub(crate) fn write_manifest(
-    root: &Path,
-    manifest: &RemoteGalleryManifest,
-) -> Result<(), LibraryError> {
-    let work_id = manifest
-        .work_id
-        .parse()
-        .map_err(|_| LibraryError::InvalidRemoteGallery)?;
-    let path = manifest_path(root, work_id);
-    let parent = path.parent().expect("manifest path has a parent");
-    std::fs::create_dir_all(parent).map_err(|source| LibraryError::WriteAsset {
-        path: parent.into(),
-        source,
-    })?;
-    let partial = path.with_extension("json.partial");
-    let bytes = serde_json::to_vec(manifest).map_err(|_| LibraryError::InvalidRemoteGallery)?;
-    std::fs::write(&partial, bytes).map_err(|source| LibraryError::WriteAsset {
-        path: partial.clone(),
-        source,
-    })?;
-    std::fs::rename(&partial, &path).map_err(|source| LibraryError::WriteAsset {
-        path: path.clone(),
-        source,
-    })
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{
-        load_valid_manifest, manifest_path, parse_khentai_gallery, write_manifest,
-        RemoteGalleryManifest,
-    };
+    use super::parse_khentai_gallery;
 
     const HTML: &str = r#"
       <html><script>
@@ -217,43 +150,5 @@ mod tests {
         assert!(
             parse_khentai_gallery(r#"<script>const gallery = {"files":[]};</script>"#).is_err()
         );
-    }
-
-    #[test]
-    fn writes_the_manifest_atomically_under_the_remote_cache() {
-        let root = tempfile::tempdir().unwrap();
-        let pages = parse_khentai_gallery(HTML).unwrap();
-        let manifest = RemoteGalleryManifest::khentai(42, pages);
-
-        write_manifest(root.path(), &manifest).unwrap();
-
-        let path = manifest_path(root.path(), 42);
-        assert!(path.is_file());
-        assert!(!path.with_extension("json.partial").exists());
-        let stored: RemoteGalleryManifest =
-            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        assert_eq!(stored.work_id, "42");
-        assert_eq!(stored.pages.len(), 2);
-        assert_eq!(
-            load_valid_manifest(root.path(), 42)
-                .unwrap()
-                .unwrap()
-                .pages
-                .len(),
-            2
-        );
-    }
-
-    #[test]
-    fn expired_manifest_is_not_reused() {
-        let root = tempfile::tempdir().unwrap();
-        let html = format!(
-            r#"<script>const gallery = {{"files":[{{"image":{{"url":"https://a.siam-cdn.net/1.webp?expires={}"}}}}]}};</script>"#,
-            chrono::Utc::now().timestamp()
-        );
-        let manifest = RemoteGalleryManifest::khentai(42, parse_khentai_gallery(&html).unwrap());
-        write_manifest(root.path(), &manifest).unwrap();
-
-        assert!(load_valid_manifest(root.path(), 42).unwrap().is_none());
     }
 }

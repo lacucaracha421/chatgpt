@@ -1273,6 +1273,7 @@ fn catalog_artists(
     Ok(map)
 }
 
+#[cfg(test)]
 pub(crate) fn apply_exact_catalog_recovery(
     library: &Library,
 ) -> Result<MangaCatalogRecoveryApplyResult, LibraryError> {

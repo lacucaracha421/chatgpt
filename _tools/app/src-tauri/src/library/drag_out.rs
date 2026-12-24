@@ -26,7 +26,6 @@ impl Drop for PreparedAssetDrag {
 impl PreparedAssetDrag {
     /// Drop targets such as browsers may finish DnD before asynchronously reading/uploading the file.
     /// Library startup already removes abandoned drag staging directories.
-    #[cfg(any(windows, target_os = "linux"))]
     pub(crate) fn retain_for_external_copy(mut self) { self.retain = true; }
 }
 
@@ -179,12 +178,7 @@ fn unique_file_name(name: &str, used: &mut BTreeSet<String>) -> String {
 
 fn link_or_copy(source: &Path, destination: &Path) -> Result<(), LibraryError> {
     // External drop targets may read or edit the retained staging file directly. Do not alias originals.
-    #[cfg(any(windows, target_os = "linux"))]
     fs::copy(source, destination).map_err(drag_error)?;
-    #[cfg(not(any(windows, target_os = "linux")))]
-    if fs::hard_link(source, destination).is_err() {
-        fs::copy(source, destination).map_err(drag_error)?;
-    }
     Ok(())
 }
 
@@ -274,28 +268,6 @@ fn library_open_removes_stale_drag_directories() {
     drop(library);
 }
 
-/// Review M6/M3: a leftover that cannot be removed (a drop target or another program still
-/// holds it; simulated with a read-only directory) must not stop the library from opening.
-#[cfg(unix)]
-#[test]
-fn an_unremovable_leftover_does_not_stop_the_library_from_opening() {
-    use std::os::unix::fs::PermissionsExt;
-    let temp = tempfile::tempdir().unwrap();
-    drop(Library::open(temp.path()).unwrap());
-    let stale = temp.path().join(".drag-out/stale");
-    let artwork = temp.path().join("work-artwork/orphan-collection");
-    for directory in [&stale, &artwork] {
-        std::fs::create_dir_all(directory).unwrap();
-        std::fs::write(directory.join("locked.png"), b"old").unwrap();
-        std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o555)).unwrap();
-    }
-    let opened = Library::open(temp.path());
-    for directory in [&stale, &artwork] {
-        std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    drop(opened.unwrap());
-}
-
 #[cfg(test)]
 fn insert_asset(
     library: &Library,
@@ -313,7 +285,6 @@ fn insert_asset(
     ).unwrap();
 }
 
-#[cfg(any(windows, target_os = "linux"))]
 #[test]
 fn drag_retains_independent_copy_until_next_library_open() {
     let temp = tempfile::tempdir().unwrap();

@@ -131,7 +131,6 @@ pub(in crate::library) fn project(db: &Connection, key: &[u8]) -> rusqlite::Resu
 
 // A shared IPv4 address alone does not establish a Tailscale route. Ask
 // Windows for the selected adapter without making a network request.
-#[cfg(windows)]
 fn tailnet_route(ip: std::net::Ipv4Addr) -> bool {
     #[link(name = "iphlpapi")]
     extern "system" {
@@ -160,7 +159,6 @@ fn album_transport(url: &url::Url) -> bool {
     if url.scheme() == "https" {
         return true;
     }
-    #[cfg(windows)]
     if let ("http", Some(url::Host::Ipv4(ip))) = (url.scheme(), url.host()) {
         return matches!(ip.octets(), [100, 64..=127, _, _])
             && ["http_proxy", "all_proxy", "https_proxy"]

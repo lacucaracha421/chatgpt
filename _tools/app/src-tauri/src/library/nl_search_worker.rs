@@ -165,7 +165,6 @@ impl Worker {
         if qwen {
             command.arg("--with-qwen8b");
         }
-        #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x08000000);

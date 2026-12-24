@@ -47,6 +47,7 @@ pub struct ImportResult {
     pub imported: u32,
     pub skipped: u32,
 }
+#[cfg(test)]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
@@ -55,12 +56,14 @@ pub struct Status {
     pub suggestions: u32,
     pub computing: bool,
 }
+#[cfg(test)]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Candidate {
     pub asset_id: String,
     pub score: f32,
 }
+#[cfg(test)]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Group {
@@ -68,6 +71,7 @@ pub struct Group {
     pub candidates: Vec<Candidate>,
     pub reference_asset_ids: Vec<String>,
 }
+#[cfg(test)]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Page {
@@ -546,6 +550,7 @@ impl Library {
         Ok(Some(input))
     }
 
+    #[cfg(test)]
     pub fn artist_style_status(&self) -> Result<Status, LibraryError> {
         let computing = self.artist_style_runtime.computing.load(Ordering::Relaxed);
         let path = self.artist_style_path();
@@ -677,6 +682,7 @@ impl Library {
         self.artist_style_suggestion(asset_id)
     }
 
+    #[cfg(test)]
     /// The index badge: the last ranked count, possibly one refresh behind; never waits.
     pub(super) fn artist_style_suggestion_count(&self) -> Result<u32, LibraryError> {
         if self.artist_style_cached()?.is_none() {
@@ -707,6 +713,7 @@ impl Library {
         self.list_artist_style_suggestions(offset, limit)
     }
 
+    #[cfg(test)]
     /// Offset and limit paginate artists, never candidates within a group. Answers from the last
     /// ranking and never waits for a new one (assigning images makes the ranking stale; waiting
     /// here made every assignment take seconds). Images that have an artist by now, dismissed

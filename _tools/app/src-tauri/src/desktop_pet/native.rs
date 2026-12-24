@@ -25,7 +25,18 @@ pub fn enabled(path: &Path) -> bool {
     machine_settings::desktop_pet(path).is_ok_and(|s| s.enabled)
 }
 pub fn fullscreen() -> bool {
-    crate::pet_window::fullscreen()
+    use windows_sys::Win32::UI::Shell::{
+        SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE,
+        QUNS_RUNNING_D3D_FULL_SCREEN,
+    };
+    let mut state = 0;
+    // SAFETY: the shell writes one QUERY_USER_NOTIFICATION_STATE into our local value.
+    let result = unsafe { SHQueryUserNotificationState(&mut state) };
+    result == 0
+        && matches!(
+            state,
+            QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE
+        )
 }
 
 pub fn update(path: &Path, loaded: &str, change: Change) -> Result<View, &'static str> {

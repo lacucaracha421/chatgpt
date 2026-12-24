@@ -557,7 +557,6 @@ impl Library {
         Ok(())
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
     fn remove_review_candidate_files(
         &self,
         relative_path: &str,
@@ -568,15 +567,6 @@ impl Library {
                 path: self.root().to_path_buf(),
                 source: std::io::Error::other("managed review file cleanup failed"),
             })
-    }
-
-    #[cfg(not(any(windows, target_os = "linux")))]
-    fn remove_review_candidate_files(
-        &self,
-        _relative_path: &str,
-        _thumbnail_relative_path: &str,
-    ) -> Result<(), LibraryError> {
-        Err(LibraryError::UnsupportedManagedFileDeletion)
     }
 
     pub fn index_missing_similarity_hashes(&self) -> Result<SimilarityIndexProgress, LibraryError> {

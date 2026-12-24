@@ -30,12 +30,6 @@ impl RootIdentity {
                 "루트 경로가 폴더가 아닙니다. 원래 드라이브를 연결하세요.",
             ));
         }
-        #[cfg(unix)]
-        let (volume, directory) = {
-            use std::os::unix::fs::MetadataExt;
-            (metadata.dev(), metadata.ino())
-        };
-        #[cfg(windows)]
         let (volume, directory) = {
             use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
             use windows_sys::Win32::Storage::FileSystem::{
@@ -58,11 +52,6 @@ impl RootIdentity {
                 (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
             )
         };
-        #[cfg(not(any(unix, windows)))]
-        return Err(LibraryError::UnsafeMangaRoot(
-            "이 운영체제에서는 루트 드라이브를 확인할 수 없습니다.",
-        ));
-        #[cfg(any(unix, windows))]
         Ok(Self {
             path: root.to_path_buf(),
             platform: std::env::consts::OS.into(),

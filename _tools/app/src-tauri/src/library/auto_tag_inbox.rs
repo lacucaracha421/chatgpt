@@ -110,18 +110,6 @@ impl Library {
         Ok(settings)
     }
 
-    /// The manual style-import command uses the same gate as automatic runs.
-    pub(crate) fn import_artist_style_from_inbox_gate(
-        &self,
-        path: &Path,
-    ) -> Result<super::artist_style::ImportResult, LibraryError> {
-        let _gate = self
-            .ingestion_lock
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        self.import_artist_style_features(path)
-    }
-
     pub(crate) fn run_auto_tag_inbox(&self) -> Result<RunResult, LibraryError> {
         // While a manual 지금 실행 waits for the tagger, the 5-minute tick skips quietly
         // instead of reporting a failure; the manual run imports when the tagger ends.

@@ -53,7 +53,6 @@ fn finalize_receipts(entries: Vec<Receipt>, trash: &mut impl FnMut(&Path) -> Res
     }
 }
 
-#[cfg(windows)]
 fn recycle_path(path: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
     let mut path: Vec<u16> = path.as_os_str().encode_wide().collect();
@@ -68,7 +67,6 @@ fn recycle_path(path: &Path) -> Vec<u16> {
     path
 }
 
-#[cfg(windows)]
 fn trash_archive(path: &Path) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::{
         SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE,
@@ -92,44 +90,15 @@ fn trash_archive(path: &Path) -> Result<(), String> {
     }
 }
 
-#[cfg(target_os = "linux")]
-fn trash_archive(path: &Path) -> Result<(), String> {
-    // GIO implements the desktop trash specification. Missing GIO or an unsupported
-    // filesystem leaves the original in place; never fall back to permanent deletion.
-    let output = std::process::Command::new("gio")
-        .arg("trash")
-        .arg("--")
-        .arg(path)
-        .output()
-        .map_err(message)?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        Err(format!(
-            "gio trash failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        ))
-    }
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-fn trash_archive(_path: &Path) -> Result<(), String> {
-    Err("archive trash is unsupported on this platform".into())
-}
 pub(crate) fn trash_path(path: &Path) -> Result<(), String> {
     trash_archive(path)
 }
 
 pub(super) fn is_link(metadata: &fs::Metadata) -> bool {
-    #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
         // Includes junctions and other reparse points, not just symbolic links.
         metadata.file_attributes() & 0x400 != 0
-    }
-    #[cfg(not(windows))]
-    {
-        metadata.file_type().is_symlink()
     }
 }
 fn image(path: &Path) -> bool {
@@ -305,31 +274,6 @@ fn copy_verify_remove(source: &Path, destination: &Path) -> Result<(), String> {
         )
     })
 }
-// Linux rename normally replaces an empty destination directory. Use its
-// no-replace primitive so a concurrent name collision never consumes user data.
-#[cfg(target_os = "linux")]
-fn rename_folder(source: &Path, destination: &Path) -> std::io::Result<()> {
-    use std::os::unix::ffi::OsStrExt;
-    unsafe extern "C" {
-        fn renameat2(
-            old_dir: i32,
-            old: *const std::ffi::c_char,
-            new_dir: i32,
-            new: *const std::ffi::c_char,
-            flags: u32,
-        ) -> i32;
-    }
-    let old = std::ffi::CString::new(source.as_os_str().as_bytes())?;
-    let new = std::ffi::CString::new(destination.as_os_str().as_bytes())?;
-    // SAFETY: both C strings stay alive for the call; -100 is AT_FDCWD,
-    // and 1 is RENAME_NOREPLACE. Unsupported systems fail without moving data.
-    if unsafe { renameat2(-100, old.as_ptr(), -100, new.as_ptr(), 1) } == 0 {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error())
-    }
-}
-#[cfg(not(target_os = "linux"))]
 fn rename_folder(source: &Path, destination: &Path) -> std::io::Result<()> {
     fs::rename(source, destination)
 }
@@ -765,17 +709,6 @@ impl Library {
             finalize_receipts(entries, trash);
         }
     }
-    pub(crate) fn finalize_pending_local_manga_imports() {
-        let pending = {
-            let mut receipts = receipts()
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            std::mem::take(&mut *receipts)
-        };
-        for entries in pending.into_values() {
-            finalize_receipts(entries, &mut trash_archive);
-        }
-    }
     pub fn refresh_local_manga_thumbnails(
         &self,
         ids: Option<Vec<String>>,
@@ -992,7 +925,6 @@ mod tests {
         assert_eq!(library.list_manga_series().unwrap().len(), 1);
         assert!(library.undo_local_manga_import(token).is_err());
     }
-    #[cfg(windows)]
     #[test]
     fn manga_import_recycle_paths_strip_extended_prefix_and_end_with_double_nul() {
         for (input, expected) in [
@@ -1235,15 +1167,5 @@ mod tests {
             image::open(thumb).unwrap().to_rgba8().get_pixel(0, 0)[0],
             240
         );
-    }
-    #[cfg(unix)]
-    #[test]
-    fn manga_folder_symlinks_are_refused_without_following() {
-        let (temp, library, _) = fixture();
-        let source = temp.path().join("work");
-        png(&source.join("001.png"), 1);
-        std::os::unix::fs::symlink(temp.path().join("library"), source.join("link")).unwrap();
-        assert_eq!(import(&library, &source)["count"], 0);
-        assert!(source.join("001.png").exists());
     }
 }

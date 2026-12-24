@@ -90,34 +90,6 @@ pub(super) fn cache_later(dir: Option<PathBuf>, transfer_id: &str, source: PathB
         });
 }
 
-/// JPEG bytes of a sent or received image's thumbnail; an empty body when there is none.
-pub(super) async fn response(transfer_id: String) -> tauri::ipc::Response {
-    let (dir, source) = {
-        let state = super::lock();
-        let job = state
-            .jobs
-            .iter()
-            .find(|job| job.stored.transfer_id == transfer_id && job.stored.folder.is_none())
-            .map(|job| job.stored.path.clone());
-        let received = || {
-            state
-                .stored
-                .ledger(&transfer_id)
-                .filter(|row| !row.publishing)
-                .map(|row| row.path.clone())
-        };
-        (state.thumbs.clone(), job.or_else(received))
-    };
-    let bytes = tauri::async_runtime::spawn_blocking(move || {
-        thumbnail(dir.as_deref(), &transfer_id, source.as_deref())
-    })
-    .await
-    .ok()
-    .flatten()
-    .unwrap_or_default();
-    tauri::ipc::Response::new(bytes)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

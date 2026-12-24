@@ -7,9 +7,8 @@ use std::{
 };
 
 use super::{
-    error::LibraryError,
-    online_catalog::validated_thumbnail_url,
-    remote_gallery::{manifest_path, RemoteGalleryManifest, RemotePageDescriptor},
+    error::LibraryError, online_catalog::validated_thumbnail_url,
+    remote_gallery::RemotePageDescriptor,
 };
 
 const MAX_REMOTE_IMAGE_BYTES: usize = 100 * 1024 * 1024;
@@ -18,7 +17,6 @@ const MAX_CATALOG_THUMB_CONCURRENCY: usize = 6;
 
 pub(crate) struct RemoteMedia {
     pub(crate) bytes: Vec<u8>,
-    pub(crate) mime: &'static str,
 }
 
 pub(crate) fn clear_remote_cache(root: &Path) -> Result<(), LibraryError> {
@@ -78,55 +76,6 @@ pub(crate) fn clear_remote_cache(root: &Path) -> Result<(), LibraryError> {
         path: cache,
         source,
     })
-}
-
-pub(crate) fn load_remote_page(
-    root: &Path,
-    work_id: u64,
-    page: u32,
-) -> Result<RemoteMedia, LibraryError> {
-    load_remote_page_with(root, work_id, page, fetch_remote_image)
-}
-
-fn load_remote_page_with<F>(
-    root: &Path,
-    work_id: u64,
-    page: u32,
-    fetch: F,
-) -> Result<RemoteMedia, LibraryError>
-where
-    F: FnOnce(&RemotePageDescriptor) -> Result<Vec<u8>, LibraryError>,
-{
-    let cache_path = root
-        .join("cache/remote-manga/pages")
-        .join(work_id.to_string())
-        .join(format!("{page}.bin"));
-    if let Ok(bytes) = std::fs::read(&cache_path) {
-        let mime = image_mime(&bytes).ok_or(LibraryError::UnsupportedImage)?;
-        return Ok(RemoteMedia { bytes, mime });
-    }
-    let index = page.checked_sub(1).ok_or(LibraryError::MediaNotFound)? as usize;
-    let manifest: RemoteGalleryManifest = serde_json::from_slice(
-        &std::fs::read(manifest_path(root, work_id)).map_err(|_| LibraryError::MediaNotFound)?,
-    )
-    .map_err(|_| LibraryError::InvalidRemoteGallery)?;
-    if manifest.work_id != work_id.to_string()
-        || manifest.provider != super::remote_gallery::REMOTE_GALLERY_PROVIDER
-    {
-        return Err(LibraryError::InvalidRemoteGallery);
-    }
-    let descriptor = manifest
-        .pages
-        .get(index)
-        .ok_or(LibraryError::MediaNotFound)?;
-    if descriptor
-        .expires_at
-        .is_some_and(|expires| expires - 60 <= chrono::Utc::now().timestamp())
-    {
-        return Err(LibraryError::RemoteGalleryUnavailable);
-    }
-    let bytes = fetch(descriptor)?;
-    publish_cached_image(&cache_path, bytes)
 }
 
 #[derive(Default)]
@@ -312,13 +261,13 @@ where
         .join(identity.provider.as_str())
         .join(format!("{}-{digest}.bin", identity.provider_work_id));
     if let Ok(bytes) = std::fs::read(&cache_path) {
-        let mime = image_mime(&bytes).ok_or(LibraryError::UnsupportedImage)?;
-        return Ok(RemoteMedia { bytes, mime });
+        image_mime(&bytes).ok_or(LibraryError::UnsupportedImage)?;
+        return Ok(RemoteMedia { bytes });
     }
     let _permit = limiter.acquire_if_uncached(&cache_path);
     if let Ok(bytes) = std::fs::read(&cache_path) {
-        let mime = image_mime(&bytes).ok_or(LibraryError::UnsupportedImage)?;
-        return Ok(RemoteMedia { bytes, mime });
+        image_mime(&bytes).ok_or(LibraryError::UnsupportedImage)?;
+        return Ok(RemoteMedia { bytes });
     }
     let bytes = fetch(url)?;
     publish_cached_image(&cache_path, bytes)
@@ -358,6 +307,7 @@ impl super::Library {
         load_catalog_thumbnail(root, &identity, &url).map(|image| image.bytes)
     }
 
+    #[cfg(test)]
     /// Use the catalog transport without writing into the library's media cache.
     pub fn catalog_thumbnail_bytes(url: &str) -> Result<Vec<u8>, LibraryError> {
         let url = super::online_catalog::validated_thumbnail_url(Some(url.to_owned()))
@@ -444,7 +394,7 @@ fn catalog_thumb_agent() -> &'static ureq::Agent {
 }
 
 fn publish_cached_image(cache_path: &Path, bytes: Vec<u8>) -> Result<RemoteMedia, LibraryError> {
-    let mime = image_mime(&bytes).ok_or(LibraryError::UnsupportedImage)?;
+    image_mime(&bytes).ok_or(LibraryError::UnsupportedImage)?;
     let write_error = |source| LibraryError::WriteAsset {
         path: cache_path.into(),
         source,
@@ -456,7 +406,7 @@ fn publish_cached_image(cache_path: &Path, bytes: Vec<u8>) -> Result<RemoteMedia
     let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(write_error)?;
     temporary.write_all(&bytes).map_err(write_error)?;
     match temporary.persist_noclobber(cache_path) {
-        Ok(_) => Ok(RemoteMedia { bytes, mime }),
+        Ok(_) => Ok(RemoteMedia { bytes }),
         Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
             // Another request published first. Drop our private temporary file and
             // return the same complete image that future cache hits will receive.
@@ -464,8 +414,8 @@ fn publish_cached_image(cache_path: &Path, bytes: Vec<u8>) -> Result<RemoteMedia
                 path: cache_path.into(),
                 source,
             })?;
-            let mime = image_mime(&bytes).ok_or(LibraryError::UnsupportedImage)?;
-            Ok(RemoteMedia { bytes, mime })
+            image_mime(&bytes).ok_or(LibraryError::UnsupportedImage)?;
+            Ok(RemoteMedia { bytes })
         }
         Err(error) => Err(write_error(error.error)),
     }
@@ -533,116 +483,22 @@ fn image_mime(bytes: &[u8]) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use std::{cell::Cell, io::Cursor};
+    use std::io::Cursor;
 
     use image::{DynamicImage, ImageFormat};
 
     use super::{
         clear_remote_cache, load_catalog_thumbnail_with, load_catalog_thumbnail_with_limiter,
-        load_remote_page_with, CatalogThumbLimiter,
+        CatalogThumbLimiter,
     };
     use crate::library::catalog_provider::CatalogWorkIdentity;
-    use crate::library::remote_gallery::{
-        parse_khentai_gallery, write_manifest, RemoteGalleryManifest,
-    };
 
     fn fixture() -> (tempfile::TempDir, Vec<u8>) {
-        let root = tempfile::tempdir().unwrap();
-        let html = r#"<script>const gallery = {"files":[{"name":"1.webp","image":{"url":"https://a.siam-cdn.net/1.webp"}}]};</script>"#;
-        let manifest = RemoteGalleryManifest::khentai(42, parse_khentai_gallery(html).unwrap());
-        write_manifest(root.path(), &manifest).unwrap();
         let mut png = Cursor::new(Vec::new());
         DynamicImage::new_rgb8(2, 2)
             .write_to(&mut png, ImageFormat::Png)
             .unwrap();
-        (root, png.into_inner())
-    }
-
-    #[test]
-    fn caches_a_valid_remote_image_after_the_first_fetch() {
-        let (root, png) = fixture();
-        let calls = Cell::new(0);
-        let first = load_remote_page_with(root.path(), 42, 1, |_| {
-            calls.set(calls.get() + 1);
-            Ok(png.clone())
-        })
-        .unwrap();
-        let second = load_remote_page_with(root.path(), 42, 1, |_| {
-            calls.set(calls.get() + 1);
-            Ok(Vec::new())
-        })
-        .unwrap();
-
-        assert_eq!(calls.get(), 1);
-        assert_eq!(first.bytes, second.bytes);
-        assert_eq!(first.mime, "image/png");
-    }
-
-    #[test]
-    fn reuses_a_cache_published_while_another_fetch_is_in_flight() {
-        let (root, png) = fixture();
-        let mut published = png.clone();
-        published.extend_from_slice(b"published first");
-        let result = load_remote_page_with(root.path(), 42, 1, |_| {
-            load_remote_page_with(root.path(), 42, 1, |_| Ok(published.clone()))?;
-            Ok(png)
-        })
-        .unwrap();
-        assert_eq!(result.bytes, published);
-        assert_eq!(
-            std::fs::read(root.path().join("cache/remote-manga/pages/42/1.bin")).unwrap(),
-            published
-        );
-    }
-
-    #[test]
-    fn concurrent_uncached_requests_all_read_the_published_image() {
-        let (root, png) = fixture();
-        let barrier = std::sync::Barrier::new(8);
-        std::thread::scope(|scope| {
-            let requests: Vec<_> = (0..8)
-                .map(|index| {
-                    let (root, png, barrier) = (&root, &png, &barrier);
-                    scope.spawn(move || {
-                        load_remote_page_with(root.path(), 42, 1, |_| {
-                            barrier.wait();
-                            let mut bytes = png.clone();
-                            bytes.push(index);
-                            Ok(bytes)
-                        })
-                    })
-                })
-                .collect();
-            let images: Vec<_> = requests
-                .into_iter()
-                .map(|r| r.join().unwrap().unwrap())
-                .collect();
-            let directory = root.path().join("cache/remote-manga/pages/42");
-            let published = std::fs::read(directory.join("1.bin")).unwrap();
-            assert!(images
-                .iter()
-                .all(|image| image.bytes == published && image.mime == "image/png"));
-            assert_eq!(std::fs::read_dir(directory).unwrap().count(), 1);
-        });
-    }
-
-    #[test]
-    fn rejects_non_image_data_without_caching_it() {
-        let (root, _) = fixture();
-        assert!(
-            load_remote_page_with(root.path(), 42, 1, |_| Ok(b"not an image".to_vec())).is_err()
-        );
-        assert!(!root
-            .path()
-            .join("cache/remote-manga/pages/42/1.bin")
-            .exists());
-    }
-
-    #[test]
-    fn rejects_zero_and_out_of_range_pages() {
-        let (root, png) = fixture();
-        assert!(load_remote_page_with(root.path(), 42, 0, |_| Ok(png.clone())).is_err());
-        assert!(load_remote_page_with(root.path(), 42, 2, |_| Ok(png.clone())).is_err());
+        (tempfile::tempdir().unwrap(), png.into_inner())
     }
 
     #[test]
@@ -660,7 +516,6 @@ mod tests {
         assert!(root.path().join("keep.txt").is_file());
     }
 
-    #[cfg(windows)]
     #[test]
     fn rejects_a_remote_cache_link_to_an_internal_directory() {
         use std::os::windows::fs::symlink_dir;
@@ -679,7 +534,6 @@ mod tests {
         assert!(assets.join("keep.txt").is_file());
     }
 
-    #[cfg(windows)]
     #[test]
     fn rejects_a_cache_parent_link_to_an_internal_directory() {
         use std::os::windows::fs::symlink_dir;
@@ -723,7 +577,6 @@ mod tests {
             for handle in handles {
                 let media = handle.join().unwrap().unwrap();
                 assert_eq!(media.bytes, png);
-                assert_eq!(media.mime, "image/png");
             }
         });
         assert_eq!(calls.load(Ordering::SeqCst), 1);

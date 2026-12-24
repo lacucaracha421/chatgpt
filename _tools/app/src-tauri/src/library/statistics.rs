@@ -1,10 +1,8 @@
-use super::{error::LibraryError, revisit::parse_utc_timestamp, Library};
-use rusqlite::{params, Connection};
+use super::{error::LibraryError, Library};
+use rusqlite::Connection;
+#[cfg(test)]
+use rusqlite::params;
 use serde::Serialize;
-use std::{
-    collections::HashSet,
-    path::{Component, Path},
-};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,15 +26,6 @@ pub struct DailyStatistic {
     pub local_date: String,
     pub asset_opens: i64,
     pub collection_opens: i64,
-}
-
-#[derive(Debug, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DerivativeStorage {
-    pub measured_bytes: u64,
-    pub measured_files: u64,
-    pub unavailable_files: u64,
-    pub scan_limit_reached: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -83,76 +72,6 @@ fn activity(connection: &Connection, sql: &str) -> Result<Vec<ActivityStatistic>
         .collect::<Result<_, _>>()?)
 }
 
-// File lengths are measured only for registered Asset derivatives; do not walk the
-// vault, follow arbitrary database paths outside it, or call cached sizes actual use.
-const DERIVATIVE_SCAN_LIMIT: usize = 10_000;
-
-fn derivative_paths(connection: &Connection) -> Result<(Vec<String>, bool), LibraryError> {
-    let mut paths = HashSet::new();
-    let mut statement = connection.prepare("SELECT thumbnail_relative_path FROM assets WHERE status = 'normal' AND import_source IS NOT 'favorite_cover' AND thumbnail_relative_path IS NOT NULL
-        UNION SELECT poster_relative_path FROM video_assets v JOIN assets a ON a.id=v.asset_id WHERE a.status='normal' AND a.import_source IS NOT 'favorite_cover' AND poster_relative_path IS NOT NULL
-        UNION SELECT proxy_relative_path FROM video_assets v JOIN assets a ON a.id=v.asset_id WHERE a.status='normal' AND a.import_source IS NOT 'favorite_cover' AND proxy_relative_path IS NOT NULL LIMIT ?1")?;
-    for path in statement.query_map([DERIVATIVE_SCAN_LIMIT as i64 + 1], |row| {
-        row.get::<_, String>(0)
-    })? {
-        paths.insert(path?);
-    }
-    if paths.len() <= DERIVATIVE_SCAN_LIMIT {
-        let mut statement = connection.prepare("SELECT scrub_relative_dir, scrub_frame_count FROM video_assets v JOIN assets a ON a.id=v.asset_id WHERE a.status='normal' AND a.import_source IS NOT 'favorite_cover' AND scrub_relative_dir IS NOT NULL ORDER BY v.asset_id")?;
-        'videos: for row in statement.query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-        })? {
-            let (directory, count) = row?;
-            for index in 0..count.max(0) {
-                paths.insert(format!("{directory}/{index:03}.webp"));
-                if paths.len() > DERIVATIVE_SCAN_LIMIT {
-                    break 'videos;
-                }
-            }
-        }
-    }
-    let exceeded = paths.len() > DERIVATIVE_SCAN_LIMIT;
-    let mut paths: Vec<_> = paths.into_iter().collect();
-    paths.sort();
-    paths.truncate(DERIVATIVE_SCAN_LIMIT);
-    Ok((paths, exceeded))
-}
-
-fn measure_derivatives(
-    paths: Vec<String>,
-    scan_limit_reached: bool,
-    root: &Path,
-) -> DerivativeStorage {
-    let mut result = DerivativeStorage::default();
-    result.scan_limit_reached = scan_limit_reached;
-    let canonical_root = root.canonicalize().ok();
-    for relative in paths {
-        let safe = Path::new(&relative)
-            .components()
-            .all(|c| matches!(c, Component::Normal(_)));
-        let file = if safe {
-            root.join(&relative).canonicalize().ok()
-        } else {
-            None
-        };
-        let metadata = file
-            .filter(|path| {
-                canonical_root
-                    .as_ref()
-                    .is_some_and(|base| path.starts_with(base))
-            })
-            .and_then(|path| std::fs::metadata(path).ok())
-            .filter(|metadata| metadata.is_file());
-        if let Some(metadata) = metadata {
-            result.measured_bytes += metadata.len();
-            result.measured_files += 1;
-        } else {
-            result.unavailable_files += 1;
-        }
-    }
-    result
-}
-
 fn inventory(connection: &Connection) -> Result<LibraryStatistics, LibraryError> {
     let (assets, favorites, original_recorded_bytes) = connection.query_row(
         "SELECT COUNT(*), COALESCE(SUM(favorite),0), COALESCE(SUM(byte_size),0) FROM assets WHERE status='normal' AND import_source IS NOT 'favorite_cover'", [],
@@ -176,39 +95,9 @@ fn inventory(connection: &Connection) -> Result<LibraryStatistics, LibraryError>
     })
 }
 
-pub(crate) fn record_collection_opened(
-    connection: &Connection,
-    collection_id: &str,
-    opened_at: &str,
-) -> Result<(), LibraryError> {
-    let timestamp = parse_utc_timestamp(opened_at)?.to_rfc3339();
-    let exists: bool = connection.query_row(
-        "SELECT EXISTS(SELECT 1 FROM collections WHERE id=?1)",
-        [collection_id],
-        |row| row.get(0),
-    )?;
-    if !exists {
-        return Err(LibraryError::CollectionNotFound);
-    }
-    connection.execute("INSERT INTO collection_activity(collection_id,last_opened_at,open_count) VALUES (?1,?2,1)
-        ON CONFLICT(collection_id) DO UPDATE SET last_opened_at=excluded.last_opened_at,open_count=open_count+1", params![collection_id, timestamp])?;
-    Ok(())
-}
-
 impl Library {
     pub fn get_library_statistics(&self) -> Result<LibraryStatistics, LibraryError> {
         inventory(&*self.connection()?)
-    }
-    pub fn measure_library_derivative_storage(&self) -> Result<DerivativeStorage, LibraryError> {
-        let (paths, exceeded) = derivative_paths(&*self.connection()?)?;
-        Ok(measure_derivatives(paths, exceeded, self.root()))
-    }
-    pub fn record_collection_opened(
-        &self,
-        collection_id: &str,
-        opened_at: &str,
-    ) -> Result<(), LibraryError> {
-        record_collection_opened(&*self.connection()?, collection_id, opened_at)
     }
 }
 
@@ -301,19 +190,17 @@ mod tests {
     }
 
     #[test]
-    fn collection_recording_validates_input_and_daily_rollups_ignore_exposure() {
+    fn daily_rollups_count_opens_and_ignore_exposure() {
         let (_directory, library) = fixture();
         {
             let guard = library.connection().unwrap();
             let connection: &Connection = &guard;
             asset(connection, "a", "normal");
             connection.execute("INSERT INTO collections(id,name,created_at,updated_at) VALUES ('c','Collection','2026-01-01','2026-01-01')", []).unwrap();
-            assert!(
-                record_collection_opened(connection, "missing", "2026-01-01T00:00:00Z").is_err()
-            );
-            assert!(record_collection_opened(connection, "c", "invalid").is_err());
-            record_collection_opened(connection, "c", "2026-01-01T00:00:00Z").unwrap();
-            record_collection_opened(connection, "c", "2026-01-02T00:00:00Z").unwrap();
+            for day in ["2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"] {
+                connection.execute("INSERT INTO collection_activity(collection_id,last_opened_at,open_count) VALUES ('c',?1,1)
+                    ON CONFLICT(collection_id) DO UPDATE SET last_opened_at=excluded.last_opened_at,open_count=open_count+1", [day]).unwrap();
+            }
             super::super::revisit::record_assets_exposed(
                 connection,
                 &["a".into()],
@@ -345,30 +232,6 @@ mod tests {
                 0
             );
         }
-    }
-
-    #[test]
-    fn derivative_measurement_reports_missing_and_rejects_paths_outside_vault() {
-        let directory = tempfile::tempdir().unwrap();
-        std::fs::write(directory.path().join("thumb.webp"), b"12345").unwrap();
-        let measured = measure_derivatives(
-            vec![
-                "thumb.webp".into(),
-                "missing.webp".into(),
-                "../outside.webp".into(),
-            ],
-            true,
-            directory.path(),
-        );
-        assert_eq!(
-            (
-                measured.measured_bytes,
-                measured.measured_files,
-                measured.unavailable_files
-            ),
-            (5, 1, 2)
-        );
-        assert!(measured.scan_limit_reached);
     }
 
     #[test]

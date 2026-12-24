@@ -134,6 +134,7 @@ pub struct AvCoverSet {
     pub back_id: Option<String>,
     pub revision: String,
 }
+#[cfg(test)]
 /// One work's cover set in the batched shelf read.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -1912,14 +1912,6 @@
             numbers(&f, &here),
             (7, 4, 2, 1, 2, "collecting".to_string())
         );
-        // Without the taggers the rule counts the people's three alone.
-        let c = f.library.connection().unwrap();
-        let cache = open_shadow_cache(f.temp.path()).unwrap();
-        let manual = judgments_of(&c, cache.as_ref(), &[here.id.clone()], Auto::Off)
-            .unwrap()
-            .readiness;
-        assert_eq!((manual[0].reviewed, manual[0].wrong), (3, 1));
-        drop(c);
         // A character without tagger tags gets no automatic judgment, though its peers' readings
         // are as sure as ever.
         candidate(&f, &untagged, "x3");
@@ -2516,6 +2508,19 @@
         SHADOW_READ_HOOK.with(|hook| *hook.borrow_mut() = None);
     }
 
+    fn confirm_totals_of(
+        connection: &Connection,
+        cache: Option<&Connection>,
+        candidates: Option<&ShadowRows>,
+        doubtful: Option<&ShadowRows>,
+        tags: Vec<(String, String, String)>,
+        series_id: Option<&str>,
+    ) -> Result<ConfirmTotals> {
+        let recognition = prepare_read(connection, cache, candidates, false, series_id)?;
+        let recheck = prepare_read(connection, cache, doubtful, true, series_id)?;
+        confirm_totals_from(connection, cache, &recognition, &recheck, tags, Vec::new())
+    }
+
     fn checked_summaries(f: &Fixture) -> (ConfirmTotals, Vec<S36Readiness>) {
         let actual = (
             f.library.confirm_totals(Some(&f.series)).unwrap(),
@@ -2989,7 +2994,6 @@
                 .iter()
                 .zip(&example_counts)
                 .filter(|(_, count)| match auto {
-                    Auto::Off => false,
                     Auto::ReadyOnly => **count >= READY_EXAMPLES,
                     Auto::Full => true,
                 })
@@ -3144,7 +3148,7 @@
         let cache = open_shadow_cache(f.temp.path()).unwrap();
         let c = f.library.connection().unwrap();
         let targets = vec![here.id.clone(), other.id.clone(), "missing".to_string()];
-        for auto in [Auto::Off, Auto::ReadyOnly, Auto::Full] {
+        for auto in [Auto::ReadyOnly, Auto::Full] {
             let bulk = judgments_of(&c, cache.as_ref(), &targets, auto).unwrap();
             let legacy = legacy_judgments_of(&c, cache.as_ref(), &targets, auto);
             assert_eq!(bulk.readiness, legacy.readiness, "{auto:?}");

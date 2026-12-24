@@ -26,6 +26,7 @@ fn work_ids(
     Ok(c.prepare(&format!("SELECT c.id FROM collections c LEFT JOIN collection_av_details d ON d.collection_id=c.id WHERE c.type='av' AND c.id<>?2 AND {predicate} ORDER BY {RELEASE} IS NULL,{RELEASE} {direction},c.id"))?.query_map(params![value,excluded], |r|r.get(0))?.collect::<Result<Vec<_>,_>>()?)
 }
 impl Library {
+    #[cfg(test)]
     pub fn get_av_related(&self, id: &str) -> Result<AvRelated, AvError> {
         Self::av_related_on(&*self.connection()?, id)
     }

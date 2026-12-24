@@ -23,12 +23,7 @@ pub mod native;
 pub(super) use native::edit_native;
 
 pub(crate) const ARTIST_PREFIX: &str = "artist:";
-pub(crate) const ARTISTS_CHANGED_EVENT: &str = "library://artists-changed";
 static ARTISTS_CHANGED: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::OnceLock::new();
-
-pub(crate) fn set_artists_changed_listener(listener: impl Fn() + Send + Sync + 'static) {
-    let _ = ARTISTS_CHANGED.set(Box::new(listener));
-}
 
 pub(crate) fn notify_artists_changed() {
     if let Some(listener) = ARTISTS_CHANGED.get() {
@@ -118,6 +113,7 @@ pub struct ArtistSummary {
     pub cover_asset_ids: Vec<String>,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ArtistOverview {
@@ -295,6 +291,7 @@ pub struct SourceFillResult {
     pub created_artists: u32,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ArtistCaptionLabels {
@@ -725,6 +722,7 @@ fn seeded_pick(len: usize, seed: u32, spread: usize) -> usize {
 // Reads
 // ---------------------------------------------------------------------------------------
 
+#[cfg(test)]
 pub(crate) fn overview(
     connection: &Connection,
     now_utc: &str,
@@ -1052,6 +1050,7 @@ fn long_unseen(
     })
 }
 
+#[cfg(test)]
 /// Up to three rows for the hub's 오늘 strip: an artist saved on this day in an earlier
 /// year, one the 작가 spotlight ranks as long unseen, and one with several new saves this
 /// week. `seed` (다시 고르기) picks among the top candidates; `excluded` are dismissed rows.
@@ -1572,10 +1571,12 @@ fn source_fill_plan(snapshot: &Snapshot, now: &DateTime<Utc>, asset_id: Option<&
     }
 }
 
+#[cfg(test)]
 fn source_fill_from(snapshot: &Snapshot, now: &DateTime<Utc>) -> SourceFillPreview {
     source_fill_plan(snapshot, now, None).preview
 }
 
+#[cfg(test)]
 pub(crate) fn source_fill_preview(
     connection: &Connection,
     now_utc: &str,
@@ -1584,6 +1585,7 @@ pub(crate) fn source_fill_preview(
     Ok(source_fill_from(&Snapshot::load(connection)?, &now))
 }
 
+#[cfg(test)]
 pub(crate) fn apply_source_fill(
     connection: &Connection,
     now_utc: &str,
@@ -1671,6 +1673,7 @@ fn write_source_fill(
 // Captions
 // ---------------------------------------------------------------------------------------
 
+#[cfg(test)]
 pub(crate) fn asset_artist(
     connection: &Connection,
     asset_id: &str,
@@ -1693,6 +1696,7 @@ pub(crate) fn asset_artist(
         .map(|group| snapshot.summary(&scope, group, &Utc::now())))
 }
 
+#[cfg(test)]
 pub(crate) fn caption_labels(connection: &Connection) -> Result<ArtistCaptionLabels, LibraryError> {
     let snapshot = Snapshot::load(connection)?;
     let now = Utc::now();
@@ -2281,6 +2285,7 @@ fn now_utc() -> String {
 }
 
 impl super::Library {
+    #[cfg(test)]
     pub fn artist_overview(&self) -> Result<ArtistOverview, LibraryError> {
         let mut result = overview(&*self.connection()?, &now_utc())?;
         result.style_suggestion_count = self.artist_style_suggestion_count()?;
@@ -2291,6 +2296,7 @@ impl super::Library {
         list(&*self.connection()?, query, &now_utc())
     }
 
+    #[cfg(test)]
     pub fn artist_detail(
         &self,
         id: &str,
@@ -2306,6 +2312,7 @@ impl super::Library {
         )
     }
 
+    #[cfg(test)]
     pub fn artist_today(
         &self,
         local_date: &str,
@@ -2327,19 +2334,23 @@ impl super::Library {
         merge_suggestions(&*self.connection()?, &now_utc())
     }
 
+    #[cfg(test)]
     pub fn artist_source_fill_preview(&self) -> Result<SourceFillPreview, LibraryError> {
         source_fill_preview(&*self.connection()?, &now_utc())
     }
 
+    #[cfg(test)]
     pub fn apply_artist_source_fill(&self) -> Result<SourceFillResult, LibraryError> {
         apply_source_fill(&*self.connection()?, &now_utc())
         .inspect(|_| self.publication_inputs.signal(&[10]))
     }
 
+    #[cfg(test)]
     pub fn artist_caption_labels(&self) -> Result<ArtistCaptionLabels, LibraryError> {
         caption_labels(&*self.connection()?)
     }
 
+    #[cfg(test)]
     pub fn asset_artist(&self, asset_id: &str) -> Result<Option<ArtistSummary>, LibraryError> {
         asset_artist(&*self.connection()?, asset_id)
     }
@@ -2387,11 +2398,13 @@ impl super::Library {
         .inspect(|_| self.publication_inputs.signal(&[10]))
     }
 
+    #[cfg(test)]
     pub fn detach_artist_member(&self, id: &str, key: &str) -> Result<String, LibraryError> {
         detach_member(&*self.connection()?, id, key, &now_utc())
         .inspect(|_| self.publication_inputs.signal(&[10]))
     }
 
+    #[cfg(test)]
     pub fn detach_artist_assignments(
         &self,
         id: &str,

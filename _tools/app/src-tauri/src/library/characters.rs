@@ -467,6 +467,7 @@ pub struct DecisionRequest {
     pub scan_id: Option<String>,
 }
 
+#[cfg(test)]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Decision {
@@ -520,6 +521,7 @@ impl Library {
         self.assemble_character_targets(rows)
     }
 
+    #[cfg(test)]
     pub fn character_folder_image_count(
         &self,
         folder_id: String,
@@ -532,6 +534,7 @@ impl Library {
         Ok(ids.len())
     }
 
+    #[cfg(test)]
     pub fn character_folder_asset_count(
         &self,
         folder_id: String,
@@ -728,6 +731,7 @@ impl Library {
         })
     }
 
+    #[cfg(test)]
     pub fn save_character_target(&self, draft: TargetDraft) -> Result<Target> {
         self.save_character_target_selection(draft, false)
     }
@@ -944,6 +948,7 @@ impl Library {
         self.read_character_target(transaction, &id)
     }
 
+    #[cfg(test)]
     pub fn add_character_learned_references(
         &self,
         id: &str,
@@ -1066,6 +1071,7 @@ impl Library {
         self.read_character_target(transaction, id)
     }
 
+    #[cfg(test)]
     pub fn exclude_character_reference(
         &self,
         id: &str,
@@ -1118,6 +1124,7 @@ impl Library {
         self.read_character_target(transaction, id)
     }
 
+    #[cfg(test)]
     pub fn replace_character_references(
         &self,
         id: &str,
@@ -1279,6 +1286,7 @@ impl Library {
         self.read_character_target(transaction, id)
     }
 
+    #[cfg(test)]
     /// Move into a character's series and accept the selection atomically.
     pub fn move_assets_to_character(
         &self,
@@ -1310,6 +1318,7 @@ impl Library {
         )
     }
 
+    #[cfg(test)]
     /// Correct one mistaken membership. Same-series edits keep the original folder;
     /// cross-series corrections use the normal move checks in the same transaction.
     pub fn correct_character_assignment(
@@ -1321,6 +1330,7 @@ impl Library {
         self.correct_character_placement(source, destination, asset_ids, false)
     }
 
+    #[cfg(test)]
     /// The Assets inspector can display pending estimates beside confirmed links.
     /// Revalidate those estimates inside the same transaction as the correction.
     pub(super) fn correct_character_placement(
@@ -1462,6 +1472,7 @@ impl Library {
         Ok(count)
     }
 
+    #[cfg(test)]
     pub fn move_assets_to_character_without_learning(
         &self,
         target_id: String,
@@ -2024,6 +2035,7 @@ impl Library {
         Ok(true)
     }
 
+    #[cfg(test)]
     pub fn list_character_decisions(
         &self,
         target_id: &str,
@@ -2095,7 +2107,6 @@ impl Library {
     /// Reference statuses, readiness and fingerprints from rows read by
     /// [`read_character_target_rows`]. Checks reference files; reads no database row.
     pub(super) fn assemble_character_targets(&self, rows: TargetRows) -> Result<Vec<Target>> {
-        let _span = crate::perf_log::StartupSpan::start("character.reference_files");
         let TargetRows {
             ids,
             mut rows,

@@ -212,15 +212,11 @@ fn copy_over(part: &Path, dir: &Path, reserved: &Path) -> io::Result<()> {
 }
 
 /// Mark-of-the-Web: SmartScreen and Office treat the file as downloaded content.
-#[cfg(windows)]
 pub(crate) fn mark_downloaded(path: &Path) {
     let mut stream = path.as_os_str().to_owned();
     stream.push(":Zone.Identifier");
     let _ = fs::write(PathBuf::from(stream), b"[ZoneTransfer]\r\nZoneId=3\r\n");
 }
-
-#[cfg(not(windows))]
-pub(crate) fn mark_downloaded(_path: &Path) {}
 
 /// The download target for one transfer inside the app's part folder (never Downloads).
 pub(crate) fn part_path(parts: &Path, transfer_id: &uuid::Uuid) -> PathBuf {

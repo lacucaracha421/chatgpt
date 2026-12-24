@@ -386,7 +386,7 @@ fn observed_changes_are_split_by_what_moved() {
 }
 
 #[test]
-fn a_live_watcher_serves_its_document_and_quiet_captures() {
+fn a_live_watcher_serves_its_document() {
     let endpoint = "http://live.hub.test/";
     let now = unix_now();
     observe(
@@ -396,20 +396,17 @@ fn a_live_watcher_serves_its_document_and_quiet_captures() {
         Source::Watcher,
     );
     assert!(live_status(endpoint, now).is_none());
-    assert!(!captures_quiet(endpoint, now));
     set_live(endpoint, 7, true);
     assert_eq!(
         live_status(endpoint, now),
         Some(status_with(Some(logs(5, 0))))
     );
-    assert!(captures_quiet(endpoint, now));
     observe(
         endpoint,
         &status_with(Some(logs(5, 2))),
         now,
         Source::Watcher,
     );
-    assert!(!captures_quiet(endpoint, now));
     // Unconfirmed for too long: not served.
     assert!(live_status(endpoint, now + TRUST_WINDOW + 1).is_none());
     // Only the owner clears its liveness.
@@ -1206,7 +1203,6 @@ fn review_regression_304_confirms_only_its_own_document() {
         document.confirm(endpoint, now + elapsed);
     }
     assert_eq!(live_status(endpoint, now + 350), Some(newer));
-    assert!(!captures_quiet(endpoint, now + 350));
 }
 
 #[test]
@@ -1232,19 +1228,4 @@ fn home_publications_upcoming_head_wakes_the_lane_and_missing_head_falls_back() 
     assert!(Head::of(LogKind::UpcomingIntents,&missing).is_none());
     assert!(decide(None,LogPosition::cursor(Some(3)),Some(940),None,1000));
     assert!(diff(Some(&status_with(Some(missing))),&status_with(Some(logs))).logs);
-}
-
-#[test]
-fn the_cards_signal_fires_only_when_the_revision_moves() {
-    let endpoint = "http://cards-signal.test";
-    let _ = take_cards_signal();
-    observe_card_signal(endpoint, br#"{"signals":{"cards":3}}"#);
-    assert!(take_cards_signal(), "the first revision seen counts as a change");
-    observe_card_signal(endpoint, br#"{"signals":{"cards":3}}"#);
-    assert!(!take_cards_signal(), "same revision");
-    observe_card_signal(endpoint, br#"{"signals":{}}"#);
-    observe_card_signal(endpoint, b"not json");
-    assert!(!take_cards_signal(), "a status without the signal changes nothing");
-    observe_card_signal(endpoint, br#"{"signals":{"cards":4}}"#);
-    assert!(take_cards_signal());
 }

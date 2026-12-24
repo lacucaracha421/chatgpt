@@ -12,7 +12,6 @@ use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 mod inbox;
 mod names;
-pub use inbox::Inbox;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

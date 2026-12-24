@@ -65,10 +65,6 @@ pub(crate) fn real_jpeg(bytes: &[u8]) -> Result<bool, ()> {
 }
 
 impl Library {
-    pub(crate) fn same_runtime(&self, other: &Self) -> bool {
-        std::sync::Arc::ptr_eq(&self.lease, &other.lease)
-    }
-
     pub(crate) fn due_spine_isbns(&self, now: i64) -> Result<Vec<String>, LibraryError> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(DUE_SQL)?;

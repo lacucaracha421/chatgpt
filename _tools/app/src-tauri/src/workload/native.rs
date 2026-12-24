@@ -103,7 +103,6 @@ pub fn close_to_tray() -> bool {
 }
 
 pub fn activity(hidden: bool, focused: bool) -> bool {
-    WINDOW_ACTIVITY.record(hidden, focused);
     let now = Instant::now();
     let mut state = runtime().lock().unwrap_or_else(|p| p.into_inner());
     let trim = hidden && !state.hidden;

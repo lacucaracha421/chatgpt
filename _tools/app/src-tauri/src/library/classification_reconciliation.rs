@@ -59,7 +59,9 @@ use crate::library::classification_authority::{
     ClassificationReconciliation, ASSIGNMENT, CLASSIFICATION_CONTRACT_VERSION,
     CLASSIFICATION_DOMAIN, ORIGINALS_ROLE,
 };
-use crate::library::{credential, error::LibraryError, Library};
+use crate::library::{error::LibraryError, Library};
+#[cfg(test)]
+use crate::library::credential;
 
 /// Page size for catch-up. The server bounds `limit` to 1..=500.
 const CATCH_UP_LIMIT: u32 = 100;
@@ -88,6 +90,7 @@ struct Baseline {
 }
 
 impl Library {
+    #[cfg(test)]
     /// Adopt or catch up with the Classification authority using the configured
     /// cloud endpoint.
     pub fn reconcile_classifications(&self) -> Result<ClassificationReconciliation, LibraryError> {
@@ -105,6 +108,7 @@ impl Library {
         self.reconcile_classification_authority(&client, &token)
     }
 
+    #[cfg(test)]
     /// Adopt or catch up with the Classification authority.
     ///
     /// Refuses to receive while any local intent is unresolved: `deferred_to_outbox` is

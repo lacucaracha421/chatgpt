@@ -6,41 +6,6 @@ use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 
-#[derive(Default)]
-pub(crate) struct SyncGate {
-    running: bool,
-    attempted: Option<std::time::Instant>,
-    retry_after: Option<std::time::Instant>,
-    pending: bool,
-}
-impl SyncGate {
-    pub fn begin(&mut self, local: bool) -> bool {
-        let now = std::time::Instant::now();
-        if self.running {
-            self.pending |= local;
-            return false;
-        }
-        if self.retry_after.is_some_and(|at| now < at)
-            || (!local && self.attempted.is_some_and(|at| at.elapsed().as_secs() < 60))
-        {
-            return false;
-        }
-        self.running = true;
-        self.attempted = Some(now);
-        true
-    }
-    pub fn finish(&mut self, result: Result<bool, String>) -> bool {
-        self.running = false;
-        let pending = std::mem::take(&mut self.pending) && result == Ok(true);
-        self.retry_after = match result {
-            Ok(true) => None,
-            Ok(false) => Some(std::time::Instant::now() + std::time::Duration::from_secs(3600)),
-            Err(_) => Some(std::time::Instant::now() + std::time::Duration::from_secs(60)),
-        };
-        pending
-    }
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(crate) enum Fields {
@@ -442,29 +407,5 @@ mod tests {
             0
         );
         assert_eq!(db.search("", "new", None, 0, 60, false).unwrap().total, 0);
-    }
-    #[test]
-    fn somi_404_and_failures_back_off_without_losing_rows() {
-        struct Missing;
-        impl Remote for Missing {
-            fn push(&self, _: &Row) -> Result<Option<Row>, String> {
-                Ok(None)
-            }
-            fn pull(&self, _: i64) -> Result<Option<Changes>, String> {
-                Ok(None)
-            }
-        }
-        let db = Mutex::new(index());
-        let mut gate = SyncGate::default();
-        assert!(gate.begin(false));
-        let result = reconcile(&db, "old-server", &Missing);
-        assert_eq!(result, Ok(false));
-        gate.finish(result);
-        assert!(!gate.begin(false));
-        assert!(!gate.begin(true));
-        let mut failed = SyncGate::default();
-        assert!(failed.begin(false));
-        failed.finish(Err("missing credential".into()));
-        assert!(!failed.begin(true));
     }
 }

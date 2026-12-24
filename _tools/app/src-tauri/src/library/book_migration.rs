@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
-use super::collection::{collection_type_str, normalized_name, validated_personal_rating};
-use super::collection_source::{collection_source_root, set_collection_source_root};
+use super::collection::validated_personal_rating;
+use super::collection_source::collection_source_root;
 use super::error::LibraryError;
-use super::models::{CollectionType, ExternalBindingInput};
+use super::models::CollectionType;
 use super::Library;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -17,16 +17,6 @@ pub enum LegacyCollectionKind {
     Manga,
     Movie,
     Gacha,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BookMigrationReport {
-    pub scanned: u64,
-    pub created: u64,
-    pub updated: u64,
-    pub skipped: u64,
-    pub errors: Vec<BookMigrationError>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -103,65 +93,6 @@ impl Library {
         }
         Ok(updated)
     }
-
-    pub fn inspect_book_import(&self, root: &str) -> Result<BookImportPlan, LibraryError> {
-        let mut plan = scan_book_import(Path::new(root))?;
-        let connection = self.connection()?;
-        let mut pending = Vec::new();
-        for entry in plan.entries {
-            if collection_exists_by_name(&connection, &entry.name)? {
-                plan.skipped.push(BookMigrationError {
-                    folder: entry.folder,
-                    message: "collection with same name already exists".into(),
-                });
-            } else {
-                pending.push(entry);
-            }
-        }
-        plan.entries = pending;
-        Ok(plan)
-    }
-
-    pub fn import_book_collections(&self, root: &str) -> Result<BookMigrationReport, LibraryError> {
-        super::collection_authority::fence_collection_operation(&*self.connection()?)?;
-        let plan = scan_book_import(Path::new(root))?;
-        self.apply_book_import_plan(&plan)
-    }
-
-    pub(crate) fn apply_book_import_plan(
-        &self,
-        plan: &BookImportPlan,
-    ) -> Result<BookMigrationReport, LibraryError> {
-        super::collection_authority::fence_collection_operation(&*self.connection()?)?;
-        let connection = self.connection()?;
-        set_collection_source_root(&connection, self.root(), Some(&plan.root))?;
-        let mut report = BookMigrationReport {
-            scanned: plan.entries.len() as u64 + plan.skipped.len() as u64,
-            created: 0,
-            updated: 0,
-            skipped: plan.skipped.len() as u64,
-            errors: plan.skipped.clone(),
-        };
-        for entry in &plan.entries {
-            if collection_exists_by_name(&connection, &entry.name)? {
-                report.skipped += 1;
-                report.errors.push(BookMigrationError {
-                    folder: entry.folder.clone(),
-                    message: "collection with same name already exists".into(),
-                });
-                continue;
-            }
-            match upsert_collection(&connection, &entry) {
-                Ok(true) => report.created += 1,
-                Ok(false) => report.updated += 1,
-                Err(message) => report.errors.push(BookMigrationError {
-                    folder: entry.folder.clone(),
-                    message,
-                }),
-            }
-        }
-        Ok(report)
-    }
 }
 
 pub(crate) fn scan_book_import(root: &Path) -> Result<BookImportPlan, LibraryError> {
@@ -233,91 +164,6 @@ pub(crate) fn scan_book_import(root: &Path) -> Result<BookImportPlan, LibraryErr
         entries,
         skipped,
     })
-}
-
-fn collection_exists_by_name(
-    connection: &rusqlite::Connection,
-    name: &str,
-) -> Result<bool, LibraryError> {
-    let exists: bool = connection.query_row(
-        "SELECT EXISTS(SELECT 1 FROM collections WHERE name = ?1 COLLATE NOCASE)",
-        params![name],
-        |row| row.get(0),
-    )?;
-    Ok(exists)
-}
-
-fn upsert_collection(
-    connection: &rusqlite::Connection,
-    entry: &BookImportEntry,
-) -> Result<bool, String> {
-    super::collection_authority::fence_collection_operation(connection)
-        .map_err(|error| error.to_string())?;
-    let name = normalized_name(entry.name.clone()).map_err(|e| e.to_string())?;
-    let id = uuid::Uuid::new_v4().to_string();
-    let now = chrono::Utc::now().to_rfc3339();
-    let type_str = collection_type_str(entry.collection_type);
-    let transaction = connection
-        .unchecked_transaction()
-        .map_err(|error| error.to_string())?;
-    transaction
-        .execute(
-            "INSERT INTO collections (
-                id, name, description, type, cover_asset_id,
-                year, author, director, developer, production_company, release_date,
-                external_score, my_score, genres, overview, showcase, showcase_order,
-                created_at, updated_at, source_path, legacy_kind
-             ) VALUES (?1, ?2, NULL, ?3, NULL,
-                ?4, ?5, ?6, ?7, NULL, NULL,
-                NULL, ?8, ?9, ?10, 0, NULL,
-                ?11, ?11, ?12, ?13)",
-            params![
-                id,
-                name,
-                type_str,
-                entry.year,
-                entry.author,
-                entry.director,
-                (entry.collection_type == CollectionType::Game)
-                    .then(|| entry.author.clone())
-                    .flatten(),
-                entry.my_score,
-                entry.genres,
-                entry.overview,
-                now,
-                entry.relative_path,
-                entry.legacy_kind.map(legacy_kind_str)
-            ],
-        )
-        .map_err(|e| map_duplicate_name_err(e, &entry.name))?;
-    for binding in &entry.external_bindings {
-        super::external_binding::upsert_external_binding(
-            &transaction,
-            &id,
-            ExternalBindingInput {
-                provider: binding.provider.clone(),
-                external_id: binding.external_id.clone(),
-                provider_config_json: None,
-                provider_data_json: None,
-                last_synced_at: Some(now.clone()),
-            },
-            &now,
-        )
-        .map_err(|error| error.to_string())?;
-    }
-    transaction.commit().map_err(|error| error.to_string())?;
-    Ok(true)
-}
-
-fn map_duplicate_name_err(e: rusqlite::Error, name: &str) -> String {
-    match e {
-        rusqlite::Error::SqliteFailure(ref fail, _)
-            if fail.code == rusqlite::ErrorCode::ConstraintViolation =>
-        {
-            format!("a collection named '{name}' already exists")
-        }
-        other => other.to_string(),
-    }
 }
 
 struct ParsedInfo {
@@ -492,30 +338,6 @@ fn parse_key_value(raw: &str) -> Vec<(String, String)> {
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
-    #[test]
-    fn backfill_skips_info_txt_symlink_outside_source_root() {
-        use std::os::unix::fs::symlink;
-
-        let source = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
-        fs::write(
-            outside.path().join("info.txt"),
-            "Title: External Gacha\nType: gacha\n",
-        )
-        .unwrap();
-        let folder = source.path().join("linked");
-        fs::create_dir(&folder).unwrap();
-        symlink(outside.path().join("info.txt"), folder.join("info.txt")).unwrap();
-
-        assert!(
-            parse_info_txt_within_root(&folder, &fs::canonicalize(source.path()).unwrap())
-                .unwrap()
-                .is_none()
-        );
-    }
-
-    #[cfg(windows)]
     #[test]
     fn backfill_skips_info_txt_symlink_outside_source_root() {
         use std::os::windows::fs::symlink_file;
@@ -652,98 +474,6 @@ mod tests {
     }
 
     #[test]
-    fn binding_failure_rolls_back_collection_import() {
-        let temp = tempfile::tempdir().unwrap();
-        let library = Library::open(temp.path()).unwrap();
-        let connection = library.connection().unwrap();
-        let entry = BookImportEntry {
-            folder: "Elden Ring".into(),
-            relative_path: "Elden Ring".into(),
-            collection_type: CollectionType::Game,
-            legacy_kind: Some(LegacyCollectionKind::Game),
-            name: "Elden Ring".into(),
-            year: Some(2022),
-            author: Some("FromSoftware".into()),
-            director: None,
-            my_score: None,
-            genres: None,
-            overview: None,
-            external_bindings: vec![
-                BookExternalBinding {
-                    provider: "steam".into(),
-                    external_id: "1245620".into(),
-                },
-                BookExternalBinding {
-                    provider: "igdb".into(),
-                    external_id: "   ".into(),
-                },
-            ],
-        };
-
-        assert!(upsert_collection(&connection, &entry).is_err());
-        for table in ["collections", "collection_external_bindings"] {
-            let count: i64 = connection
-                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-                    row.get(0)
-                })
-                .unwrap();
-            assert_eq!(count, 0, "{table} should be rolled back");
-        }
-    }
-
-    #[test]
-    fn scans_without_a_library_and_applies_existing_names_idempotently() {
-        let source = tempfile::tempdir().unwrap();
-        let book = source.path().join("Blue Archive");
-        fs::create_dir(&book).unwrap();
-        fs::write(
-            book.join("info.txt"),
-            "Title: Blue Archive\nType: game\nPublication Year: 2021\n",
-        )
-        .unwrap();
-
-        let plan = scan_book_import(source.path()).unwrap();
-
-        assert_eq!(plan.entries.len(), 1);
-        assert!(plan.skipped.is_empty());
-        let target = tempfile::tempdir().unwrap();
-        let library = Library::open(target.path()).unwrap();
-        let first = library.apply_book_import_plan(&plan).unwrap();
-        let before: (String, String, Option<i64>) = library
-            .connection()
-            .unwrap()
-            .query_row(
-                "SELECT id, created_at, year FROM collections WHERE name = 'Blue Archive'",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        let second = library.apply_book_import_plan(&plan).unwrap();
-        let after: (String, String, Option<i64>) = library
-            .connection()
-            .unwrap()
-            .query_row(
-                "SELECT id, created_at, year FROM collections WHERE name = 'Blue Archive'",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-
-        assert_eq!((first.created, first.skipped), (1, 0));
-        assert_eq!((second.created, second.skipped), (0, 1));
-        assert_eq!(before, after);
-        assert_eq!(
-            library
-                .connection()
-                .unwrap()
-                .query_row("SELECT COUNT(*) FROM collections", [], |row| row
-                    .get::<_, i64>(0))
-                .unwrap(),
-            1
-        );
-    }
-
-    #[test]
     fn parses_movie_info_txt() {
         let raw = "Title: 극장판 체인소 맨: 레제편\n\
                    Publication Year: 2025\n\
@@ -760,28 +490,6 @@ mod tests {
                 external_id: "1218925".into(),
             }]
         );
-    }
-
-    #[test]
-    fn persists_gacha_legacy_kind_during_import() {
-        let source = tempfile::tempdir().unwrap();
-        let book = source.path().join("Gacha Work");
-        fs::create_dir(&book).unwrap();
-        fs::write(book.join("info.txt"), "Title: Gacha Work\nType: gacha\n").unwrap();
-        let plan = scan_book_import(source.path()).unwrap();
-        let target = tempfile::tempdir().unwrap();
-        let library = Library::open(target.path()).unwrap();
-        library.apply_book_import_plan(&plan).unwrap();
-        let stored: Option<String> = library
-            .connection()
-            .unwrap()
-            .query_row(
-                "SELECT legacy_kind FROM collections WHERE name = 'Gacha Work'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(stored.as_deref(), Some("gacha"));
     }
 
     #[test]
@@ -823,31 +531,6 @@ mod tests {
             }
         });
         assert!(rating.is_none());
-    }
-
-    #[test]
-    fn imports_game_typed_metadata_and_half_star_rating() {
-        let source = tempfile::tempdir().unwrap();
-        let game = source.path().join("Elden Ring");
-        fs::create_dir(&game).unwrap();
-        fs::write(
-            game.join("info.txt"),
-            "Title: Elden Ring\nType: game\nAuthors: FromSoftware\nPublication Year: 2022\nRating: 4.5\n",
-        )
-        .unwrap();
-
-        let target = tempfile::tempdir().unwrap();
-        let library = Library::open(target.path()).unwrap();
-        let plan = scan_book_import(source.path()).unwrap();
-        library.apply_book_import_plan(&plan).unwrap();
-
-        let imported = library.list_collections().unwrap().pop().unwrap();
-        assert_eq!(imported.collection_type, CollectionType::Game);
-        assert_eq!(imported.author.as_deref(), Some("FromSoftware"));
-        assert_eq!(imported.developer.as_deref(), Some("FromSoftware"));
-        assert_eq!(imported.year, Some(2022));
-        assert_eq!(imported.release_date, None);
-        assert_eq!(imported.my_score, Some(4.5));
     }
 
     #[test]

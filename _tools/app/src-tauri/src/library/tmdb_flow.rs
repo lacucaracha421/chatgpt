@@ -132,10 +132,12 @@ impl Library {
         MovieImportFlow::new(self).preview(movie_id, media_type)
     }
 
+    #[cfg(test)]
     pub fn search_tmdb_movies(&self, query: &str) -> Result<Vec<TmdbSearchResult>, LibraryError> {
         MovieImportFlow::new(self).search(query, None)
     }
 
+    #[cfg(test)]
     pub fn preview_tmdb_movie(&self, movie_id: i64) -> Result<TmdbMoviePreview, LibraryError> {
         MovieImportFlow::new(self).preview(movie_id, None)
     }

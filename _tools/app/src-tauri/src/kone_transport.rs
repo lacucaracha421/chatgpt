@@ -92,21 +92,18 @@ fn window(app: &AppHandle, login: bool) -> Result<WebviewWindow, String> {
     let nav_app = app.clone();
     let pop_app = app.clone();
     // Both builders use identical browser settings so WebView2 can share its profile.
-    crate::motion::apply_browser_args(
-        WebviewWindowBuilder::new(
-            app,
-            label,
-            WebviewUrl::External(
-                if login {
-                    "https://kone.gg/account/signin?path=%2Fs%2Fsomisoft"
-                } else {
-                    "https://kone.gg"
-                }
-                .parse()
-                .unwrap(),
-            ),
-        ),
+    WebviewWindowBuilder::new(
         app,
+        label,
+        WebviewUrl::External(
+            if login {
+                "https://kone.gg/account/signin?path=%2Fs%2Fsomisoft"
+            } else {
+                "https://kone.gg"
+            }
+            .parse()
+            .unwrap(),
+        ),
     )
     .data_directory(dir)
     .title("코네")

@@ -311,9 +311,6 @@ impl Library {
         use std::io::Write;
         writeln!(intent, "{}", recovery.file_name().unwrap().to_string_lossy())
             .and_then(|_| intent.sync_all()).map_err(|source| backup_error(&intent_path, source))?;
-        #[cfg(unix)]
-        fs::File::open(&self.root).and_then(|dir| dir.sync_all())
-            .map_err(|source| backup_error(&self.root, source))?;
         drop(intent);
         restore_crash_point("before-rename");
         if let Err(source) = rename_database(&current, &recovery) {

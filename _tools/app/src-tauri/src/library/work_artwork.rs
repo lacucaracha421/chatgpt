@@ -11,7 +11,9 @@ use image::ImageFormat;
 use rusqlite::{params, OptionalExtension, Transaction};
 use sha2::{Digest, Sha256};
 
-use super::{collection::require_collection, error::LibraryError, models::WorkArtworkSummary, Library, MediaResponse};
+use super::{collection::require_collection, error::LibraryError, Library, MediaResponse};
+#[cfg(test)]
+use super::models::WorkArtworkSummary;
 
 pub(crate) const MAX_WORK_ARTWORK_BYTES: usize = 32 * 1024 * 1024;
 const WORK_ARTWORK_THUMBNAIL_BOUND: u32 = 360;
@@ -494,6 +496,7 @@ impl Library {
     }
 
     // 컬렉션에 등록된 모든 Work 아트워크 목록. 뷰어의 스크린샷·아트웍 갤러리가 쓴다.
+    #[cfg(test)]
     pub fn list_collection_work_artworks(
         &self,
         collection_id: &str,

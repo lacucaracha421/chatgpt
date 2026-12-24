@@ -16,7 +16,14 @@ Evidence on 2026-12-24:
 
 - React code the tablet imports, until the tablet itself is rebuilt or replaced.
 - Names, dictionaries, sounds, fonts and pet art in `_tools/app/src` that the Rust and Slint crates embed.
-- The Rust host in `_tools/app/src-tauri`. The native app's Somi worker still runs on Tauri. Unused commands and windows are a separate cleanup.
+- The shared Rust library in `_tools/app/src-tauri`. Tauri remains only for the Somi worker, which `gallery-native --somi-worker` starts.
+- Paused natural-language search (`library/nl_search*`), database migrations and tables of retired features.
+
+## Rust host removal
+
+Done on 2026-12-25. The `lakomics` executable, its commands, windows and media protocol are gone, together with library functions no remaining entry point reaches and code for systems other than Windows. Features removed with them include the Claude character judging, manual character scans and the write side of two finished migrations. The last revision with that code is `624dd73c`.
+
+Helpers that only tests of live code need are marked `#[cfg(test)]`.
 
 ## How to remove code here
 
@@ -26,3 +33,4 @@ Evidence on 2026-12-24:
 4. A test that is the only caller does not keep code alive. Remove both.
 5. Remove one coherent group, run the type checks and tests of the remaining clients, commit, then search again. Each pass exposes more.
 6. Delete instead of commenting out. The last revision with these screens is `195bc2a1`.
+7. For Rust, narrow unused `pub` items to `pub(crate)` in a scratch copy and let the compiler list what is dead. Check the plain library build as well as the test build, because some code is replaced in tests.

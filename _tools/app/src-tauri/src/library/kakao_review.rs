@@ -225,6 +225,7 @@ fn compute_review(id: &str, name: &str, config: &Value, snapshot: &Value, bound:
 }
 
 impl Library {
+    #[cfg(test)]
     pub fn list_kakao_reviews(&self) -> Result<Vec<KakaoReview>, LibraryError> {
         let db = self.connection()?;
         let ids = db

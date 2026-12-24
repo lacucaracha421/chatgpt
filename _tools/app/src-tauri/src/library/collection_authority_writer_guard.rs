@@ -74,14 +74,6 @@ const ALLOWLIST: &[(&str, &str)] = &[
         "local-only (stays): receive-only fixtures",
     ),
     (
-        "commands/home.rs",
-        "local-only (stays): embedded home fixtures",
-    ),
-    (
-        "commands/home_media.rs",
-        "local-only (stays): embedded media fixtures",
-    ),
-    (
         "library/av_collection_tests.rs",
         "local-only (stays): AV fixtures",
     ),
@@ -272,18 +264,11 @@ const FENCED_FUNCTIONS: &[(&str, &str)] = &[
     ),
     ("library/release_watch.rs", "write_release_watch"),
     ("library/collection_personal_edits.rs", "write_field"),
-    ("library/book_migration.rs", "upsert_collection"),
-    (
-        "library/legacy_package_migration.rs",
-        "execute_legacy_package_migration",
-    ),
     ("library/tmdb_flow.rs", "insert_season_artwork"),
     ("library/tmdb_flow.rs", "apply_artwork_decision"),
     ("library/tmdb_flow.rs", "update_provider_metadata"),
     ("library/igdb_flow.rs", "apply_artwork_decision"),
     ("library/igdb_flow.rs", "demote_unselected_screenshots"),
-    ("library/launchbox.rs", "store_spine"),
-    ("library/launchbox.rs", "fill_launchbox_platforms"),
     ("library/collection_pc.rs", "store_cover_focus"),
     // AV link and StashDB profile writes remain fenced.
     ("library/av_link/apply.rs", "apply_people"),
@@ -318,6 +303,8 @@ fn remaining_source(file: &str, source: &str) -> String {
         "library/manga_spine_scans.rs",
         "library/collection_binding_sync.rs",
         "library/collection_release_sync.rs",
+        "library/book_migration.rs",
+        "library/legacy_package_migration.rs",
     ]
     .contains(&file)
         && !ROUTED_FUNCTIONS

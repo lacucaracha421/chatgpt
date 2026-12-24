@@ -112,14 +112,6 @@ pub(crate) fn protocol_file(asset_id: &str) -> Option<(Vec<u8>, &'static str)> {
     Some((std::fs::read(&cached.path).ok()?, cached.content_type))
 }
 
-/// The URL the cards use for a locally cached cutout.
-pub(crate) fn local_url(asset_id: &str) -> Option<String> {
-    let cache = Cache::new(ROOT.get()?.clone());
-    cache
-        .find(asset_id)
-        .map(|_| format!("http://lakomics.localhost/card-cutout/{asset_id}"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

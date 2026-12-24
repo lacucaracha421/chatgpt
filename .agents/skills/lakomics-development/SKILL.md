@@ -25,7 +25,7 @@ Read the [gallery instructions](../../../desktop/AGENTS.md) and [gallery guide](
 
 | Area | Active sources | Start with |
 | --- | --- | --- |
-| Shared Rust backend and leftover Tauri host | `_tools/app/src-tauri/` | Owning module, callers, migrations and tests |
+| Shared Rust backend and Somi worker | `_tools/app/src-tauri/` | Owning module, callers, migrations and tests |
 | React code shared by the tablet | `_tools/app/src/` | `_tools/app/README.md`, `docs/agents/implementation.md` |
 | Android frontend | `_tools/app/mobile-client/` | `android/README.md`, `docs/agents/mobile.md` |
 | Android native | `android/src/` | `android/README.md`, native bridge and provider tests |

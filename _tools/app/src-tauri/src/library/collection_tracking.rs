@@ -110,6 +110,7 @@ impl Library {
         Ok(result)
     }
 
+    #[cfg(test)]
     pub fn set_volume_ownership(
         &self,
         collection_id: &str,

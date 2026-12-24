@@ -20,6 +20,7 @@ const SUGGESTION_SCORE: f64 = 0.85;
 /// learned ones. A person may send an explicit list instead.
 const PROMOTION_REFERENCE_LIMIT: usize = 10;
 
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtrasEntry {
@@ -288,6 +289,7 @@ pub(super) fn create_extras_group_in(
 }
 
 impl Library {
+    #[cfg(test)]
     /// Every 기타 that exists: the series' own and the groups'. Missing ones are created by
     /// [`Self::ensure_character_extras`] when a screen first needs them.
     pub fn character_extras(&self) -> Result<Vec<ExtrasEntry>> {
@@ -394,6 +396,7 @@ impl Library {
         Ok(suggestions)
     }
 
+    #[cfg(test)]
     /// Move a selection into a new character, including its group, references and tag.
     pub fn promote_character_extras(
         &self,
@@ -402,6 +405,7 @@ impl Library {
         self.promote_extras_in_group(request, false)
     }
 
+    #[cfg(test)]
     pub(super) fn promote_extras_in_group(
         &self,
         request: PromoteExtrasRequest,
@@ -628,6 +632,7 @@ impl Library {
         })
     }
 
+    #[cfg(test)]
     /// All 5+ image tag suggestions across every 미등록 (extras) bucket in the library,
     /// for surfacing on the Home screen.
     pub fn all_character_extras_suggestions(&self) -> Result<Vec<HomeExtrasSuggestion>> {

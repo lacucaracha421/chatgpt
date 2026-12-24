@@ -1,5 +1,4 @@
 //! Home links: bounded, cookie-free preview reads and explicit imports through normal ingestion.
-use crate::commands::AppState;
 use crate::library::{
     av_portrait::data_url,
     models::{
@@ -25,8 +24,6 @@ use url::Url;
 const HTML_LIMIT: usize = 512 * 1024;
 const IMAGE_LIMIT: usize = 2 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(5);
-static READ_SLOTS: LazyLock<tokio::sync::Semaphore> =
-    LazyLock::new(|| tokio::sync::Semaphore::new(4));
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 type Result<T> = std::result::Result<T, String>;
 #[derive(Debug, Serialize)]
@@ -369,7 +366,6 @@ fn decode(bytes: &[u8], content_type: &str) -> Result<String> {
     decode_legacy(bytes, &label)
 }
 // Use the host's built-in converters; no extra dependency or runtime is installed.
-#[cfg(windows)]
 fn decode_legacy(bytes: &[u8], label: &str) -> Result<String> {
     #[link(name = "kernel32")]
     extern "system" {
@@ -407,47 +403,6 @@ fn decode_legacy(bytes: &[u8], label: &str) -> Result<String> {
         return Err("문자 인코딩을 읽지 못했습니다.".into());
     }
     String::from_utf16(&out[..len as usize]).map_err(|e| e.to_string())
-}
-#[cfg(target_os = "linux")]
-fn decode_legacy(bytes: &[u8], label: &str) -> Result<String> {
-    use std::ffi::CString;
-    extern "C" {
-        fn iconv_open(to: *const libc::c_char, from: *const libc::c_char) -> *mut libc::c_void;
-        fn iconv(
-            cd: *mut libc::c_void,
-            input: *mut *mut libc::c_char,
-            input_left: *mut usize,
-            output: *mut *mut libc::c_char,
-            output_left: *mut usize,
-        ) -> usize;
-        fn iconv_close(cd: *mut libc::c_void) -> libc::c_int;
-    }
-    let from = CString::new(label).map_err(|e| e.to_string())?;
-    let to = CString::new("UTF-8").unwrap();
-    unsafe {
-        let cd = iconv_open(to.as_ptr(), from.as_ptr());
-        if cd as isize == -1 {
-            return Err("지원하지 않는 문자 인코딩입니다.".into());
-        }
-        let mut out = vec![0u8; bytes.len() * 4 + 4];
-        let mut input = bytes.as_ptr() as *mut libc::c_char;
-        let mut output = out.as_mut_ptr() as *mut libc::c_char;
-        let mut input_left = bytes.len();
-        let mut output_left = out.len();
-        let result = iconv(
-            cd,
-            &mut input,
-            &mut input_left,
-            &mut output,
-            &mut output_left,
-        );
-        iconv_close(cd);
-        if result == usize::MAX {
-            return Err("문자 인코딩을 읽지 못했습니다.".into());
-        }
-        out.truncate(out.len() - output_left);
-        String::from_utf8(out).map_err(|e| e.to_string())
-    }
 }
 #[derive(Debug, PartialEq)]
 enum Provider {
@@ -786,41 +741,6 @@ pub(crate) fn import_images(
             None
         },
     })
-}
-
-#[tauri::command]
-pub async fn home_link_preview(url: String) -> Result<Preview> {
-    let _slot = READ_SLOTS.acquire().await.map_err(|e| e.to_string())?;
-    tauri::async_runtime::spawn_blocking(move || preview(&url))
-        .await
-        .map_err(|e| e.to_string())?
-}
-#[tauri::command]
-pub async fn home_link_thumbnail(url: String) -> Result<String> {
-    let _slot = READ_SLOTS.acquire().await.map_err(|e| e.to_string())?;
-    tauri::async_runtime::spawn_blocking(move || thumbnail(&url))
-        .await
-        .map_err(|e| e.to_string())?
-}
-#[tauri::command]
-pub async fn home_link_import(
-    root: String,
-    url: String,
-    image_url: Option<String>,
-    state: tauri::State<'_, AppState>,
-) -> Result<ImportReport> {
-    let library = state
-        .current_library()
-        .ok_or("먼저 라이브러리를 선택해 주세요.")?;
-    if library.root() != std::path::Path::new(&root) {
-        return Err("라이브러리가 변경되었습니다. 다시 열어 주세요.".into());
-    }
-    let _slot = READ_SLOTS.acquire().await.map_err(|e| e.to_string())?;
-    tauri::async_runtime::spawn_blocking(move || {
-        import_images(&library, &url, image_url.as_deref())
-    })
-    .await
-    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

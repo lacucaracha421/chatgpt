@@ -120,11 +120,6 @@ pub(crate) fn negotiated_edit_version(capabilities: &CollectionsCapabilities) ->
 type Listener = Box<dyn Fn() + Send + Sync>;
 static COLLECTIONS_CHANGED: OnceLock<Listener> = OnceLock::new();
 
-/// Register the UI refresh hook (the app emits a Tauri event). Set once at startup.
-pub(crate) fn set_collections_changed_listener(listener: impl Fn() + Send + Sync + 'static) {
-    let _ = COLLECTIONS_CHANGED.set(Box::new(listener));
-}
-
 pub(crate) fn notify_collections_changed() {
     if let Some(listener) = COLLECTIONS_CHANGED.get() {
         listener();
@@ -1467,12 +1462,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn receive_drains_pages_through_the_real_client_and_refreshes_the_ui() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static NOTIFIED: AtomicUsize = AtomicUsize::new(0);
-        set_collections_changed_listener(|| {
-            NOTIFIED.fetch_add(1, Ordering::SeqCst);
-        });
+    fn receive_drains_pages_through_the_real_client() {
         let (_temp, library) = fixture();
         let id = library.library_id().unwrap();
         let one = serde_json::to_string(&entry(1, "a", "myScore", serde_json::json!(4.5))).unwrap();
@@ -1493,7 +1483,6 @@ pub(crate) mod tests {
         configure(&library, &base);
         adopt(&library, &base);
         let client = CloudClient::new(&base).unwrap();
-        let before = NOTIFIED.load(Ordering::SeqCst);
         let received = library
             .receive_collection_personal_edits_with(&client, "publisher-token", &base, 1)
             .unwrap();
@@ -1503,7 +1492,6 @@ pub(crate) mod tests {
         assert_eq!(seen[0].1.as_deref(), Some("Bearer publisher-token"));
         assert_eq!(row(&library, "a").0, Some(4.5));
         assert_eq!(row(&library, "a").3, Some(5));
-        assert!(NOTIFIED.load(Ordering::SeqCst) > before);
     }
 
     #[test]

@@ -22,7 +22,6 @@ fn validated_url(url: &str) -> Option<&str> {
 
 /// The `brave.exe` path from `reg query ... /ve` output (the line holding the REG_SZ or
 /// REG_EXPAND_SZ value; the "(Default)" label is localized, so it is not matched).
-#[cfg_attr(not(windows), allow(dead_code))]
 fn registered_path(reg_output: &str) -> Option<PathBuf> {
     reg_output.lines().find_map(|line| {
         let (_, value) = ["REG_EXPAND_SZ", "REG_SZ"]
@@ -36,7 +35,6 @@ fn registered_path(reg_output: &str) -> Option<PathBuf> {
 }
 
 /// Where Brave lives when the registry does not say: the per-machine and per-user defaults.
-#[cfg_attr(not(windows), allow(dead_code))]
 fn default_paths(
     program_files: Option<&Path>,
     program_files_x86: Option<&Path>,
@@ -53,7 +51,6 @@ fn default_paths(
         .collect()
 }
 
-#[cfg(windows)]
 fn find_brave() -> Option<PathBuf> {
     use std::{
         os::windows::process::CommandExt,
@@ -88,11 +85,6 @@ fn find_brave() -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-#[cfg(not(windows))]
-fn find_brave() -> Option<PathBuf> {
-    None
-}
-
 pub fn av_disc_url(code: &str) -> Option<String> {
     let code = code.trim().to_ascii_lowercase();
     if code.contains("--") {
@@ -109,26 +101,6 @@ pub fn open_av_disc(code: &str, fallback: impl FnOnce(&str) -> bool) -> bool {
     };
     find_brave().is_some_and(|exe| std::process::Command::new(exe).arg(&url).spawn().is_ok())
         || fallback(&url)
-}
-
-#[tauri::command]
-pub(crate) async fn open_in_brave(app: tauri::AppHandle, url: String) -> Result<(), String> {
-    use tauri_plugin_opener::OpenerExt;
-    let url = validated_url(&url)
-        .ok_or_else(|| "열 수 없는 주소입니다.".to_owned())?
-        .to_owned();
-    let brave = tauri::async_runtime::spawn_blocking(find_brave)
-        .await
-        .map_err(|_| "브라우저를 열지 못했습니다.".to_owned())?;
-    if let Some(brave) = brave {
-        // The URL is one argument of its own, never part of a shell line.
-        if std::process::Command::new(brave).arg(&url).spawn().is_ok() {
-            return Ok(());
-        }
-    }
-    app.opener()
-        .open_url(url, None::<&str>)
-        .map_err(|_| "브라우저를 열지 못했습니다.".to_owned())
 }
 
 #[cfg(test)]

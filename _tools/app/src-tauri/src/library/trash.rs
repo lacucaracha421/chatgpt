@@ -1,18 +1,15 @@
 use super::auto_tags::CONTENT_RATING_SQL;
-#[cfg(windows)]
 use std::{
     ffi::OsString,
     fs::OpenOptions,
     os::windows::{ffi::OsStringExt, fs::OpenOptionsExt, io::AsRawHandle},
 };
 use std::{fs, path::Path};
-#[cfg(windows)]
 use std::{fs::File, io, path::PathBuf};
 
 use chrono::{DateTime, Duration, FixedOffset, Utc};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
-#[cfg(windows)]
 use windows_sys::Win32::Storage::FileSystem::{
     FileDispositionInfo, GetFinalPathNameByHandleW, SetFileInformationByHandle, DELETE,
     FILE_DISPOSITION_INFO, FILE_FLAG_OPEN_REPARSE_POINT, FILE_NAME_NORMALIZED, FILE_SHARE_DELETE,
@@ -263,7 +260,6 @@ impl Library {
     /// must be tombstoned in the confirmed server state and absent locally; every path is a
     /// recorded path of this Asset, relative, inside the library root and not shared with any
     /// other remaining record. The file primitives never follow a symlink out of the root.
-    #[cfg(any(windows, target_os = "linux"))]
     fn sweep_accepted_purge_files(&self) -> Result<Vec<String>, LibraryError> {
         // Lock order per item: trash -> ingestion -> database; no gate is held across items.
         let rows = {
@@ -334,11 +330,6 @@ impl Library {
         Ok(failed)
     }
 
-    #[cfg(not(any(windows, target_os = "linux")))]
-    fn sweep_accepted_purge_files(&self) -> Result<Vec<String>, LibraryError> {
-        Ok(Vec::new())
-    }
-
     fn update_trash_status(
         &self,
         asset_ids: &[String],
@@ -353,7 +344,6 @@ impl Library {
         Ok(())
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
     fn purge_candidates(&self, asset_ids: Vec<(String, Option<String>)>) -> Result<PurgeSummary, LibraryError> {
         let mut summary = PurgeSummary { deleted_count: 0, failed_asset_ids: Vec::new() };
         for (id, trashed_at) in asset_ids {
@@ -421,12 +411,6 @@ impl Library {
         Ok(summary)
     }
 
-    #[cfg(not(any(windows, target_os = "linux")))]
-    fn purge_candidates(&self, _asset_ids: Vec<(String, Option<String>)>) -> Result<PurgeSummary, LibraryError> {
-        Err(LibraryError::UnsupportedManagedFileDeletion)
-    }
-
-    #[cfg(any(windows, target_os = "linux"))]
     fn remove_managed_paths(&self, paths: &ManagedAssetPaths) -> Result<(), ()> {
         run_during_purge_removal_hook();
         let canonical_root = fs::canonicalize(&self.root).map_err(|_| ())?;
@@ -658,7 +642,6 @@ fn checked_relative_path(relative_path: &str) -> Result<&Path, ()> {
     Ok(relative_path)
 }
 
-#[cfg(windows)]
 fn delete_managed_file(canonical_root: &Path, relative_path: &str) -> Result<(), ()> {
     let requested_path = canonical_root.join(checked_relative_path(relative_path)?);
     let comparable_root = normalized_windows_path(canonical_root);
@@ -696,7 +679,6 @@ fn delete_managed_file(canonical_root: &Path, relative_path: &str) -> Result<(),
     Ok(())
 }
 
-#[cfg(windows)]
 fn delete_managed_directory(canonical_root: &Path, relative_path: &str) -> Result<(), ()> {
     let requested_path = canonical_root.join(checked_relative_path(relative_path)?);
     let metadata = match fs::symlink_metadata(&requested_path) {
@@ -714,7 +696,6 @@ fn delete_managed_directory(canonical_root: &Path, relative_path: &str) -> Resul
     fs::remove_dir_all(canonical_directory).map_err(|_| ())
 }
 
-#[cfg(windows)]
 fn windows_handle_path(file: &File) -> io::Result<PathBuf> {
     let mut buffer = vec![0_u16; 260];
     loop {
@@ -740,7 +721,6 @@ fn windows_handle_path(file: &File) -> io::Result<PathBuf> {
     }
 }
 
-#[cfg(windows)]
 fn normalized_windows_path(path: &Path) -> PathBuf {
     let path = path.to_string_lossy();
     let path = path
@@ -751,20 +731,20 @@ fn normalized_windows_path(path: &Path) -> PathBuf {
     PathBuf::from(path)
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 type HandleDeleteHook = Box<dyn FnOnce(&Path)>;
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 thread_local! {
     static BEFORE_HANDLE_DELETE_HOOK: std::cell::RefCell<Option<HandleDeleteHook>> = const { std::cell::RefCell::new(None) };
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 fn set_before_handle_delete_hook(hook: impl FnOnce(&Path) + 'static) {
     BEFORE_HANDLE_DELETE_HOOK.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 fn run_before_handle_delete_hook(path: &Path) {
     BEFORE_HANDLE_DELETE_HOOK.with(|slot| {
         if let Some(hook) = slot.borrow_mut().take() {
@@ -773,7 +753,7 @@ fn run_before_handle_delete_hook(path: &Path) {
     });
 }
 
-#[cfg(all(windows, not(test)))]
+#[cfg(not(test))]
 fn run_before_handle_delete_hook(_path: &Path) {}
 
 #[cfg(test)]
@@ -1218,26 +1198,6 @@ mod tests {
         assert!(root.join("library.sqlite").is_file());
     }
 
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn purge_never_follows_a_symlink_out_of_the_library() {
-        let temp = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
-        let library = Library::open(temp.path()).unwrap();
-        let target = outside.path().join("victim.png");
-        std::fs::write(&target, b"outside").unwrap();
-        std::fs::create_dir_all(library.root().join("assets")).unwrap();
-        std::os::unix::fs::symlink(outside.path(), library.root().join("assets/linked")).unwrap();
-        std::os::unix::fs::symlink(&target, library.root().join("assets/victim.png")).unwrap();
-        accepted_purge(&library, "via-dir", "tombstoned", "assets/linked/victim.png", "assets/linked/x.webp");
-        accepted_purge(&library, "via-file", "tombstoned", "assets/victim.png", "assets/none.webp");
-        let failed = library.delete_accepted_purge_files().unwrap();
-        assert!(target.is_file(), "a symlinked path must never reach a file outside the root");
-        assert!(failed.contains(&"via-dir".to_string()) && failed.contains(&"via-file".to_string()));
-        // Refused rows stay for a later retry rather than being reported as done.
-        assert_eq!(pending(&library), 2);
-    }
-
     #[test]
     fn a_local_only_purge_keeps_a_file_another_asset_references() {
         let temp = tempfile::tempdir().unwrap();
@@ -1352,7 +1312,6 @@ mod tests {
             .unwrap();
     }
 
-    #[cfg(windows)]
     #[test]
     fn windows_handle_deletion_keeps_a_path_replacement() {
         use super::{delete_managed_file, set_before_handle_delete_hook};
@@ -1375,13 +1334,4 @@ mod tests {
         assert_eq!(std::fs::read(&original).unwrap(), b"replacement");
         assert!(!moved.exists());
     }
-}
-
-#[cfg(target_os = "linux")]
-fn delete_managed_file(root: &Path, relative: &str) -> Result<(), ()> {
-    super::linux_fs::delete_managed(root, checked_relative_path(relative)?, false).map_err(|_| ())
-}
-#[cfg(target_os = "linux")]
-fn delete_managed_directory(root: &Path, relative: &str) -> Result<(), ()> {
-    super::linux_fs::delete_managed(root, checked_relative_path(relative)?, true).map_err(|_| ())
 }

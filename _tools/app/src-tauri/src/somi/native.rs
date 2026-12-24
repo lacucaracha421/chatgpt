@@ -229,7 +229,6 @@ fn serve(app: AppHandle) {
 pub fn run_somi_worker() -> Result<(), tauri::Error> {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .manage(crate::commands::AppState::default())
         .manage(KoneTransport::default())
         .manage(SomiState::default())
         .setup(|app| {
@@ -290,7 +289,6 @@ struct Pipes {
 impl Pipes {
     fn start() -> io::Result<Self> {
         let mut command = Command::new(std::env::current_exe()?);
-        #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x08000000);

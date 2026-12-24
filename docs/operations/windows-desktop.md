@@ -39,7 +39,7 @@ Run Cargo from `desktop/`. Follow the [component instructions](../../desktop/AGE
 
 ### Retired Tauri desktop
 
-The Tauri client's screens were [removed on 2026-12-24](../adr/0041-retire-tauri-react-client.md). The Startup-folder shortcut `Lakomics.lnk` runs `C:\laku\autostart\start-lakomics.vbs` (outside the repository), which still looks for the old release executable. That file no longer exists, so the script waits 3 minutes at sign-in and exits.
+The Tauri client's screens were [removed on 2026-12-24](../adr/0041-retire-tauri-react-client.md). Its launch, packaging and measurement scripts followed. The Startup-folder shortcut `Lakomics.lnk` runs `C:\laku\autostart\start-lakomics.vbs` (outside the repository). Since 2026-12-24 that script waits up to 3 minutes for `V:` and starts `V:\Lakomics\PC\gallery-native.exe` with the taskbar shortcut's options. Update both when those options change.
 
 Rust formatting rules from `AGENTS.md` apply unchanged (`rustfmt` per changed file, never write-mode `cargo fmt`).
 

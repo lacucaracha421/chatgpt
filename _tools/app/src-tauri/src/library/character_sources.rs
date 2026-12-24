@@ -17,20 +17,8 @@ struct Stamp {
     modified: std::time::SystemTime,
     identity: Vec<u64>,
 }
-/// A file's identity from its metadata alone (no read handle). Used for the reference
-/// availability cache; [`stamp`] (with the Windows file index) guards inference snapshots.
-#[cfg(unix)]
-fn metadata_stamp(m: &std::fs::Metadata) -> Result<Stamp> {
-    use std::os::unix::fs::MetadataExt;
-    Ok(Stamp {
-        length: m.len(),
-        modified: m.modified()?,
-        identity: vec![m.dev(), m.ino(), m.ctime() as u64, m.ctime_nsec() as u64],
-    })
-}
 /// Stable std exposes no file index from path metadata on Windows: size, last write and
 /// creation time (a replaced file is a new file with its own creation time) identify it.
-#[cfg(windows)]
 fn metadata_stamp(m: &std::fs::Metadata) -> Result<Stamp> {
     use std::os::windows::fs::MetadataExt;
     Ok(Stamp {
@@ -41,11 +29,6 @@ fn metadata_stamp(m: &std::fs::Metadata) -> Result<Stamp> {
 }
 fn stamp(file: &File) -> Result<Stamp> {
     let m = file.metadata()?;
-    #[cfg(unix)]
-    {
-        metadata_stamp(&m)
-    }
-    #[cfg(windows)]
     {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::Storage::FileSystem::{
@@ -180,7 +163,6 @@ pub(super) struct Source {
 impl Source {
     pub(super) fn capture(library: &Library, relative: &str, hash: &str) -> Result<Self> {
         let mut original = library.open_library_media(relative)?.file;
-        #[cfg(windows)]
         {
             use std::os::windows::fs::OpenOptionsExt;
             let pinned = std::fs::OpenOptions::new()
@@ -224,11 +206,6 @@ impl Source {
         Ok(())
     }
     pub(super) fn check_identity(&self, library: &Library) -> Result<()> {
-        #[cfg(unix)]
-        let current = metadata_stamp(&std::fs::metadata(
-            library.library_media_path(&self.relative)?,
-        )?)?;
-        #[cfg(windows)]
         let current = stamp(&library.open_library_media(&self.relative)?.file)?;
         if current != self.identity || stamp(&self.original)? != self.identity {
             return Err(Error::Stale);
@@ -257,61 +234,7 @@ mod tests {
         let source = Source::capture(&f.library, "assets/asset-5.png", &hash).unwrap();
         source.verify(&f.library).unwrap();
         source.check_identity(&f.library).unwrap();
-        #[cfg(unix)]
-        {
-            let changed = f.temp.path().join("replacement");
-            std::fs::write(&changed, b"changed").unwrap();
-            std::fs::rename(changed, f.temp.path().join("assets/asset-5.png")).unwrap();
-            assert_eq!(std::fs::read(source.path()).unwrap(), b"asset-5");
-            assert!(source.verify(&f.library).is_err());
-            assert!(source.check_identity(&f.library).is_err());
-        }
-        #[cfg(windows)]
         assert!(std::fs::write(f.temp.path().join("assets/asset-5.png"), b"changed").is_err());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn unchanged_reference_sets_and_snapshots_reopen_no_originals() {
-        let f = Fixture::new();
-        let target = f.ready("Cached");
-        let c = f.library.connection().unwrap();
-        let source = Source::capture(
-            &f.library,
-            "assets/asset-0.png",
-            &target.references[0].asset_hash,
-        )
-        .unwrap();
-        ORIGINAL_OPENS.with(|n| n.set(0));
-        for _ in 0..32 {
-            let current = f.library.read_character_target(&c, &target.id).unwrap();
-            assert_eq!(current.fingerprint, target.fingerprint);
-            source.check_identity(&f.library).unwrap();
-        }
-        assert_eq!(ORIGINAL_OPENS.with(|n| n.get()), 0);
-        let replacement = f.temp.path().join("replacement");
-        std::fs::write(&replacement, b"replacement bytes").unwrap();
-        std::fs::rename(&replacement, f.temp.path().join("assets/asset-0.png")).unwrap();
-        assert!(source.check_identity(&f.library).is_err());
-        assert!(f
-            .library
-            .character_reference_available("assets/asset-0.png", &target.references[0].asset_hash));
-        assert_eq!(
-            ORIGINAL_OPENS.with(|n| n.get()),
-            1,
-            "replacement must reopen, even if the DB hash has not changed"
-        );
-        std::fs::remove_file(f.temp.path().join("assets/asset-0.png")).unwrap();
-        assert!(!f
-            .library
-            .character_reference_available("assets/asset-0.png", &target.references[0].asset_hash));
-        let outside = tempfile::NamedTempFile::new().unwrap();
-        std::os::unix::fs::symlink(outside.path(), f.temp.path().join("assets/asset-0.png"))
-            .unwrap();
-        assert!(!f
-            .library
-            .character_reference_available("assets/asset-0.png", &target.references[0].asset_hash));
-        assert!(source.check_identity(&f.library).is_err());
     }
 
     #[test]

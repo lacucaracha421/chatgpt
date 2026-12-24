@@ -61,6 +61,6 @@
 | [0038 Asset lifecycle authority](0038-asset-lifecycle-authority.md) | **Accepted** | Server-owned Asset identity/lifecycle + cloud-first Capture promotion; PC materializes under the same ID, Android/PC replicate lifecycle, mobile invalidates cached views from a list generation. **Activated in production 2026-09-19** (library `e6395585…`, epoch 1) and accepted on a disposable canary Asset. Physical R2 GC remains deferred |
 | [0039 Encrypted Private Vault](0039-lakomics-encrypted-private-vault.md) | Retired | USB browsing and management UI removed in `62f5b02d`. Retain format history. |
 | [0040 Primary PC client](0040-rust-slint-primary-pc.md) | **Accepted** | Rust/Slint leads PC development. ADR 0041 replaces the part that kept Tauri. |
-| [0041 Retire the Tauri React client](0041-retire-tauri-react-client.md) | **Accepted** | PC React screens removed 2026-12-24. The Rust host follows separately. |
+| [0041 Retire the Tauri React client](0041-retire-tauri-react-client.md) | **Accepted** | PC React screens removed 2026-12-24, the Rust host 2026-12-25. |
 
 새 ADR을 추가하거나 기존 결정을 대체할 때 이 인덱스와 해당 ADR의 `Status`/`Supersedes`/`Clarifies` 관계도 같이 갱신합니다.

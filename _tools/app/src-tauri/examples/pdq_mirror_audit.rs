@@ -628,12 +628,6 @@ mod tests {
         fs::write(&existing, "preserve").unwrap();
         assert!(open_output(&root, &existing).is_err());
         assert_eq!(fs::read_to_string(&existing).unwrap(), "preserve");
-        #[cfg(unix)]
-        {
-            let alias = dir.path().join("alias");
-            std::os::unix::fs::symlink(&root, &alias).unwrap();
-            assert!(open_output(&root, &alias.join("audit.tsv")).is_err());
-        }
         assert_eq!(tsv("a\tb\nc\r\\"), "a\\tb\\nc\\r\\\\");
     }
 

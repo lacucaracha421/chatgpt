@@ -442,6 +442,7 @@ impl Library {
           params![request.classification_id,request.hero_asset_id,request.auto_classify])?;
         Ok(request)
     }
+    #[cfg(test)]
     pub fn series_header_counts(&self, series_id: &str) -> Result<[i64; 3]> {
         let connection = self.connection()?;
         // Reuse the gallery predicates. Count distinct images, including group extras.
@@ -952,6 +953,7 @@ pub(super) fn candidate_media_mode(
     )
 }
 
+#[cfg(test)]
 pub(super) fn candidate_media_mode_including_excluded(
     connection: &Connection,
     series: &str,

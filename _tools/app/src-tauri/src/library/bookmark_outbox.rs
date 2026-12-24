@@ -31,7 +31,9 @@ use serde::Serialize;
 use crate::cloud::client::{
     CloudClient, MobileCatalogBookmarkCommand, MobileCatalogBookmarkCommandResult,
 };
-use crate::library::{credential, error::LibraryError, Library};
+use crate::library::{error::LibraryError, Library};
+#[cfg(test)]
+use crate::library::credential;
 
 use super::bookmark_reconciliation::{read_state, CONTRACT_VERSION};
 
@@ -83,6 +85,7 @@ pub struct BookmarkOutboxFlush {
     pub authority_unavailable: bool,
 }
 
+#[cfg(test)]
 /// Pending/confirmed view for one entity: the domain-layer state B7 renders.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -347,6 +350,7 @@ fn rebase_across_epoch(
 }
 
 impl Library {
+    #[cfg(test)]
     /// Pending/confirmed state for one bookmark entity.
     ///
     /// Reads only local durable state: an intent is pending while the outbox
@@ -385,6 +389,7 @@ impl Library {
         })
     }
 
+    #[cfg(test)]
     /// Send pending bookmark intents to the authority, oldest first.
     ///
     /// Every intent is sent with its own durable operation id, so repeating a

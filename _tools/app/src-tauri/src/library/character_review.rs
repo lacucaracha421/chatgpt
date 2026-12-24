@@ -575,6 +575,7 @@ impl Library {
         Ok(ReviewPage { rows, next_cursor })
     }
 
+    #[cfg(test)]
     /// Advisory badge only. Keep this metadata-only and bounded: opening a character
     /// folder must not materialize the full review page just to answer one boolean.
     pub fn character_review_pending(&self, series_id: &str, target_id: &str) -> Result<bool> {

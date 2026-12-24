@@ -43,14 +43,6 @@ struct Pending {
 /// Library-qualified keys prevent a preview from being used after switching libraries.
 #[derive(Clone, Default)]
 pub(crate) struct AvPortraitState(Arc<Mutex<HashMap<(PathBuf, String), Pending>>>);
-impl AvPortraitState {
-    pub(crate) fn discard(&self, library: &Library, person: &str) {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&(library.root().to_path_buf(), person.into()));
-    }
-}
 pub(super) fn require_person(c: &Connection, id: &str) -> Result<(), AvError> {
     if c.query_row(
         "SELECT EXISTS(SELECT 1 FROM collection_people WHERE id=?1)",

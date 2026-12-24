@@ -1,12 +1,17 @@
 //! Explicit manual-character and series-level character-classification workflow.
 use super::{
-    character_autotag::{self, Cause},
     character_hub,
     characters::{DecisionKind, DecisionRequest, Error, Result, Target},
     query::asset_summaries_by_ids,
     Library,
 };
-use rusqlite::{params, OptionalExtension};
+#[cfg(test)]
+use super::character_autotag;
+#[cfg(test)]
+use super::character_autotag::Cause;
+use rusqlite::params;
+#[cfg(test)]
+use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use std::collections::BTreeSet;
 
@@ -18,6 +23,7 @@ pub struct ManualCharacterRequest {
     pub asset_ids: Vec<String>,
 }
 
+#[cfg(test)]
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SeriesAssetExclusionRequest {
@@ -26,6 +32,7 @@ pub struct SeriesAssetExclusionRequest {
     pub excluded: bool,
 }
 
+#[cfg(test)]
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CharacterReviewCompletionRequest {
@@ -194,6 +201,7 @@ impl Library {
         Ok(result)
     }
 
+    #[cfg(test)]
     pub fn complete_character_review(
         &self,
         request: CharacterReviewCompletionRequest,
@@ -235,6 +243,7 @@ impl Library {
         Ok(ids.len())
     }
 
+    #[cfg(test)]
     pub fn set_character_series_asset_excluded(
         &self,
         request: SeriesAssetExclusionRequest,

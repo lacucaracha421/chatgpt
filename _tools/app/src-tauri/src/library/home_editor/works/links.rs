@@ -40,8 +40,8 @@ impl MemoEditor {
                 .map_err(failure)?)),
             "favorites" | "favorite-change" => {
                 use crate::cloud::client::favorite_characters::FavoriteCommand;
-                let (client, token) = crate::commands::favorite_characters::client(db)
-                    .map_err(|_| "최애 캐릭터는 서버 연결이 필요합니다.")?;
+                let (client, token) =
+                    collection_client(db).map_err(|_| "최애 캐릭터는 서버 연결이 필요합니다.")?;
                 if op == "favorite-change" {
                     let mut commands: Vec<FavoriteCommand> =
                         serde_json::from_value(v["commands"].clone())
@@ -152,4 +152,26 @@ impl Library {
         let rows=stmt.query_map(rusqlite::params![id,query,media,offset],|r|Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"type":r.get::<_,String>(2)?,"linked":r.get::<_,bool>(3)?})))?.collect::<Result<Vec<_>,_>>()?;
         Ok(json!(rows))
     }
+}
+
+fn collection_client(
+    library: &crate::library::Library,
+) -> Result<
+    (
+        crate::cloud::client::CloudClient,
+        crate::library::credential::CloudCredential,
+    ),
+    crate::library::error::LibraryError,
+> {
+    let config = library.cloud_sync_config()?;
+    if !config.enabled {
+        return Err(crate::library::error::LibraryError::InvalidCloudSyncConfig);
+    }
+    let endpoint = config
+        .api_base_url
+        .ok_or(crate::library::error::LibraryError::InvalidCloudSyncConfig)?;
+    Ok((
+        library.cloud_client(&endpoint)?,
+        crate::library::credential::read_cloud_api_token_os()?,
+    ))
 }

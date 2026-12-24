@@ -292,7 +292,7 @@ pub(super) fn open_shadow_cache(root: &Path) -> Result<Option<Connection>> {
     Ok(has_table.then_some(c))
 }
 
-#[cfg(all(windows, target_pointer_width = "64"))]
+#[cfg(target_pointer_width = "64")]
 fn map_review_scores(c: &Connection) {
     let _ = c.pragma_update_and_check(None, "mmap_size", 512_i64 * 1024 * 1024, |r| {
         r.get::<_, i64>(0)
@@ -302,7 +302,7 @@ fn map_review_scores(c: &Connection) {
 // A cold mapped scan faults many small pages on Windows. Let the file cache
 // read ahead in larger blocks on the first scan only. SQLite still owns all
 // queries and locks, and a failed speculative read cannot affect the result.
-#[cfg(all(windows, target_pointer_width = "64"))]
+#[cfg(target_pointer_width = "64")]
 fn prefetch_review_scores(path: &str) {
     let Ok(file) = std::fs::File::open(path) else {
         return;
@@ -1211,55 +1211,6 @@ fn pending_tag_rows(
     .collect::<std::result::Result<Vec<_>, _>>()?)
 }
 
-/// [`Library::confirm_totals`] over open connections to a library and its score cache, for the
-/// recognition-plan preview.
-pub(super) fn confirm_totals_in(
-    c: &Connection,
-    cache: Option<&Connection>,
-) -> Result<ConfirmTotals> {
-    let rows = |doubtful: bool| -> Result<Option<ShadowRows>> {
-        Ok(match cache {
-            Some(cache) => rows_of_cache(cache, doubtful)?.map(Arc::new),
-            None => None,
-        })
-    };
-    confirm_totals_of(
-        c,
-        cache,
-        rows(false)?.as_ref(),
-        rows(true)?.as_ref(),
-        pending_tag_rows(c, None)?,
-        None,
-    )
-}
-
-/// Exact 확인 counts from the rows of both shadow lists and the pending tag pairs
-/// (target, asset, reason), each pair once under its highest kind. `series_id` limits the
-/// shadow lists; the caller limits the tag pairs the same way.
-fn confirm_totals_of(
-    c: &Connection,
-    cache: Option<&Connection>,
-    candidates: Option<&ShadowRows>,
-    doubtful: Option<&ShadowRows>,
-    tags: Vec<(String, String, String)>,
-    series_id: Option<&str>,
-) -> Result<ConfirmTotals> {
-    confirm_totals_of_read(c, cache, candidates, doubtful, tags, series_id)
-}
-
-fn confirm_totals_of_read(
-    connection: &impl ReviewRead,
-    cache: Option<&Connection>,
-    candidates: Option<&ShadowRows>,
-    doubtful: Option<&ShadowRows>,
-    tags: Vec<(String, String, String)>,
-    series_id: Option<&str>,
-) -> Result<ConfirmTotals> {
-    let recognition = prepare_read(connection, cache, candidates, false, series_id)?;
-    let recheck = prepare_read(connection, cache, doubtful, true, series_id)?;
-    confirm_totals_from(connection, cache, &recognition, &recheck, tags, Vec::new())
-}
-
 /// Pairs still waiting in one prepared list whose character exists and is enabled, with whether
 /// the overview folds them.
 fn pending_pairs(
@@ -1624,7 +1575,7 @@ impl Library {
         }
         let rows = match open_shadow_cache(&self.root)? {
             Some(c) => std::thread::scope(|_scope| {
-                #[cfg(all(windows, target_pointer_width = "64"))]
+                #[cfg(target_pointer_width = "64")]
                 {
                     map_review_scores(&c);
                     if !verification
@@ -1708,7 +1659,7 @@ impl Library {
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let cache = open_shadow_cache(&self.root)?;
         if let (true, Some(c)) = (doubtful, cache.as_ref()) {
-            #[cfg(all(windows, target_pointer_width = "64"))]
+            #[cfg(target_pointer_width = "64")]
             map_review_scores(c);
             // Only a prior native acceptance can become doubtful. Probe these
             // pairs by the score primary key instead of sorting every negative.
@@ -1852,11 +1803,6 @@ fn newest_policy(cache: &Connection) -> Result<Option<String>> {
         .optional()?)
 }
 
-#[cfg(test)]
-pub(super) fn newest_policy_for_tests(cache: &Connection) -> Option<String> {
-    newest_policy(cache).unwrap()
-}
-
 /// Characters closer than this to 학습 인식 are worth a person's time on 인식 추천: at least
 /// [`NEAR_JUDGED`] judged candidates or [`NEAR_EXAMPLES`] manual examples. The rest are folded in
 /// the 확인 overview and left out of the counts and the tablet feed. The only place these
@@ -1871,8 +1817,6 @@ pub const fn is_close_to_switching(reviewed: u32, examples: u32) -> bool {
 /// How much of the automatic judgment [`judgments_of`] computes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Auto {
-    /// People's judgments only (the rule before the taggers' agreement counted).
-    Off,
     /// Only for characters that already have [`READY_EXAMPLES`] examples: the others cannot be
     /// placed by 학습 인식 whatever the taggers say, so classification skips the tagger reads.
     ReadyOnly,
@@ -1982,15 +1926,6 @@ pub(super) struct Judgments {
     /// Per character: images whose pair the taggers judged correct by agreement and nobody
     /// has judged by hand. The 확인 list leaves these out.
     agreed: HashMap<String, BTreeSet<String>>,
-}
-
-/// Readiness of the given characters, with the taggers' agreement counted. Read-only.
-pub(super) fn readiness_of(
-    c: &Connection,
-    cache: Option<&Connection>,
-    targets: &[String],
-) -> Result<Vec<S36Readiness>> {
-    Ok(judgments_of(c, cache, targets, Auto::Full)?.readiness)
 }
 
 /// One character's numbers from its people's judgments `(judged, wrong)`, the taggers'
@@ -2152,7 +2087,6 @@ fn judgments_of_read(
             .iter()
             .zip(&example_counts)
             .filter(|(_, count)| match auto {
-                Auto::Off => false,
                 Auto::ReadyOnly => **count >= READY_EXAMPLES,
                 Auto::Full => true,
             })
@@ -2472,6 +2406,16 @@ pub(super) fn seed_readiness(
     for i in 0..examples {
         decide(&format!("seed-{tag}-example-{i}"), "accepted");
     }
+}
+
+#[cfg(test)]
+/// Readiness of the given characters, with the taggers' agreement counted. Read-only.
+pub(super) fn readiness_of(
+    c: &Connection,
+    cache: Option<&Connection>,
+    targets: &[String],
+) -> Result<Vec<S36Readiness>> {
+    Ok(judgments_of(c, cache, targets, Auto::Full)?.readiness)
 }
 
 #[cfg(test)]

@@ -86,9 +86,6 @@ impl Policy {
         }
         Ok(policy)
     }
-    pub(super) fn verdict(&self, score: Option<f64>, rejections: u64) -> &'static str {
-        self.verdict_with_peers(score, &[], rejections)
-    }
     pub(super) fn verdict_with_peers(
         &self,
         score: Option<f64>,
@@ -902,12 +899,12 @@ mod tests {
             automatic_min_prior_manual_rejections: 100,
             ..Default::default()
         };
-        assert_eq!(p.verdict(Some(0.13), 100), "automatic");
-        assert_eq!(p.verdict(Some(0.13), 99), "recommended");
-        assert_eq!(p.verdict(Some(0.15), 100), "recommended");
-        assert_eq!(p.verdict(Some(0.150001), 100), "none");
-        assert_eq!(p.verdict(None, 100), "abstain");
-        assert_eq!(p.verdict(Some(f64::NAN), 100), "abstain");
+        assert_eq!(p.verdict_with_peers(Some(0.13), &[], 100), "automatic");
+        assert_eq!(p.verdict_with_peers(Some(0.13), &[], 99), "recommended");
+        assert_eq!(p.verdict_with_peers(Some(0.15), &[], 100), "recommended");
+        assert_eq!(p.verdict_with_peers(Some(0.150001), &[], 100), "none");
+        assert_eq!(p.verdict_with_peers(None, &[], 100), "abstain");
+        assert_eq!(p.verdict_with_peers(Some(f64::NAN), &[], 100), "abstain");
     }
     #[test]
     fn character_shadow_cache_upsert_is_atomic_and_never_writes_library_db() {

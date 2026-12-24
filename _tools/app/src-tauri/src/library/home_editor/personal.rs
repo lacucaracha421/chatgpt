@@ -330,7 +330,6 @@ fn predict(root: &Path, python: &Path, kind: &str) -> Result<Vec<Row>> {
         return Err(setup());
     }
     let mut cmd = Command::new(python);
-    #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x08000000);

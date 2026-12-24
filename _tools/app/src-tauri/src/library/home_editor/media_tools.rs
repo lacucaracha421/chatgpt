@@ -2,7 +2,6 @@
 use super::MemoEditor;
 
 impl MemoEditor {
-    #[cfg(windows)]
     pub fn stage_drag(
         &self,
         ids: &[String],

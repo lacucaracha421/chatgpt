@@ -17,7 +17,6 @@ mod worker;
 use crate::{
     activities,
     cloud::client::{card_cutouts::UploadSpec, CloudClient},
-    commands::AppState,
     library::{credential, error::LibraryError, Library, MediaVariant},
 };
 use cache::Cache;
@@ -31,9 +30,8 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tauri::Manager;
 
-pub(crate) use cache::{local_url, protocol_file};
+pub(crate) use cache::protocol_file;
 
 /// An original larger than this is not copied for cutting.
 const MAX_ORIGINAL_BYTES: u64 = 96 * 1024 * 1024;
@@ -63,12 +61,6 @@ pub(crate) fn wake() {
     signal.condvar.notify_all();
 }
 
-/// The app is quitting: end the loop and the model process.
-pub(crate) fn stop() {
-    signal().stop.store(true, Ordering::Release);
-    wake();
-}
-
 fn sleep(duration: Duration) {
     let signal = signal();
     let mut woken = signal
@@ -89,49 +81,20 @@ fn stopped() -> bool {
     signal().stop.load(Ordering::Acquire)
 }
 
-/// Starts the job thread. Called once from `setup`.
-pub(crate) fn start(app: tauri::AppHandle, state: AppState) {
-    let Ok(base) = app.path().app_local_data_dir() else {
-        return;
-    };
-    let _ = spawn(Some(app), Owner::Host(state), base);
-}
-
-#[derive(Clone)]
-enum Owner {
-    Host(AppState),
-    Native(Library),
-}
-impl Owner {
-    fn current_library(&self) -> Option<Library> {
-        match self {
-            Self::Host(state) => state.current_library(),
-            Self::Native(library) => Some(library.clone()),
-        }
-    }
-}
-
 static PC_ROOT: OnceLock<Option<PathBuf>> = OnceLock::new();
 pub(crate) fn native_available(library: &Library) -> bool {
     PC_ROOT.get().and_then(Option::as_deref) == Some(library.root())
 }
 pub(crate) fn start_native(library: &Library, base: PathBuf) {
     PC_ROOT.get_or_init(|| {
-        spawn(None, Owner::Native(library.clone()), base).then(|| library.root().to_path_buf())
+        spawn(library.clone(), base).then(|| library.root().to_path_buf())
     });
 }
 
-fn spawn(app: Option<tauri::AppHandle>, state: Owner, base: PathBuf) -> bool {
+fn spawn(library: Library, base: PathBuf) -> bool {
     let root = base.join("card-cutout");
     cache::set_root(root.join("cache"));
-    let work = if app.is_some() {
-        root.join("work")
-    } else {
-        root.join(format!("pc-work-{}", std::process::id()))
-    };
-    if app.is_some() {
-        let _ = std::fs::remove_dir_all(&work);
-    }
+    let work = root.join(format!("pc-work-{}", std::process::id()));
     let dirs = Dirs {
         cache: Cache::new(root.join("cache")),
         work,
@@ -140,15 +103,15 @@ fn spawn(app: Option<tauri::AppHandle>, state: Owner, base: PathBuf) -> bool {
     let spawned = std::thread::Builder::new()
         .name("card-cutouts".into())
         .spawn(move || {
-            let mut env = RealEnv::new(app, state, dirs);
+            let mut env = RealEnv::new(library, dirs);
             let mut job = job::State::default();
             // Let the window settle before the first heavy decision.
             while !crate::workload::launch_maintenance_ready() && !stopped() {
                 sleep(Duration::from_secs(1));
             }
             while !stopped() {
-                let library=env.state.current_library();
-                let _manual_scope=library.as_ref().map(|library| crate::auto_jobs::ManualScope::owner(library,"cardCutouts"));
+                let library = env.library.clone();
+                let _manual_scope = crate::auto_jobs::ManualScope::owner(&library, "cardCutouts");
                 let pass = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     job::run_pass(&mut env, &mut job)
                 }))
@@ -163,7 +126,8 @@ fn spawn(app: Option<tauri::AppHandle>, state: Owner, base: PathBuf) -> bool {
                     // Idle: the model process is not kept around (it holds several GB).
                     env.worker = None;
                 }
-                if let Some(library)=&library {
+                {
+                    let library = &library;
                     let done=if let job::Pass::Worked {done,..}=pass { done } else { 0 };
                     crate::auto_jobs::progress(library,"cardCutouts",done,done+job.pending,Some(job.pending),Some(job.failed_count()));
                     match pass {
@@ -198,8 +162,7 @@ struct Session {
 }
 
 struct RealEnv {
-    app: Option<tauri::AppHandle>,
-    state: Owner,
+    library: Library,
     dirs: Dirs,
     session: Option<Session>,
     worker: Option<worker::Worker>,
@@ -208,10 +171,9 @@ struct RealEnv {
 }
 
 impl RealEnv {
-    fn new(app: Option<tauri::AppHandle>, state: Owner, dirs: Dirs) -> Self {
+    fn new(library: Library, dirs: Dirs) -> Self {
         Self {
-            app,
-            state,
+            library,
             dirs,
             session: None,
             worker: None,
@@ -222,12 +184,7 @@ impl RealEnv {
 
     /// The Python interpreter and `card_cutout.py` of the configured character runtime.
     fn runtime(&mut self) -> Option<(PathBuf, PathBuf)> {
-        let config = if let Some(app) = &self.app {
-            let (script, settings) = crate::commands::characters::runtime_paths(app).ok()?;
-            crate::library::character_worker::RuntimeConfig::configured(script, &settings).ok()?
-        } else {
-            crate::library::MemoEditor::pc_worker_runtime()?
-        };
+        let config = crate::library::MemoEditor::pc_worker_runtime()?;
         let found = (
             config.python_path().to_path_buf(),
             config.sibling_script("card_cutout.py"),
@@ -263,8 +220,8 @@ impl RealEnv {
     }
 
     fn abort(&self) -> impl Fn() -> bool {
-        let state=self.state.clone();
-        move || stopped() || state.current_library().is_none_or(|library| crate::auto_jobs::stopped(&library,"cardCutouts") || crate::workload::is_restricted() && !crate::auto_jobs::manual(&library,"cardCutouts"))
+        let library = self.library.clone();
+        move || interrupted(&library)
     }
 
     fn model_path(&mut self) -> Result<PathBuf, JobError> {
@@ -277,7 +234,7 @@ impl RealEnv {
         let mut last = Instant::now() - Duration::from_secs(1);
         let mut progress = |done: u64, total: u64| {
             // The 작업 row shows the download; at most a few updates per second.
-            if stopped() || self.state.current_library().is_none_or(|library| crate::auto_jobs::stopped(&library,"cardCutouts") || crate::workload::is_restricted() && !crate::auto_jobs::manual(&library,"cardCutouts")) {
+            if interrupted(&self.library) {
                 cancel.store(true, Ordering::Release);
             }
             if last.elapsed() >= Duration::from_millis(500) || done == total {
@@ -343,25 +300,25 @@ impl RealEnv {
 }
 
 fn gate_inputs(env: &mut RealEnv) -> GateInputs {
-    let library = env.state.current_library();
-    let session_ok = library
-        .as_ref()
-        .is_some_and(|library| env.session(library).is_ok());
-    if library.is_none() {
-        env.session = None;
-    }
+    let library = env.library.clone();
+    let session_ok = env.session(&library).is_ok();
     GateInputs {
-        restricted: crate::workload::is_restricted() && !library.as_ref().is_some_and(|library|crate::auto_jobs::manual(library,"cardCutouts")),
-        has_library: library.is_some(),
+        restricted: crate::workload::is_restricted() && !crate::auto_jobs::manual(&library, "cardCutouts"),
         cloud_ready: session_ok
-            || library.as_ref().is_some_and(|l| {
-                l.cloud_sync_config()
-                    .is_ok_and(|c| c.api_base_url.is_some_and(|url| !url.trim().is_empty()))
-            }),
+            || library
+                .cloud_sync_config()
+                .is_ok_and(|c| c.api_base_url.is_some_and(|url| !url.trim().is_empty())),
         has_token: session_ok,
         runtime_ready: env.runtime.is_some() || env.runtime().is_some(),
-        character_busy: library.as_ref().is_some_and(Library::character_work_active),
+        character_busy: library.character_work_active(),
     }
+}
+
+fn interrupted(library: &Library) -> bool {
+    stopped()
+        || crate::auto_jobs::stopped(library, "cardCutouts")
+        || crate::workload::is_restricted()
+            && !crate::auto_jobs::manual(library, "cardCutouts")
 }
 
 impl Env for RealEnv {
@@ -376,39 +333,33 @@ impl Env for RealEnv {
                 visible: false,
             };
         }
-        if self
-            .state
-            .current_library()
-            .is_some_and(|library| crate::auto_jobs::stopped(&library, "cardCutouts"))
-        {
+        if crate::auto_jobs::stopped(&self.library, "cardCutouts") {
             return Gate::Closed {
                 reason: "일시 정지됨",
                 visible: true,
             };
         }
-        if let Owner::Native(library) = &self.state {
-            if library.ensure_cloud_send().is_err() {
-                crate::auto_jobs::owner_wait(library, "cardCutouts", Some("syncHold"), None);
-                self.session = None;
-                return Gate::Closed {
-                    reason: "서버 보내기 보류 중",
-                    visible: true,
-                };
-            }
+        if self.library.ensure_cloud_send().is_err() {
+            crate::auto_jobs::owner_wait(&self.library, "cardCutouts", Some("syncHold"), None);
+            self.session = None;
+            return Gate::Closed {
+                reason: "서버 보내기 보류 중",
+                visible: true,
+            };
         }
         let inputs = gate_inputs(self);
-        if let Some(library)=self.state.current_library() {
+        {
+            let library = &self.library;
             let unconfigured=if !inputs.cloud_ready { Some("noServer") } else if !inputs.has_token || !inputs.runtime_ready { Some("noProviderKey") } else { None };
-            crate::auto_jobs::owner_wait(&library,"cardCutouts",if inputs.restricted {Some("lightweight")} else if inputs.character_busy {Some("busy")} else {None},unconfigured);
+            crate::auto_jobs::owner_wait(library,"cardCutouts",if inputs.restricted {Some("lightweight")} else if inputs.character_busy {Some("busy")} else {None},unconfigured);
         }
         let gate = job::decide(inputs);
         if gate == Gate::Open
-            && self.state.current_library().is_some_and(|library| {
-                !crate::auto_jobs::manual(&library, "cardCutouts")
-                    && !library
-                        .cloud_sync_config()
-                        .is_ok_and(|config| config.enabled)
-            })
+            && !crate::auto_jobs::manual(&self.library, "cardCutouts")
+            && !self
+                .library
+                .cloud_sync_config()
+                .is_ok_and(|config| config.enabled)
         {
             Gate::Closed {
                 reason: "서버 복제가 꺼져 있음",
@@ -539,7 +490,8 @@ impl Env for RealEnv {
     }
 
     fn report(&mut self, report: Report) {
-        if let Some(library)=self.state.current_library() {
+        {
+            let library = &self.library;
             match &report {
                 Report::Running { done,total } => { crate::auto_jobs::owner_started(&library,"cardCutouts"); crate::auto_jobs::progress(&library,"cardCutouts",*done,*total,Some(total.saturating_sub(*done)),None); },
                 Report::Queued { remaining } | Report::Paused { remaining,.. } => crate::auto_jobs::progress(&library,"cardCutouts",0,*remaining,Some(*remaining),None),

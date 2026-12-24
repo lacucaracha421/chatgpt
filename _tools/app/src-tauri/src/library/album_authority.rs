@@ -688,6 +688,7 @@ impl Library {
         })
     }
 
+    #[cfg(test)]
     /// Send pending Album intents to the authority, oldest first.
     ///
     /// A transport or authorization failure propagates as its typed state and leaves

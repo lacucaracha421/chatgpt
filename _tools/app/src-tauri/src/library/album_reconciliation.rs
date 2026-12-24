@@ -73,6 +73,7 @@ struct Baseline {
 }
 
 impl Library {
+    #[cfg(test)]
     /// Adopt or catch up with the Album authority using the configured cloud endpoint.
     ///
     /// The counterpart of `flush_album_outbox`: the orchestration layer calls this to
@@ -93,6 +94,7 @@ impl Library {
         self.reconcile_album_authority(&client, &token)
     }
 
+    #[cfg(test)]
     /// Adopt or catch up with the Album authority.
     ///
     /// Refuses to receive while any local intent is unresolved: `deferred_to_outbox`

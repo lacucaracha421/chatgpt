@@ -24,7 +24,6 @@ const FATAL_WAIT: Duration = Duration::from_secs(30 * 60);
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct GateInputs {
     pub restricted: bool,
-    pub has_library: bool,
     pub cloud_ready: bool,
     pub has_token: bool,
     pub runtime_ready: bool,
@@ -50,8 +49,6 @@ pub(crate) fn decide(inputs: GateInputs) -> Gate {
         closed("절약 모드", true)
     } else if inputs.character_busy {
         closed("캐릭터 분석이 끝나면 시작", true)
-    } else if !inputs.has_library {
-        closed("라이브러리를 열면 시작", false)
     } else if !inputs.cloud_ready || !inputs.has_token {
         closed("서버 게시 설정이 필요", false)
     } else if !inputs.runtime_ready {
@@ -426,7 +423,6 @@ mod tests {
     fn the_gate_follows_the_workload_rules_in_order() {
         let open = GateInputs {
             restricted: false,
-            has_library: true,
             cloud_ready: true,
             has_token: true,
             runtime_ready: true,
@@ -452,10 +448,6 @@ mod tests {
             Gate::Closed { visible: true, .. }
         ));
         for silent in [
-            GateInputs {
-                has_library: false,
-                ..open
-            },
             GateInputs {
                 cloud_ready: false,
                 ..open

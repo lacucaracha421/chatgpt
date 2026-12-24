@@ -26,6 +26,7 @@ pub(super) struct BookFlow<'a> {
     provider: &'static str,
 }
 impl Library {
+    #[cfg(test)]
     pub fn get_book_connection(
         &self,
         collection_id: &str,
@@ -277,6 +278,7 @@ pub(super) struct StoredAladinSource {
 #[derive(Debug)]
 pub(super) struct AladinReconcileOutcome {
     pub(super) sync_result: AladinSyncResult,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) release_event_count: u64,
 }
 
@@ -343,6 +345,7 @@ impl BookFlow<'_> {
             .sync_result)
     }
 
+    #[cfg(test)]
     pub(super) fn refresh_aladin_items_at(
         &self,
         collection_id: &str,

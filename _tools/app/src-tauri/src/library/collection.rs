@@ -393,6 +393,7 @@ impl Library {
         Ok(summary)
     }
 
+    #[cfg(test)]
     pub fn delete_collection(&self, id: &str) -> Result<(), LibraryError> {
         self.delete_collection_checked(id, None)
     }
@@ -535,6 +536,7 @@ impl Library {
         Ok(summary)
     }
 
+    #[cfg(test)]
     pub fn set_collection_showcase_order(
         &self,
         collection_type: CollectionType,

@@ -1,5 +1,3 @@
-#[cfg(target_os = "linux")]
-use super::linux_fs::{FileIdentity, rename_no_replace};
 use std::{
     fmt::Write as _,
     fs::{self, File, OpenOptions},
@@ -7,14 +5,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[cfg(windows)]
 use std::os::windows::io::AsRawHandle;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use rusqlite::{params, OptionalExtension};
 use sha2::{Digest, Sha256};
-#[cfg(windows)]
 use windows_sys::Win32::Storage::FileSystem::{
     GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
 };
@@ -1027,13 +1023,6 @@ fn decode_and_fingerprint(
     Ok((image, fingerprint))
 }
 
-/// An image file of the library decoded with its EXIF orientation applied, within the same
-/// pixel bound ingestion enforces. For model inputs (the Claude judgment encodes from it).
-pub(super) fn decode_oriented_image(file: File) -> Result<DynamicImage, LibraryError> {
-    inspect_image(file.try_clone().map_err(|_| LibraryError::UnsupportedImage)?)?;
-    decode_staging_image(staging_image_reader(file)?)
-}
-
 fn decode_staging_image(reader: ImageReader<BufReader<File>>) -> Result<DynamicImage, LibraryError> {
     #[cfg(test)]
     let _decode_phase = performance::Phase::start("thumbnail_decode");
@@ -1486,7 +1475,6 @@ fn restore_unverified_file(quarantine_path: &Path, original_path: &Path) -> io::
     rename_no_replace(quarantine_path, original_path)
 }
 
-#[cfg(windows)]
 fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
@@ -1594,7 +1582,6 @@ fn run_video_probe(path: &Path, extension: &str) -> Result<VideoProbe, LibraryEr
     probe_video(path, extension)
 }
 
-#[cfg(windows)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct FileIdentity {
     volume_serial_number: u32,
@@ -1602,7 +1589,6 @@ struct FileIdentity {
     file_index_low: u32,
 }
 
-#[cfg(windows)]
 impl FileIdentity {
     fn from_file(file: &File) -> io::Result<Self> {
         let mut information = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::zeroed();

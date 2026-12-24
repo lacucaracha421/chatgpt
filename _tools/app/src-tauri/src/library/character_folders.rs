@@ -1,11 +1,13 @@
 //! Ordinary folder navigation and inherited character-classification opt-out.
-use super::{
-    characters::{Error, Result},
-    Library,
-};
+use super::{characters::Result, Library};
+#[cfg(test)]
+use super::characters::Error;
 use rusqlite::Connection;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
+#[cfg(test)]
+use serde::Deserialize;
 
+#[cfg(test)]
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FolderExclusionRequest {
@@ -40,6 +42,7 @@ impl Library {
         Ok(result)
     }
 
+    #[cfg(test)]
     pub fn set_character_folder_excluded(&self, request: FolderExclusionRequest) -> Result<()> {
         let mut connection = self.connection()?;
         let transaction = connection.transaction()?;

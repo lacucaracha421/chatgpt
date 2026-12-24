@@ -606,7 +606,6 @@ impl Worker {
             .env("OMP_NUM_THREADS", "2")
             .env("MKL_NUM_THREADS", "2")
             .env("ORT_DISABLE_TELEMETRY", "1");
-        #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x08000000);

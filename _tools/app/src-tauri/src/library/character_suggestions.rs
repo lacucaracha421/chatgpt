@@ -368,6 +368,7 @@ impl Library {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn register_character_suggestion(
         &self,
         request: RegisterSuggestion,

@@ -22,12 +22,6 @@ fn stamp(file: &File) -> Result<Stamp, LibraryError> {
     if !m.is_file() {
         return Err(LibraryError::InvalidWorkArtwork);
     }
-    #[cfg(unix)]
-    let identity = {
-        use std::os::unix::fs::MetadataExt;
-        vec![m.dev(), m.ino(), m.ctime() as u64, m.ctime_nsec() as u64]
-    };
-    #[cfg(windows)]
     let identity = {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::Storage::FileSystem::{

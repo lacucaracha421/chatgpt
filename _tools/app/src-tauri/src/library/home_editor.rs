@@ -181,15 +181,7 @@ impl MemoEditor {
 }
 
 pub(super) fn machine_settings() -> Option<std::path::PathBuf> {
-    #[cfg(windows)]
     let config = std::path::PathBuf::from(std::env::var_os("APPDATA")?);
-    #[cfg(not(windows))]
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .or_else(|| {
-            Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join(".config"))
-        })?;
     let settings = config.join("com.lakomics.desktop/library-machine.json");
     if !settings.is_absolute() || !settings.is_file() {
         return None;

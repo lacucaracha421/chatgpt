@@ -398,14 +398,7 @@ fn upload_pending(library: &Library) -> Result<Health, LibraryError> {
 }
 
 fn sync_board(library: &Library, s: &Session) -> Result<Health, LibraryError> {
-    #[cfg(windows)]
     let data = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from);
-    #[cfg(not(windows))]
-    let data = std::env::var_os("XDG_DATA_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|d| std::path::PathBuf::from(d).join(".local/share"))
-        });
     let Some(path) = data
         .filter(|d| d.is_absolute())
         .map(|d| d.join("com.lakomics.desktop/somi/somi.db"))

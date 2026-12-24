@@ -749,6 +749,7 @@ pub struct RevisitSlate {
     pub bundles: Vec<RevisitBundle>,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct RevisitSlateSummary {
@@ -1021,6 +1022,7 @@ pub enum ReleaseWatchRunStopReason {
     InvalidResponse,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ReleaseWatchRunResult {
@@ -1190,6 +1192,7 @@ pub struct MangaDexVolumeSyncResult {
 
 // 만화 뷰어 첫 오픈에서 권 표지 import 진행 상황. 뷰어가 "표지 N/M 가져오는 중"
 // 상태를 보여주는 데 쓰인다.
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct VolumeImportProgress {
@@ -1198,6 +1201,7 @@ pub struct VolumeImportProgress {
 }
 
 // 컬렉션에 등록된 Work 아트워크 한 장. 갤러리 목록과 선택 표시에 쓰인다.
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkArtworkSummary {
@@ -1287,6 +1291,7 @@ pub struct CatalogStreamStatus {
     pub last_error: Option<String>,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum CatalogUpdateStopReason {
@@ -1297,6 +1302,7 @@ pub enum CatalogUpdateStopReason {
     AlreadyRunning,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogUpdateResult {
@@ -1307,8 +1313,10 @@ pub struct CatalogUpdateResult {
     pub last_success_at: Option<String>,
 }
 
+#[cfg(test)]
 pub type RemoteProvider = super::catalog_provider::CatalogProvider;
 
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolvedGallery {
@@ -1543,6 +1551,7 @@ pub struct MangaCatalogRecoveryApplyResult {
     pub existing_bookmarks: u64,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MangaCatalogRecoveryRemoteResult {
@@ -1807,6 +1816,7 @@ mod tests {
     }
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum RevisitFeedback {
@@ -1816,6 +1826,7 @@ pub enum RevisitFeedback {
     RecommendationType { recommendation_type: String },
 }
 
+#[cfg(test)]
 impl RevisitFeedback {
     pub fn dimension(&self) -> &'static str {
         match self {

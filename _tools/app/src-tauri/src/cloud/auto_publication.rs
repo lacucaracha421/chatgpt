@@ -3,6 +3,23 @@ use crate::library::{error::LibraryError, Library};
 use rusqlite::params;
 use std::sync::Mutex;
 mod schedule;
+
+#[cfg(test)]
+impl Library {
+    pub(crate) fn save_mobile_navigation_order(
+        &self,
+        order_ids: Vec<String>,
+    ) -> Result<(), LibraryError> {
+        if order_ids.len() > 20_000 || order_ids.iter().any(|s| s.len() > 180) {
+            return Err(LibraryError::InvalidCloudResponse);
+        }
+        let order =
+            serde_json::to_string(&order_ids).map_err(|_| LibraryError::InvalidCloudResponse)?;
+        self.connection()?.execute("UPDATE mobile_publication_state SET navigation_order=?1,generation=generation+1,first_dirty=CASE WHEN generation=published_generation THEN unixepoch() ELSE first_dirty END,last_dirty=unixepoch() WHERE kind='characters' AND navigation_order<>?1", [&order])?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod real_data_cost_tests;
 pub(crate) use schedule::Inputs;
@@ -135,18 +152,6 @@ impl Deferral {
 }
 
 impl Library {
-    pub(crate) fn save_mobile_navigation_order(
-        &self,
-        order_ids: Vec<String>,
-    ) -> Result<(), LibraryError> {
-        if order_ids.len() > 20_000 || order_ids.iter().any(|s| s.len() > 180) {
-            return Err(LibraryError::InvalidCloudResponse);
-        }
-        let order =
-            serde_json::to_string(&order_ids).map_err(|_| LibraryError::InvalidCloudResponse)?;
-        self.connection()?.execute("UPDATE mobile_publication_state SET navigation_order=?1,generation=generation+1,first_dirty=CASE WHEN generation=published_generation THEN unixepoch() ELSE first_dirty END,last_dirty=unixepoch() WHERE kind='characters' AND navigation_order<>?1", [&order])?;
-        Ok(())
-    }
     /// Returns the number of jobs actually submitted (zero for a quiet tick).
     pub(crate) fn run_saved_mobile_publications(&self) -> Result<usize, LibraryError> {
         self.run_saved_mobile_publications_with(

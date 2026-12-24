@@ -578,7 +578,7 @@ fn av_commons_rejects_foreign_hosts_bad_bytes_and_oversized_images() {
     assert!(lib.use_av_commons_portrait("p", &state).is_err());
 }
 #[test]
-fn av_commons_preview_is_library_scoped_and_discardable() {
+fn av_commons_preview_is_library_scoped() {
     let (_dir, lib) = setup();
     let (_other_dir, other) = setup();
     let state = AvPortraitState::default();
@@ -589,8 +589,6 @@ fn av_commons_preview_is_library_scoped_and_discardable() {
     lib.preview_av_commons_portrait_with("p", &state, &http)
         .unwrap();
     assert!(other.use_av_commons_portrait("p", &state).is_err());
-    state.discard(&lib, "p");
-    assert!(lib.use_av_commons_portrait("p", &state).is_err());
 }
 #[test]
 fn av_cloud_snapshot_excludes_portraits_and_retains_shared_people() {

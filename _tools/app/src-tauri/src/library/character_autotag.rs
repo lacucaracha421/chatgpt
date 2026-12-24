@@ -45,6 +45,7 @@ pub(super) struct Prediction {
     pub result: super::character_scan::ScanResult,
 }
 
+#[cfg(test)]
 /// One predicate for both the review error filter and its retry action. The series
 /// subtree covers registered folders; ancestors cover images whose descendant
 /// inference failed while they remain filed in their original parent folder.
@@ -56,6 +57,7 @@ pub(super) const FAILED_SCOPE_CTES: &str = r#"WITH RECURSIVE scope(id) AS (
     UNION ALL SELECT c.id,c.parent_id FROM classification_entries c JOIN ancestors p ON c.id=p.parent_id
 )"#;
 
+#[cfg(test)]
 pub(super) const FAILED_SCOPE_PREDICATE: &str = r#"EXISTS(
     SELECT 1 FROM asset_classifications ac WHERE ac.asset_id=j.asset_id AND (
         ac.classification_id IN (SELECT id FROM scope)
@@ -234,6 +236,7 @@ pub(super) fn refresh_character_review_state(
     Ok(())
 }
 
+#[cfg(test)]
 pub(super) fn latest_evidence(
     connection: &Connection,
     asset_id: &str,
@@ -404,6 +407,7 @@ pub(super) fn read_job(connection: &Connection, id: &str) -> Result<Option<Job>>
 }
 
 impl Library {
+    #[cfg(test)]
     /// Explicit manual analysis enrolls historical images in the same durable
     /// pipeline as new arrivals. The queue rechecks all competing characters;
     /// no prediction or user decision is directly applied here.
@@ -473,6 +477,7 @@ impl Library {
         Ok(queued)
     }
 
+    #[cfg(test)]
     /// Retries exactly what the review error filter lists: series-scope assets plus
     /// parent-folder assets whose job failed. A narrower scope would leave visible
     /// failures without a reachable retry route.
@@ -496,6 +501,7 @@ impl Library {
         Ok(ids.len())
     }
 
+    #[cfg(test)]
     /// Durable, metadata-only failure count for the same predicate retry acts on.
     /// The review panel polls this so failures survive a restart instead of living
     /// only in the in-memory scan status.
@@ -514,6 +520,7 @@ impl Library {
         Ok(count as usize)
     }
 
+    #[cfg(test)]
     pub fn character_autotag_job(&self, asset_id: &str) -> Result<Option<Job>> {
         let connection = self.connection()?;
         read_job(&connection, asset_id)

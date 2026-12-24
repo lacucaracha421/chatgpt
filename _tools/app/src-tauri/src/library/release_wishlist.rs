@@ -376,6 +376,7 @@ impl Library {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn set_release_watch_muted(&self, id: &str, muted: bool) -> Result<(), LibraryError> {
         let _guard = self.release_wishlist_authority.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if self.server_release_wishlist_blocked()? { return self.queue_wishlist_intent(if muted {"mute"} else {"unmute"}, id, &[]); }

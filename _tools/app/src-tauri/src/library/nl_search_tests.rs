@@ -189,7 +189,6 @@ fn nl_search_atomic_replace_and_optional_qwen() {
     );
 }
 
-#[cfg(windows)]
 #[test]
 fn nl_search_failed_atomic_publish_preserves_old_cache() {
     use std::os::windows::fs::OpenOptionsExt;

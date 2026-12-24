@@ -1,16 +1,17 @@
-use rusqlite::{params, OptionalExtension};
+use rusqlite::OptionalExtension;
+#[cfg(test)]
+use rusqlite::params;
 
 use super::{
     aladin::AladinItem,
     aladin_flow::StoredAladinSource,
     collection::require_collection,
     error::LibraryError,
-    models::{
-        ReleaseWatchEvent, ReleaseWatchEventKind, ReleaseWatchRunResult, ReleaseWatchRunStopReason,
-        ReleaseWatchStatus,
-    },
+    models::{ReleaseWatchEvent, ReleaseWatchEventKind, ReleaseWatchStatus},
     Library,
 };
+#[cfg(test)]
+use super::models::{ReleaseWatchRunResult, ReleaseWatchRunStopReason};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct PendingReleaseChange {
@@ -83,6 +84,7 @@ pub(super) fn event_kind_str(kind: ReleaseWatchEventKind) -> &'static str {
 }
 
 impl Library {
+    #[cfg(test)]
     pub fn run_due_kakao_release_watch(
         &self,
         key: &str,
@@ -92,6 +94,7 @@ impl Library {
         })
     }
 
+    #[cfg(test)]
     fn run_due_book_release_watch_with<F>(
         &self,
         checked_at: &str,
@@ -256,6 +259,7 @@ impl Library {
         Ok(status)
     }
 
+    #[cfg(test)]
     pub fn take_unread_release_changes(
         &self,
         collection_id: &str,
@@ -298,6 +302,7 @@ impl Library {
         Ok(events)
     }
 
+    #[cfg(test)]
     /// 모든 컬렉션의 미읽음 출간 이벤트. 컬렉션 상세에 들어가지 않아도
     /// "이번에 새로 나온 권"을 모아 볼 수 있게 하는 읽기 전용 쿼리다.
     pub fn list_unread_release_changes(&self) -> Result<Vec<ReleaseWatchEvent>, LibraryError> {
@@ -317,6 +322,7 @@ impl Library {
     }
 }
 
+#[cfg(test)]
 fn stop_reason(error: &LibraryError) -> Option<ReleaseWatchRunStopReason> {
     match error {
         LibraryError::InvalidAladinCredential => Some(ReleaseWatchRunStopReason::InvalidCredential),

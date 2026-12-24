@@ -1,34 +1,26 @@
 use std::{
     collections::BTreeSet,
     fs::{self, OpenOptions},
-    io::{self, Read, Seek, SeekFrom, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, RwLock},
+    sync::{Arc, Mutex},
     thread,
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager};
 use thiserror::Error;
-use tiny_http::{Header, Request, Response, Server, StatusCode};
+use tiny_http::{Header, Request, Response, Server};
 use uuid::Uuid;
 
 mod picker;
 mod public_media;
 
-pub(crate) use picker::{Privacy as PickerPrivacy, PrivacyGate as PickerPrivacyGate};
-
-use crate::{
-    commands::AppState,
-    library::{
-        error::LibraryError,
-        models::{ImportSource, IngestMediaRequest, IngestOutcome},
-        Library, MAX_IMAGE_BYTES,
-    },
+use crate::library::{
+    models::{ImportSource, IngestMediaRequest, IngestOutcome},
+    Library, MAX_IMAGE_BYTES,
 };
 
 pub const API_ADDRESS: &str = "127.0.0.1:32145";
-pub const API_BASE_URL: &str = "http://127.0.0.1:32145";
 pub const EXTENSION_ID: &str = "nclkmjmmlcdaeomgadndeangccfidfbk";
 pub const EXTENSION_ORIGIN: &str = "chrome-extension://nclkmjmmlcdaeomgadndeangccfidfbk";
 /// The unpacked extension's id follows its folder, so each install location has its own id.
@@ -82,8 +74,6 @@ enum ApiError {
     UnsupportedImage,
     #[error("picker request is invalid")]
     PickerInvalidRequest,
-    #[error("PC privacy state is unavailable")]
-    PickerPrivacyUnavailable,
     #[error("PC library is hidden by privacy mode")]
     PickerLibraryLocked,
     #[error("picker asset is unavailable or excluded")]
@@ -94,125 +84,12 @@ enum ApiError {
     PickerScopeNotFound,
 }
 
-#[derive(Clone, Default)]
-pub struct ExtensionRuntime(Arc<RwLock<RuntimeStatus>>);
-
-#[derive(Clone, Default)]
-enum RuntimeStatus {
-    #[default]
-    Starting,
-    Ready {
-        token: String,
-        playback_ticket: String,
-    },
-    BindFailed,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct ExtensionConnection {
-    pub base_url: &'static str,
-    pub token: String,
-    pub status: ConnectionStatus,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum ConnectionStatus {
-    Ready,
-    BindFailed,
-}
-
-impl ExtensionRuntime {
-    pub fn connection(&self) -> ExtensionConnection {
-        let status = self
-            .0
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        match status {
-            RuntimeStatus::Ready { token, .. } => ExtensionConnection {
-                base_url: API_BASE_URL,
-                token,
-                status: ConnectionStatus::Ready,
-            },
-            RuntimeStatus::Starting | RuntimeStatus::BindFailed => ExtensionConnection {
-                base_url: API_BASE_URL,
-                token: String::new(),
-                status: ConnectionStatus::BindFailed,
-            },
-        }
-    }
-
-    fn mark_ready(&self, token: String, playback_ticket: String) {
-        *self
-            .0
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = RuntimeStatus::Ready { token, playback_ticket };
-    }
-
-    pub(crate) fn playback_url(&self, asset_id: &str) -> Option<String> {
-        self.internal_url("playback", asset_id)
-    }
-
-    fn internal_url(&self, route: &str, id: &str) -> Option<String> {
-        Uuid::parse_str(id).ok()?;
-        let playback_ticket = match self.0.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
-            RuntimeStatus::Ready { playback_ticket, .. } => playback_ticket,
-            RuntimeStatus::Starting | RuntimeStatus::BindFailed => return None,
-        };
-        Some(format!("{API_BASE_URL}/v1/internal/{route}/{id}?ticket={playback_ticket}"))
-    }
-
-    fn mark_bind_failed(&self) {
-        *self
-            .0
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = RuntimeStatus::BindFailed;
-    }
-}
-
-pub(crate) fn start(app: AppHandle, state: AppState, runtime: ExtensionRuntime) {
-    let config_dir = match app.path().app_config_dir() {
-        Ok(path) => path,
-        Err(_) => {
-            runtime.mark_bind_failed();
-            return;
-        }
-    };
-    let token = match load_or_create_token(&config_dir) {
-        Ok(token) => token,
-        Err(_) => {
-            runtime.mark_bind_failed();
-            return;
-        }
-    };
-    let server = match Server::http(API_ADDRESS) {
-        Ok(server) => server,
-        Err(_) => {
-            runtime.mark_bind_failed();
-            return;
-        }
-    };
-    let playback_ticket = Uuid::new_v4().simple().to_string();
-    runtime.mark_ready(token.clone(), playback_ticket.clone());
-    let _ = thread::Builder::new()
-        .name("lakomics-extension-api".into())
-        .spawn(move || serve(Host::Desktop(app, state), server, token, playback_ticket));
-}
-
 use crate::library::native_sync::{PickerState, Session};
 
 #[derive(Clone)]
-enum Host {
-    Desktop(AppHandle, AppState),
-    Native(Library, Session),
-}
-
-impl Host {
-    fn stopped(&self) -> bool {
-        matches!(self, Self::Native(_, session) if session.stopped())
-    }
+struct Host {
+    library: Library,
+    session: Session,
 }
 
 pub(crate) fn start_native(config: &Path, library: Library, session: Session) -> bool {
@@ -220,11 +97,11 @@ pub(crate) fn start_native(config: &Path, library: Library, session: Session) ->
     let Ok(token) = load_or_create_token(config) else { return false };
     thread::Builder::new()
         .name("lakomics-extension-api".into())
-        .spawn(move || serve(Host::Native(library, session), server, token, String::new()))
+        .spawn(move || serve(Host { library, session }, server, token))
         .is_ok()
 }
 
-fn serve(host: Host, server: Server, token: String, playback_ticket: String) {
+fn serve(host: Host, server: Server, token: String) {
     // 영상 수집 한 건이 수 분 걸릴 수 있으므로 처리는 병렬이어야 한다.
     // 다만 무제한 스레드 스폰은 로컬 플러드 연결이 인증 검사 선점 전에
     // 스레드·메모리를 태울 수 있게 하므로 고정 워커 풀로 상한을 둔다.
@@ -235,7 +112,6 @@ fn serve(host: Host, server: Server, token: String, playback_ticket: String) {
     for worker in 0..8 {
         let host = host.clone();
         let token = token.clone();
-        let playback_ticket = playback_ticket.clone();
         let receiver = receiver.clone();
         let _ = thread::Builder::new()
             .name(format!("lakomics-extension-worker-{worker}"))
@@ -243,12 +119,12 @@ fn serve(host: Host, server: Server, token: String, playback_ticket: String) {
                 loop {
                     let request = { receiver.lock().unwrap_or_else(std::sync::PoisonError::into_inner).recv() };
                     let Ok(request) = request else { break };
-                    if host.stopped() { break; }
-                    handle_request(&host, request, &token, &playback_ticket);
+                    if host.session.stopped() { break; }
+                    handle_request(&host, request, &token);
                 }
             });
     }
-    while !host.stopped() {
+    while !host.session.stopped() {
         match server.recv_timeout(std::time::Duration::from_secs(1)) {
             Ok(Some(request)) => { let _ = sender.try_send(request); }
             Ok(None) => continue,
@@ -257,25 +133,10 @@ fn serve(host: Host, server: Server, token: String, playback_ticket: String) {
     }
 }
 
-fn handle_request(host: &Host, mut request: Request, token: &str, playback_ticket: &str) {
+fn handle_request(host: &Host, mut request: Request, token: &str) {
     let method = request.method().as_str().to_owned();
     let request_url = request.url().to_owned();
     let path = request_url.split('?').next().unwrap_or(&request_url).to_owned();
-    if path.starts_with("/v1/internal/playback/") {
-        let Host::Desktop(_, state) = host else {
-            let _ = request.respond(Response::empty(404));
-            return;
-        };
-        let id = match accept_internal_playback_request(&method, &request_url, playback_ticket) {
-            Ok(accepted) => accepted,
-            Err(rejection) => { let _ = request.respond(rejection); return; }
-        };
-        let range = request_header(&request, "Range");
-        let library = state.current_library();
-        let response = internal_playback_response(library.as_ref(), &id, range.as_deref());
-        let _ = request.respond(response);
-        return;
-    }
     let origin = request_header(&request, "Origin");
     let authorization = request_header(&request, "Authorization");
     let extension_id = request_header(&request, "X-Lakomics-Extension-Id");
@@ -303,63 +164,20 @@ fn handle_request(host: &Host, mut request: Request, token: &str, playback_ticke
         extension_id,
         body,
     };
-    let library = match host {
-        Host::Desktop(_, state) => state.current_library(),
-        Host::Native(library, _) => Some(library.clone()),
-    };
     let folders_requested = api_request.method == "GET" && api_request.path == "/v1/picker/folders";
-    let (response, outcome) = dispatch_with_picker_context(api_request, library.as_ref(), token, || {
-        match host {
-            Host::Desktop(app, state) => picker::read_context(app, state.picker_privacy_gate(), library.as_ref(), folders_requested),
-            Host::Native(_, session) => {
-                let PickerState { privacy_mode, nsfw_filter, order_ids, pinned_ids } =
-                    (session.picker)(folders_requested).ok_or(ApiError::PickerLibraryLocked)?;
-                Ok(picker::PickerContext {
-                    privacy: picker::Privacy { privacy_mode, nsfw_filter },
-                    order_ids,
-                    pinned_ids,
-                })
-            }
-        }
+    let (response, outcome) = dispatch_with_picker_context(api_request, Some(&host.library), token, || {
+        let PickerState { privacy_mode, nsfw_filter, order_ids, pinned_ids } =
+            (host.session.picker)(folders_requested).ok_or(ApiError::PickerLibraryLocked)?;
+        Ok(picker::PickerContext {
+            privacy: picker::Privacy { privacy_mode, nsfw_filter },
+            order_ids,
+            pinned_ids,
+        })
     });
-    if let Some(outcome) = outcome {
-        match host {
-            Host::Desktop(app, _) => { let _ = app.emit("extension://ingestion", &outcome); }
-            Host::Native(_, session) => session.ingested(),
-        }
+    if outcome.is_some() {
+        host.session.ingested();
     }
     let _ = request.respond(response.into_tiny_http());
-}
-
-/// The main window answers the extension service's privacy question with this command (see
-/// `picker::PrivacyGate`); an answer to any question that is not pending is ignored.
-#[tauri::command]
-pub fn report_picker_privacy(
-    nonce: String,
-    privacy_mode: bool,
-    nsfw_filter: bool,
-    order_ids: Option<Vec<String>>,
-    pinned_ids: Option<Vec<String>>,
-    state: tauri::State<'_, AppState>,
-) {
-    state.picker_privacy_gate().report_context(
-        &nonce,
-        picker::PickerContext {
-            privacy: PickerPrivacy { privacy_mode, nsfw_filter },
-            order_ids: order_ids.unwrap_or_default(),
-            pinned_ids: pinned_ids.unwrap_or_default(),
-        },
-    );
-}
-
-pub(crate) fn picker_display_context(
-    app: &AppHandle,
-    state: &AppState,
-    library: &Library,
-) -> Result<(Vec<String>, Vec<String>), LibraryError> {
-    picker::read_context(app, state.picker_privacy_gate(), Some(library), true)
-        .map(|context| (context.order_ids, context.pinned_ids))
-        .map_err(|_| LibraryError::InvalidCloudResponse)
 }
 
 fn request_header(request: &Request, name: &'static str) -> Option<String> {
@@ -368,60 +186,6 @@ fn request_header(request: &Request, name: &'static str) -> Option<String> {
         .iter()
         .find(|header| header.field.equiv(name))
         .map(|header| header.value.as_str().to_owned())
-}
-
-fn parse_internal_playback_request(value: &str, expected_ticket: &str) -> Option<String> {
-    if expected_ticket.is_empty() { return None; }
-    let parsed = url::Url::parse(value).or_else(|_| url::Url::parse(API_BASE_URL).and_then(|base| base.join(value))).ok()?;
-    if parsed.scheme() != "http" || parsed.host_str() != Some("127.0.0.1") || parsed.port_or_known_default() != Some(32145) { return None; }
-    let segments = parsed.path_segments()?.collect::<Vec<_>>();
-    let ["v1", "internal", "playback", asset_id] = segments.as_slice() else { return None; };
-    Uuid::parse_str(asset_id).ok()?;
-    let mut tickets = parsed.query_pairs().filter(|(key, _)| key == "ticket");
-    let ticket = tickets.next()?.1;
-    if tickets.next().is_some() || !constant_time_eq(ticket.as_bytes(), expected_ticket.as_bytes()) { return None; }
-    Some((*asset_id).to_owned())
-}
-
-/// Method and ticket check of an internal playback request. Rejections carry
-/// `Cache-Control: no-store` like every playback response.
-fn accept_internal_playback_request(method: &str, url: &str, expected_ticket: &str) -> Result<String, InternalPlaybackResponse> {
-    if method != "GET" { return Err(internal_empty_response(405, None)); }
-    parse_internal_playback_request(url, expected_ticket).ok_or_else(|| internal_empty_response(401, None))
-}
-
-/// Compares secrets without an early exit on the first differing byte. The length is not
-/// secret (tickets have a fixed length). `ring::constant_time` is deprecated in ring 0.17.
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && std::hint::black_box(a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y))) == 0
-}
-
-type InternalPlaybackResponse = Response<Box<dyn Read>>;
-
-fn internal_playback_response(library: Option<&Library>, asset_id: &str, range_header: Option<&str>) -> InternalPlaybackResponse {
-    let Some(library) = library else { return internal_empty_response(404, None); };
-    let Ok(mut media) = library.resolve_media(asset_id, crate::library::MediaVariant::Playback) else { return internal_empty_response(404, None); };
-    if media.length == 0 { return internal_empty_response(416, Some("bytes */0".into())); }
-    let (status, start, end) = match range_header {
-        None => (200, 0, media.length - 1),
-        Some(value) => match crate::media_protocol::parse_range(value, media.length) { Some((start, end)) => (206, start, end), None => return internal_empty_response(416, Some(format!("bytes */{}", media.length))) },
-    };
-    if media.file.seek(SeekFrom::Start(start)).is_err() { return internal_empty_response(500, None); }
-    let length = end - start + 1;
-    let Ok(data_length) = usize::try_from(length) else { return internal_empty_response(500, None); };
-    let mut headers = vec![header("Content-Type", media.mime), header("Accept-Ranges", "bytes"), header("Cache-Control", "no-store")];
-    if status == 206 { headers.push(header("Content-Range", &format!("bytes {start}-{end}/{}", media.length))); }
-    Response::new(StatusCode(status), headers, Box::new(media.file.take(length)), Some(data_length), None)
-}
-
-fn internal_empty_response(status: u16, content_range: Option<String>) -> InternalPlaybackResponse {
-    let mut headers = vec![header("Accept-Ranges", "bytes"), header("Cache-Control", "no-store")];
-    if let Some(value) = content_range { headers.push(header("Content-Range", &value)); }
-    Response::new(StatusCode(status), headers, Box::new(io::empty()), Some(0), None)
-}
-
-fn header(name: &str, value: &str) -> Header {
-    Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("static playback header is valid")
 }
 
 #[derive(Debug)]
@@ -1009,7 +773,6 @@ fn api_error_response(error: ApiError) -> ApiResponse {
             "Downloaded file is not a supported image.",
         ),
         ApiError::PickerInvalidRequest => (400, "pickerInvalidRequest", "Picker request is invalid."),
-        ApiError::PickerPrivacyUnavailable => (423, "pickerPrivacyUnavailable", "PC privacy state could not be checked. Retry with the PC window open."),
         ApiError::PickerLibraryLocked => (423, "pickerLibraryLocked", "Disable PC privacy mode before using the picker."),
         ApiError::PickerAssetNotFound => (404, "pickerAssetNotFound", "Image is missing or excluded from the picker, including private vault media."),
         ApiError::PickerOriginalTooLarge => (413, "pickerOriginalTooLarge", "Original image exceeds 20 MiB."),
@@ -1023,9 +786,6 @@ fn load_or_create_token(config_dir: &Path) -> Result<String, ApiError> {
     let path = config_dir.join(TOKEN_FILE_NAME);
     let mut options = OpenOptions::new();
     options.create_new(true).write(true);
-    // Readable by this account only: the token authorizes the loopback API.
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let token = match options.open(&path) {
         Ok(mut file) => {
             let token = Uuid::new_v4().simple().to_string();
@@ -1187,61 +947,6 @@ mod tests {
     };
 
     #[test]
-    fn internal_playback_url_uses_a_separate_session_ticket() {
-        let runtime = ExtensionRuntime::default();
-        runtime.mark_ready("extension-secret".into(), "playback-secret".into());
-        let asset_id = "00000000-0000-4000-8000-000000000001";
-        let url = runtime.playback_url(asset_id).unwrap();
-        assert!(url.starts_with(&format!("{API_BASE_URL}/v1/internal/playback/{asset_id}?ticket=")));
-        assert!(url.ends_with("playback-secret"));
-        assert!(!url.contains("extension-secret"));
-        assert_eq!(parse_internal_playback_request(&url, "playback-secret"), Some(asset_id.to_owned()));
-        assert!(parse_internal_playback_request(&url, "wrong").is_none());
-        assert!(parse_internal_playback_request(&url, "playback-secreT").is_none());
-        assert!(parse_internal_playback_request(&url, "playback-secret-longer").is_none());
-        assert!(constant_time_eq(b"abc", b"abc") && !constant_time_eq(b"abc", b"abd") && !constant_time_eq(b"abc", b"ab"));
-        assert!(accept_internal_playback_request("GET", &url, "playback-secret").is_ok());
-        for (method, ticket, status) in [("POST", "playback-secret", 405), ("GET", "wrong", 401)] {
-            let rejection = accept_internal_playback_request(method, &url, ticket).unwrap_err();
-            assert_eq!(rejection.status_code().0, status);
-            assert!(rejection.headers().iter().any(|header| header.field.equiv("Cache-Control") && header.value.as_str() == "no-store"), "{method} {ticket}");
-        }
-        assert!(runtime.playback_url("not-a-uuid").is_none());
-    }
-
-    #[test]
-    fn internal_playback_stream_supports_full_and_range_requests() {
-        use std::io::Read as _;
-        let root = tempfile::tempdir().unwrap();
-        let library = Library::open(root.path()).unwrap();
-        let asset_id = "00000000-0000-4000-8000-000000000001";
-        insert_prepared_video(&library, asset_id);
-        let full = internal_playback_response(Some(&library), asset_id, None);
-        assert_eq!(full.status_code().0, 200);
-        assert_eq!(full.data_length(), Some(36));
-        assert!(full.headers().iter().any(|h| h.field.equiv("Accept-Ranges") && h.value.as_str() == "bytes"));
-        let mut full_bytes = Vec::new(); full.into_reader().read_to_end(&mut full_bytes).unwrap();
-        assert_eq!(full_bytes, b"0123456789abcdefghijklmnopqrstuvwxyz");
-        let partial = internal_playback_response(Some(&library), asset_id, Some("bytes=10-19"));
-        assert_eq!(partial.status_code().0, 206);
-        assert_eq!(partial.data_length(), Some(10));
-        assert!(partial.headers().iter().any(|h| h.field.equiv("Content-Range") && h.value.as_str() == "bytes 10-19/36"));
-        let mut partial_bytes = Vec::new(); partial.into_reader().read_to_end(&mut partial_bytes).unwrap();
-        assert_eq!(partial_bytes, b"abcdefghij");
-    }
-
-    fn insert_prepared_video(library: &Library, id: &str) {
-        let original = format!("assets/{id}.webm"); let poster = format!("video-media/{id}/poster.webp"); let scrub = format!("video-media/{id}/scrub");
-        std::fs::create_dir_all(library.root().join(&scrub)).unwrap();
-        std::fs::write(library.root().join(&original), b"0123456789abcdefghijklmnopqrstuvwxyz").unwrap();
-        std::fs::write(library.root().join(&poster), b"poster").unwrap();
-        std::fs::write(library.root().join(&scrub).join("000.webp"), b"scrub").unwrap();
-        let c = library.connection().unwrap();
-        c.execute("INSERT INTO assets(id,content_hash,media_kind,original_name,relative_path,thumbnail_relative_path,byte_size,width,height,collected_at,status) VALUES(?1,?2,'video','clip.webm',?3,?4,36,1280,720,'2026-09-13T00:00:00Z','normal')", rusqlite::params![id,format!("hash-{id}"),original,poster]).unwrap();
-        c.execute("INSERT INTO video_assets(asset_id,duration_ms,container,video_codec,audio_codec,preparation_state,playback_kind,poster_relative_path,scrub_relative_dir,scrub_frame_count) VALUES(?1,5000,'webm','vp9','opus','ready','original',?2,?3,1)", rusqlite::params![id,poster,scrub]).unwrap();
-    }
-
-    #[test]
     fn creates_and_reuses_one_install_token() {
         let root = tempfile::tempdir().unwrap();
         let first = load_or_create_token(root.path()).unwrap();
@@ -1259,15 +964,6 @@ mod tests {
         fs::write(root.path().join(TOKEN_FILE_NAME), "").unwrap();
         let token = load_or_create_token(root.path()).unwrap();
         assert_eq!(token.len(), 32);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = fs::metadata(root.path().join(TOKEN_FILE_NAME))
-                .unwrap()
-                .permissions()
-                .mode();
-            assert_eq!(mode & 0o777, 0o600);
-        }
     }
 
     #[test]

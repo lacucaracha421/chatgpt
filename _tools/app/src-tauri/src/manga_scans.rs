@@ -1,79 +1,13 @@
 //! One desktop worker for all bookstore HTTP requests, including across library switches.
-use crate::{
-    commands::AppState,
-    library::{
-        manga_spine_scans::{aladin_item_id, aladin_spine_jpeg, goods_id, real_jpeg},
-        Library,
-    },
+use crate::library::{
+    manga_spine_scans::{aladin_item_id, aladin_spine_jpeg, goods_id, real_jpeg},
+    Library,
 };
-use serde::Serialize;
 use std::{
     io::Read,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Condvar, Mutex, OnceLock,
-    },
     time::{Duration, Instant},
 };
-use tauri::Emitter;
 
-#[derive(Clone, Debug, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Progress {
-    pub queued: usize,
-    pub done: usize,
-    pub real: usize,
-    pub missing: usize,
-    pub not_found: usize,
-    pub errors: usize,
-}
-#[derive(Default)]
-struct Control {
-    stop: AtomicBool,
-    wake: Mutex<bool>,
-    changed: Condvar,
-    progress: Mutex<(String, Progress)>,
-}
-static CONTROL: OnceLock<Control> = OnceLock::new();
-fn control() -> &'static Control {
-    CONTROL.get_or_init(Control::default)
-}
-pub(crate) fn wake() {
-    *control()
-        .wake
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = true;
-    control().changed.notify_all();
-}
-pub(crate) fn cached_progress(library: &Library) -> Option<Progress> {
-    let current = control().progress.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    (library.root().to_string_lossy() == current.0).then(|| current.1.clone())
-}
-pub(crate) fn stop() {
-    control().stop.store(true, Ordering::Release);
-    wake();
-}
-fn wait(duration: Duration) {
-    let guard = control()
-        .wake
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let (mut guard, _) = control()
-        .changed
-        .wait_timeout_while(guard, duration, |wake| {
-            !*wake && !control().stop.load(Ordering::Acquire)
-        })
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    *guard = false;
-}
-fn active(state: &AppState, library: &Library) -> bool {
-    !control().stop.load(Ordering::Acquire)
-        && !crate::auto_jobs::stopped(library, "mangaSpines")
-        && state
-            .current_library()
-            .is_some_and(|current| current.same_runtime(library))
-}
 fn pause_until(deadline: Instant, active: impl Fn() -> bool) -> bool {
     while Instant::now() < deadline {
         if !active() {
@@ -310,187 +244,6 @@ impl Bookstore {
 
 mod native;
 
-pub(crate) fn start(app: tauri::AppHandle, state: AppState) {
-    std::thread::Builder::new()
-        .name("manga-spine-scans".into())
-        .spawn(move || {
-            // Never compete with initial window/library loading. New volumes are picked up by
-            // the collection change signal, with a cheap 30-second due query as a safety net.
-            if !pause_until(Instant::now() + Duration::from_secs(15), || {
-                !control().stop.load(Ordering::Acquire)
-            }) {
-                return;
-            }
-            let mut store = Bookstore::new();
-            let mut runtime: Option<Library> = None;
-            loop {
-                if control().stop.load(Ordering::Acquire) {
-                    break;
-                }
-                let Some(library) = state.current_library() else {
-                    runtime = None;
-                    wait(Duration::from_secs(1));
-                    continue;
-                };
-                if crate::auto_jobs::stopped(&library, "mangaSpines") {
-                    crate::auto_jobs::owner_wait(&library, "mangaSpines", None, None);
-                    wait(Duration::from_secs(30));
-                    continue;
-                }
-                if crate::workload::is_restricted()
-                    && !crate::auto_jobs::manual_active(&library, "mangaSpines")
-                {
-                    crate::auto_jobs::owner_wait(
-                        &library,
-                        "mangaSpines",
-                        Some("lightweight"),
-                        None,
-                    );
-                    wait(Duration::from_secs(30));
-                    continue;
-                }
-                crate::auto_jobs::owner_wait(&library, "mangaSpines", None, None);
-                if !crate::workload::startup_background_ready()
-                    && !crate::auto_jobs::manual_active(&library, "mangaSpines")
-                {
-                    wait(Duration::from_secs(1));
-                    continue;
-                }
-                if runtime
-                    .as_ref()
-                    .is_none_or(|old| !old.same_runtime(&library))
-                {
-                    *control()
-                        .progress
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner) = (
-                        library.root().to_string_lossy().into_owned(),
-                        Progress::default(),
-                    );
-                    runtime = Some(library.clone());
-                    if !crate::auto_jobs::manual_active(&library, "mangaSpines")
-                        && !pause_until(Instant::now() + Duration::from_secs(15), || {
-                            active(&state, &library)
-                        })
-                    {
-                        continue;
-                    }
-                }
-                let due = match library.due_spine_isbns(chrono::Utc::now().timestamp()) {
-                    Ok(due) => due,
-                    Err(_) => {
-                        eprintln!("[manga scans] due query failed");
-                        if crate::auto_jobs::manual_active(&library, "mangaSpines") {
-                            crate::auto_jobs::finish_owner(&library, "mangaSpines", false, 0);
-                        }
-                        wait(Duration::from_secs(30));
-                        continue;
-                    }
-                };
-                if due.is_empty() {
-                    if crate::auto_jobs::manual_active(&library, "mangaSpines") {
-                        crate::auto_jobs::finish_owner(&library, "mangaSpines", true, 0);
-                    }
-                    wait(Duration::from_secs(30));
-                    continue;
-                }
-                {
-                    let mut current = control()
-                        .progress
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    current.1.queued = due.len();
-                }
-                crate::auto_jobs::owner_started(&library, "mangaSpines");
-                let total = due.len() as u64;
-                crate::auto_jobs::progress(&library, "mangaSpines", 0, total, Some(total), None);
-                let mut done = 0;
-                let mut errors = 0;
-                let mut real = 0;
-                for isbn in due {
-                    if !active(&state, &library) {
-                        break;
-                    }
-                    let result = store.fetch(&library, &isbn, || active(&state, &library));
-                    if result == Err(FetchError::Cancelled) {
-                        break;
-                    }
-                    {
-                        let mut current = control()
-                            .progress
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner);
-                        let progress = &mut current.1;
-                        progress.queued = progress.queued.saturating_sub(1);
-                        progress.done += 1;
-                        match result {
-                            Ok("real") => progress.real += 1,
-                            Ok("missing") => progress.missing += 1,
-                            Ok("not_found") => progress.not_found += 1,
-                            _ => progress.errors += 1,
-                        }
-                    }
-                    done += 1;
-                    if matches!(result,Ok("real")) { real += 1; }
-                    if result.is_err() {
-                        errors += 1;
-                    }
-                    crate::auto_jobs::progress(
-                        &library,
-                        "mangaSpines",
-                        done,
-                        total,
-                        Some(total.saturating_sub(done)),
-                        Some(errors),
-                    );
-                    // Separate from collections-changed: refresh scan projections without
-                    // acknowledging notifications or changing authoritative Work metadata.
-                    let _ = app.emit("library://manga-scans-changed", &isbn);
-                }
-                crate::auto_jobs::finish_owner(&library, "mangaSpines", errors == 0, real);
-                let current = control()
-                    .progress
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                eprintln!(
-                    "[manga scans] done={} real={} missing={} not_found={} errors={} queued={}",
-                    current.1.done,
-                    current.1.real,
-                    current.1.missing,
-                    current.1.not_found,
-                    current.1.errors,
-                    current.1.queued
-                );
-                drop(current);
-                wait(Duration::from_secs(30));
-            }
-        })
-        .expect("start manga scan worker");
-}
-
-/// `start: true` wakes the worker; it never bypasses retry deadlines or rate limits.
-#[tauri::command]
-pub(crate) fn manga_spine_scan_progress(
-    state: tauri::State<'_, AppState>,
-    start: Option<bool>,
-) -> Progress {
-    if start == Some(true) {
-        wake();
-    }
-    let current = control()
-        .progress
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if state
-        .current_library()
-        .is_some_and(|lib| lib.root().to_string_lossy() == current.0)
-    {
-        current.1.clone()
-    } else {
-        Progress::default()
-    }
-}
-
 #[cfg(test)]
 mod manga_spine_fetch_tests {
     use super::*;
@@ -707,6 +460,7 @@ mod manga_spine_fetch_tests {
         );
         assert_eq!(result, Err(FetchError::Network));
         assert!(library.spine_scan(ISBN).unwrap().unwrap().side.is_some());
+        use std::sync::atomic::{AtomicBool, Ordering};
         let active = AtomicBool::new(true);
         let result = fetch_volume(
             &library,

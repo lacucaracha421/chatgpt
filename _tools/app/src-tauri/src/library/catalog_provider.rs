@@ -76,6 +76,7 @@ impl CatalogWorkIdentity {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn khentai_numeric_id(&self) -> Result<u64, LibraryError> {
         if self.provider != CatalogProvider::KHentai {
             return Err(LibraryError::UnsupportedCatalogProvider);

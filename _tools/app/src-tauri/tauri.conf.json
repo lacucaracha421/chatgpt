@@ -4,21 +4,9 @@
   "version": "0.2.0",
   "identifier": "com.lakomics.desktop",
   "app": {
-    "windows": [
-      {
-        "create": false,
-        "title": "Lakomics",
-        "width": 1280,
-        "height": 800,
-        "minWidth": 960,
-        "minHeight": 640,
-        "decorations": false,
-        "backgroundColor": "#161718",
-        "devtools": true
-      }
-    ],
+    "windows": [],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' lakomics: http://lakomics.localhost; font-src 'self' data:; img-src 'self' blob: data: https://stashdb.org lakomics: http://lakomics.localhost https://ehgt.org https://*.ehgt.org https://*.siam-cdn.net https://gimel.mittere.io; media-src 'self' lakomics: http://lakomics.localhost http://127.0.0.1:32145"
+      "csp": null
     }
   },
   "bundle": {
@@ -62,8 +50,6 @@
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
-      "icons/128x128@2x.png",
-      "icons/icon.icns",
       "icons/icon.ico"
     ]
   }

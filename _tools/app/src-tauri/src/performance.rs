@@ -2,7 +2,6 @@
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
-use tauri::Manager;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -56,26 +55,6 @@ pub(crate) fn setup(path: &std::path::Path) -> Result<(), crate::library::error:
     let profile = crate::library::machine_settings::performance(path)?;
     let _ = ACTIVE.set(profile);
     Ok(())
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Status {
-    selected: Profile,
-    active: Profile,
-    budgets: Budgets,
-}
-#[tauri::command]
-pub(crate) fn performance_profile(app: tauri::AppHandle, profile: Option<Profile>) -> Result<Status, String> {
-    let path = app.path().app_config_dir().map_err(|e| e.to_string())?.join("library-machine.json");
-    if let Some(profile) = profile {
-        crate::library::machine_settings::set_performance(&path, profile).map_err(|e| e.to_string())?;
-    }
-    Ok(Status {
-        selected: crate::library::machine_settings::performance(&path).map_err(|e| e.to_string())?,
-        active: ACTIVE.get().copied().unwrap_or_default(),
-        budgets: budgets(),
-    })
 }
 
 #[cfg(test)]

@@ -15,7 +15,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 const LOGIN: &str = "SOMI_LOGIN_REQUIRED";
 /// How far back counts are read again. Votes settle within weeks.
 const REFRESH_DAYS: i64 = 90;
@@ -95,9 +95,6 @@ pub(crate) struct SomiState {
     fill_generation: AtomicU64,
     fill_gate: tokio::sync::Mutex<()>,
     auth_gate: tokio::sync::Mutex<()>,
-    shared_gate: Mutex<shared::SyncGate>,
-    shared_generation: AtomicU64,
-    shared_debouncing: AtomicBool,
 }
 fn locked<T>(m: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>, String> {
     m.lock()
@@ -135,82 +132,6 @@ impl crate::library::Library {
 }
 
 impl SomiState {
-    /// Entry/focus are throttled; local writes bypass the success throttle only.
-    pub fn sync_state(
-        &self,
-        app: &AppHandle,
-        local_change: bool,
-    ) -> Option<tauri::async_runtime::JoinHandle<()>> {
-        if self.require_login().is_err() {
-            return None;
-        }
-        let Ok(mut gate) = self.shared_gate.lock() else {
-            return None;
-        };
-        if !gate.begin(local_change) {
-            return None;
-        }
-        drop(gate);
-        let app = app.clone();
-        Some(tauri::async_runtime::spawn_blocking(move || {
-            let state = app.state::<SomiState>();
-            let result = (|| {
-                let library = app
-                    .state::<crate::commands::AppState>()
-                    .current_library()
-                    .ok_or("라이브러리 없음")?;
-                let config = library
-                    .cloud_sync_config()
-                    .map_err(|_| "클라우드 설정 없음")?;
-                let endpoint = config.api_base_url.as_deref().ok_or("클라우드 주소 없음")?;
-                let token = crate::library::credential::read_cloud_api_token_os()
-                    .map_err(|_| "클라우드 인증 없음")?;
-                let client = library
-                    .cloud_client(endpoint)
-                    .map_err(|_| "클라우드 연결 실패")?;
-                let token = token.expose();
-                let remote = crate::cloud::client::somi::SomiRemote {
-                    client: &client,
-                    token: &token,
-                };
-                shared::reconcile(state.index(&app)?, client.base(), &remote)
-            })();
-            let pending = state
-                .shared_gate
-                .lock()
-                .map(|mut gate| gate.finish(result))
-                .unwrap_or(false);
-            if pending {
-                state.sync_state(&app, true);
-            }
-        }))
-    }
-    pub fn flush_state(&self, app: &AppHandle) {
-        self.shared_generation.fetch_add(1, Ordering::AcqRel);
-        self.sync_state(app, true);
-    }
-    fn debounce_state(&self, app: &AppHandle) {
-        if self.shared_debouncing.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        let app = app.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            let state = app.state::<SomiState>();
-            loop {
-                let generation = state.shared_generation.load(Ordering::Acquire);
-                std::thread::sleep(Duration::from_secs(4));
-                if state.shared_generation.load(Ordering::Acquire) != generation {
-                    continue;
-                }
-                state.shared_debouncing.store(false, Ordering::Release);
-                state.sync_state(&app, true);
-                if state.shared_generation.load(Ordering::Acquire) != generation {
-                    state.debounce_state(&app);
-                }
-                break;
-            }
-        });
-    }
     pub fn toggle_bookmark(&self, app: &AppHandle, id: &str) -> Result<bool, String> {
         self.require_login()?;
         let post = {
@@ -223,7 +144,6 @@ impl SomiState {
                 .unwrap_or_else(|| index.bookmark_post(id))?
         };
         let bookmarked = locked(self.index(app)?)?.toggle_bookmark(&post)?;
-        self.sync_state(app, true);
         if bookmarked {
             let cover = self.cached_cover(&post).ok().flatten();
             let app = app.clone();
@@ -490,27 +410,6 @@ impl SomiState {
         )
         .await
     }
-    pub async fn search(
-        &self,
-        app: &AppHandle,
-        query: &str,
-        sort: &str,
-        page: u32,
-        days: Option<u32>,
-        bookmarked: bool,
-    ) -> Result<SearchPage, String> {
-        let epoch = self.require_login()?;
-        let offset = page.max(1).saturating_sub(1).saturating_mul(60);
-        let mut found =
-            locked(self.index(app)?)?.search(query, sort, days, offset, 60, bookmarked)?;
-        for post in &mut found.items {
-            post.cover = self.cached_cover(post)?;
-        }
-        if !self.current(epoch) {
-            return Err(LOGIN.into());
-        }
-        Ok(found)
-    }
     fn cached_cover(&self, post: &Post) -> Result<Option<String>, String> {
         if let Some(key) = post.cover_key.as_deref().filter(|key| thumbs::saved(key)) {
             let rev = thumbs::session_epoch();
@@ -598,10 +497,7 @@ impl SomiState {
         let ids = &ids[..ids.len().min(60)];
         let mut seen = HashSet::new();
         let mut resolved = Vec::new();
-        let initial = self.collect_resolved_covers(app, ids, &mut seen, &mut resolved, epoch)?;
-        if !initial.is_empty() && self.fill_is_current(generation) {
-            let _ = app.emit("somi-covers", &initial);
-        }
+        self.collect_resolved_covers(app, ids, &mut seen, &mut resolved, epoch)?;
         let posts = locked(self.index(app)?)?.posts_by_ids(ids)?;
         let mut need = Vec::new();
         for post in &posts {
@@ -613,7 +509,6 @@ impl SomiState {
             }
         }
         let runs = plan_runs(need);
-        let multi_run = runs.len() > 1;
         for (from, size) in runs {
             if !self.current(epoch) {
                 return Err(LOGIN.into());
@@ -632,12 +527,9 @@ impl SomiState {
             }
             locked(self.index(app)?)?.record_window(cursor.as_ref(), &page, false)?;
             // Persist covers of any completed run even if a newer scroll supersedes the remaining runs.
-            let batch = self.collect_resolved_covers(app, ids, &mut seen, &mut resolved, epoch)?;
+            self.collect_resolved_covers(app, ids, &mut seen, &mut resolved, epoch)?;
             if !self.fill_is_current(generation) {
                 return Ok(Vec::new());
-            }
-            if multi_run && !batch.is_empty() {
-                let _ = app.emit("somi-covers", &batch);
             }
         }
         if !self.current(epoch) {
@@ -715,8 +607,6 @@ impl SomiState {
         self.require_login()?;
         app.state::<KoneTransport>().touch();
         locked(self.index(app)?)?.save_page(id, page)?;
-        self.shared_generation.fetch_add(1, Ordering::AcqRel);
-        self.debounce_state(app);
         Ok(())
     }
 }

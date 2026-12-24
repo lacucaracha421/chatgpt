@@ -22,7 +22,6 @@ fn idle_publication_tick_cost() {
         .unwrap();
         tx.commit().unwrap();
     }
-    #[cfg(windows)]
     fn cpu_time() -> Duration {
         use windows_sys::Win32::{
             Foundation::FILETIME,
@@ -61,7 +60,6 @@ fn idle_publication_tick_cost() {
     ] {
         crate::library::PREPARED_SELECTS.with(|n| n.set(0));
         let start = Instant::now();
-        #[cfg(windows)]
         let cpu = cpu_time();
         for _ in 0..10 {
             match probe {
@@ -101,7 +99,6 @@ fn idle_publication_tick_cost() {
             start.elapsed().as_secs_f64() * 100.0,
             crate::library::PREPARED_SELECTS.with(|n| n.get()) as f64 / 10.0
         );
-        #[cfg(windows)]
         eprintln!(
             "{name}: {:.3} CPU ms/tick (20,000 assets)",
             (cpu_time() - cpu).as_secs_f64() * 100.0

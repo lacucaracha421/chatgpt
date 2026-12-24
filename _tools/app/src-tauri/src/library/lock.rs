@@ -15,23 +15,11 @@ impl LibraryLease {
         let path = root.join(".lakomics.lock");
         let mut options = OpenOptions::new();
         options.read(true).write(true).create(true);
-        #[cfg(windows)]
         std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 0);
-
-        #[cfg(target_os = "linux")]
-        std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NOFOLLOW);
 
         let file = options
             .open(&path)
             .map_err(|source| map_lock_error(&path, source))?;
-        #[cfg(target_os = "linux")]
-        {
-            use std::os::fd::AsRawFd;
-            // SAFETY: valid owned descriptor. The lock lives until this lease is dropped.
-            if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-                return Err(map_lock_error(&path, std::io::Error::last_os_error()));
-            }
-        }
         Ok(Self { _file: file })
     }
 }

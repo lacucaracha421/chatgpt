@@ -592,49 +592,4 @@ mod tests {
         let (_, date) = dos_time(Some(SystemTime::now()));
         assert!(date >> 9 >= 45, "year after 2025");
     }
-
-    #[cfg(unix)]
-    #[test]
-    fn symlinks_are_skipped_not_followed() {
-        let source = tempfile::tempdir().unwrap();
-        let outside = source.path().join("outside");
-        fs::create_dir(&outside).unwrap();
-        fs::write(outside.join("secret.txt"), b"s").unwrap();
-        let root = source.path().join("f");
-        fs::create_dir(&root).unwrap();
-        fs::write(root.join("a.txt"), b"a").unwrap();
-        std::os::unix::fs::symlink(&outside, root.join("link-dir")).unwrap();
-        std::os::unix::fs::symlink(outside.join("secret.txt"), root.join("link-file")).unwrap();
-        let temp = tempfile::tempdir().unwrap();
-        let plan = plan(&root, temp.path()).unwrap();
-        let names: Vec<&str> = plan
-            .entries
-            .iter()
-            .map(|entry| entry.name.as_str())
-            .collect();
-        assert_eq!(names, ["f/a.txt"]);
-        assert_eq!(plan.skipped, 2);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn unreadable_files_are_left_out_and_counted() {
-        use std::os::unix::fs::PermissionsExt;
-        let source = tempfile::tempdir().unwrap();
-        let root = source.path().join("f");
-        fs::create_dir(&root).unwrap();
-        fs::write(root.join("a.txt"), b"a").unwrap();
-        fs::write(root.join("b.txt"), b"b").unwrap();
-        fs::set_permissions(root.join("a.txt"), fs::Permissions::from_mode(0o000)).unwrap();
-        if File::open(root.join("a.txt")).is_ok() {
-            return; // running as root: permissions do not apply
-        }
-        let temp = tempfile::tempdir().unwrap();
-        let plan = plan(&root, temp.path()).unwrap();
-        let output = temp.path().join("f.zip");
-        let skipped = write(&plan, &output, &AtomicBool::new(false), |_| {}).unwrap();
-        assert_eq!(skipped, 1);
-        let members = read_back(&fs::read(&output).unwrap());
-        assert_eq!(members, [("f/b.txt".to_owned(), b"b".to_vec())]);
-    }
 }

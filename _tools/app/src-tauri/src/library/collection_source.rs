@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::{BufReader, BufWriter};
+use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::time::{Instant, UNIX_EPOCH};
 
@@ -57,36 +57,6 @@ fn stored_collection_source_root(
         )
         .optional()?
         .flatten())
-}
-
-pub(crate) fn set_collection_source_root(
-    connection: &rusqlite::Connection,
-    library_root: &Path,
-    path: Option<&str>,
-) -> Result<(), LibraryError> {
-    let stored = path.map(|value| -> Result<String, LibraryError> {
-        let resolved = resolve_source_root(library_root, value)?;
-        let path = PathBuf::from(&resolved);
-        if !path.is_absolute() { return Err(LibraryError::MediaNotFound); }
-        fs::create_dir_all(&path).map_err(|source| LibraryError::CreateDirectory {
-            path: path.clone(), source,
-        })?;
-        let canonical = fs::canonicalize(&path).map_err(|source| LibraryError::ReadMedia {
-            path: path.clone(), source,
-        })?;
-        let root = fs::canonicalize(library_root).map_err(|source| LibraryError::ReadMedia {
-            path: library_root.to_path_buf(), source,
-        })?;
-        Ok(match canonical.strip_prefix(&root) {
-            Ok(relative) => format!("./{}", relative.iter().map(|part| part.to_string_lossy()).collect::<Vec<_>>().join("/")),
-            Err(_) => resolved,
-        })
-    }).transpose()?;
-    connection.execute(
-        "UPDATE library_settings SET collection_source_root = ?1 WHERE singleton = 1",
-        [stored.as_deref()],
-    )?;
-    Ok(())
 }
 
 // Relative settings travel with the library. Recover old absolute paths only for
@@ -346,16 +316,6 @@ pub(crate) fn source_preview_path(collection_dir: &Path) -> Result<PathBuf, Libr
 }
 
 impl Library {
-    pub fn collection_source_root(&self) -> Result<Option<String>, LibraryError> {
-        let connection = self.connection()?;
-        collection_source_root(&connection, self.root())
-    }
-
-    pub fn set_collection_source_root(&self, path: Option<&str>) -> Result<(), LibraryError> {
-        let connection = self.connection()?;
-        set_collection_source_root(&connection, self.root(), path)
-    }
-
     pub fn list_collection_covers(
         &self,
         collection_id: &str,
@@ -753,32 +713,6 @@ impl Library {
         self.open_manga_media(&source_root, file_path)
     }
 
-    pub fn collection_cover_thumbnail_media(
-        &self,
-        collection_id: &str,
-        file_name: &str,
-    ) -> Result<MediaResponse, LibraryError> {
-        let (source_root, file_path) =
-            self.collection_source_image_path(collection_id, Some(file_name))?;
-        self.collection_thumbnail_media(collection_id, &source_root, file_path)
-    }
-
-    pub fn collection_source_preview_media(
-        &self,
-        collection_id: &str,
-    ) -> Result<MediaResponse, LibraryError> {
-        let (source_root, preview) = self.collection_source_image_path(collection_id, None)?;
-        self.open_manga_media(&source_root, preview)
-    }
-
-    pub fn collection_source_thumbnail_media(
-        &self,
-        collection_id: &str,
-    ) -> Result<MediaResponse, LibraryError> {
-        let (source_root, preview) = self.collection_source_image_path(collection_id, None)?;
-        self.collection_thumbnail_media(collection_id, &source_root, preview)
-    }
-
     fn collection_source_image_path(
         &self,
         collection_id: &str,
@@ -806,95 +740,6 @@ impl Library {
         };
         Ok((source_root, image_path))
     }
-
-    fn collection_thumbnail_media(
-        &self,
-        collection_id: &str,
-        source_root: &Path,
-        source_path: PathBuf,
-    ) -> Result<MediaResponse, LibraryError> {
-        let source = self.open_manga_media(source_root, source_path.clone())?;
-        let source_modified_nanos = source
-            .file
-            .metadata()
-            .and_then(|metadata| metadata.modified())
-            .map_err(|source| LibraryError::ReadMedia {
-                path: source_path.clone(),
-                source,
-            })?
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let canonical_root =
-            fs::canonicalize(source_root).map_err(|source| LibraryError::ReadMedia {
-                path: source_root.to_path_buf(),
-                source,
-            })?;
-        let canonical_source =
-            fs::canonicalize(&source_path).map_err(|source| LibraryError::ReadMedia {
-                path: source_path.clone(),
-                source,
-            })?;
-        // 하위 폴더(games/comics/movies)에서 해석된 소스는 루트 기준 상대 경로 계산이
-        // 실패할 수 있으므로 소스가 있는 폴더 기준으로도 시도한다. 캐시 키에는
-        // 컬렉션 ID가 함께 들어가므로 상대 경로 기준이 달라져도 충돌하지 않는다.
-        // (open_manga_media에서 루트 하위 경로 검증은 이미 끝난 상태다.)
-        let source_relative_path = canonical_source
-            .strip_prefix(&canonical_root)
-            .ok()
-            .or_else(|| {
-                canonical_source
-                    .parent()
-                    .and_then(|dir| canonical_source.strip_prefix(dir).ok())
-            })
-            .ok_or(LibraryError::UnsafeMediaPath)?;
-        let thumbnail_relative_path = collection_thumbnail_relative_path(
-            collection_id,
-            source_relative_path,
-            source.length,
-            source_modified_nanos,
-        );
-        let thumbnail_path = self.root().join(&thumbnail_relative_path);
-        if thumbnail_path.exists() {
-            return self.open_library_media(&thumbnail_relative_path);
-        }
-
-        let image = image::ImageReader::new(BufReader::new(source.file))
-            .with_guessed_format()
-            .map_err(|_| LibraryError::UnsupportedImage)?
-            .decode()
-            .map_err(|_| LibraryError::UnsupportedImage)?;
-        let temporary_path = thumbnail_path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
-        if let Err(error) = write_collection_thumbnail(&image, &temporary_path) {
-            let _ = fs::remove_file(&temporary_path);
-            return Err(error);
-        }
-        if let Err(source) = fs::rename(&temporary_path, &thumbnail_path) {
-            let _ = fs::remove_file(&temporary_path);
-            if !thumbnail_path.exists() {
-                return Err(LibraryError::WriteCollectionThumbnail {
-                    path: thumbnail_path,
-                    source,
-                });
-            }
-        }
-        self.open_library_media(&thumbnail_relative_path)
-    }
-}
-
-fn collection_thumbnail_relative_path(
-    collection_id: &str,
-    source_relative_path: &Path,
-    source_length: u64,
-    source_modified_nanos: u128,
-) -> String {
-    let normalized = source_relative_path.to_string_lossy().replace('\\', "/");
-    let identity = format!("{normalized}\0{source_length}\0{source_modified_nanos}");
-    let hash = Sha256::digest(identity.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-    format!("collection-thumbnails/{collection_id}/{hash}.webp")
 }
 
 pub(crate) fn write_collection_thumbnail(
@@ -922,9 +767,47 @@ pub(crate) fn write_collection_thumbnail(
 }
 
 #[cfg(test)]
+pub(crate) fn set_collection_source_root(
+    connection: &rusqlite::Connection,
+    library_root: &Path,
+    path: Option<&str>,
+) -> Result<(), LibraryError> {
+    let stored = path.map(|value| -> Result<String, LibraryError> {
+        let resolved = resolve_source_root(library_root, value)?;
+        let path = PathBuf::from(&resolved);
+        if !path.is_absolute() { return Err(LibraryError::MediaNotFound); }
+        fs::create_dir_all(&path).map_err(|source| LibraryError::CreateDirectory {
+            path: path.clone(), source,
+        })?;
+        let canonical = fs::canonicalize(&path).map_err(|source| LibraryError::ReadMedia {
+            path: path.clone(), source,
+        })?;
+        let root = fs::canonicalize(library_root).map_err(|source| LibraryError::ReadMedia {
+            path: library_root.to_path_buf(), source,
+        })?;
+        Ok(match canonical.strip_prefix(&root) {
+            Ok(relative) => format!("./{}", relative.iter().map(|part| part.to_string_lossy()).collect::<Vec<_>>().join("/")),
+            Err(_) => resolved,
+        })
+    }).transpose()?;
+    connection.execute(
+        "UPDATE library_settings SET collection_source_root = ?1 WHERE singleton = 1",
+        [stored.as_deref()],
+    )?;
+    Ok(())
+}
+
+#[cfg(test)]
+impl Library {
+    pub fn set_collection_source_root(&self, path: Option<&str>) -> Result<(), LibraryError> {
+        let connection = self.connection()?;
+        set_collection_source_root(&connection, self.root(), path)
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use std::io::Read;
-    use std::time::{Duration, SystemTime};
 
     use super::*;
 
@@ -951,6 +834,14 @@ mod tests {
         (temp, library, collection_dir)
     }
 
+    fn preview(collection_dir: &Path) -> Vec<u8> {
+        fs::read(source_preview_path(collection_dir).unwrap()).unwrap()
+    }
+
+    fn source_root(library: &Library) -> Option<String> {
+        collection_source_root(&library.connection().unwrap(), library.root()).unwrap()
+    }
+
     fn read_media(mut media: MediaResponse) -> Vec<u8> {
         let mut bytes = Vec::new();
         media.file.read_to_end(&mut bytes).unwrap();
@@ -972,9 +863,8 @@ mod tests {
         let bytes = write_png(&root.join("series/thumbnail.png"), 24, 32);
         for old in [r"Z:\old-library\collection-sources\book", "/missing/old-library/collection-sources/book"] {
             library.connection().unwrap().execute("UPDATE library_settings SET collection_source_root=?1", [old]).unwrap();
-            assert_eq!(library.collection_source_root().unwrap(), Some(root.to_string_lossy().into_owned()));
-            assert_eq!(read_media(library.collection_source_preview_media(COLLECTION_ID).unwrap()), bytes);
-            assert!(!read_media(library.collection_source_thumbnail_media(COLLECTION_ID).unwrap()).is_empty());
+            assert_eq!(source_root(&library), Some(root.to_string_lossy().into_owned()));
+            assert_eq!(preview(&resolve_collection_dir(&source_root(&library).unwrap(), "series")), bytes);
             let stored: String = library.connection().unwrap().query_row("SELECT collection_source_root FROM library_settings", [], |row| row.get(0)).unwrap();
             assert_eq!(stored, old);
         }
@@ -992,69 +882,21 @@ mod tests {
         let moved = temp.path().join("renamed-library");
         fs::rename(old_root, &moved).unwrap();
         let library = Library::open(&moved).unwrap();
-        assert_eq!(library.collection_source_root().unwrap(), Some(moved.join("collection-sources").join("book").to_string_lossy().into_owned()));
+        assert_eq!(source_root(&library), Some(moved.join("collection-sources").join("book").to_string_lossy().into_owned()));
         library.set_collection_source_root(None).unwrap();
-        assert_eq!(library.collection_source_root().unwrap(), None);
+        assert_eq!(source_root(&library), None);
     }
 
     #[test]
     fn source_root_preserves_external_folders_and_rejects_traversal() {
         let (temp, library, _) = source_library();
         let external = temp.path().join("source");
-        assert_eq!(library.collection_source_root().unwrap(), Some(external.to_string_lossy().into_owned()));
+        assert_eq!(source_root(&library), Some(external.to_string_lossy().into_owned()));
         let missing = temp.path().join("external-missing");
         assert_eq!(resolve_source_root(library.root(), missing.to_str().unwrap()).unwrap(), missing.to_string_lossy());
         assert!(resolve_source_root(library.root(), "../source").is_err());
         assert!(resolve_source_root(library.root(), r"Z:\old\collection-sources\..\outside").is_err());
         assert_eq!(resolve_source_root(library.root(), r".\collection-sources\book").unwrap(), library.root().join("collection-sources").join("book").to_string_lossy());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn source_root_rejects_symlinks_outside_the_library_before_creating_folders() {
-        let (temp, library, _) = source_library();
-        std::os::unix::fs::symlink(temp.path().join("source"), library.root().join("linked")).unwrap();
-        assert!(library.set_collection_source_root(Some("./linked/new-folder")).is_err());
-        assert!(!temp.path().join("source/new-folder").exists());
-    }
-
-    #[test]
-    fn collection_thumbnail_bounds_and_reuses_source_preview() {
-        let (_temp, library, collection_dir) = source_library();
-        write_png(&collection_dir.join("chosen.png"), 1200, 800);
-        fs::write(collection_dir.join("info.txt"), "Cover: chosen.png\n").unwrap();
-
-        let media = library
-            .collection_source_thumbnail_media(COLLECTION_ID)
-            .unwrap();
-        assert_eq!(media.mime, "image/webp");
-        let first = read_media(media);
-        let decoded =
-            image::load_from_memory_with_format(&first, image::ImageFormat::WebP).unwrap();
-        assert_eq!((decoded.width(), decoded.height()), (360, 240));
-
-        let cache_dir = library
-            .root()
-            .join("collection-thumbnails")
-            .join(COLLECTION_ID);
-        let cache_files = fs::read_dir(&cache_dir)
-            .unwrap()
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap();
-        assert_eq!(cache_files.len(), 1);
-        let cache_path = cache_files[0].path();
-        let first_modified = fs::metadata(&cache_path).unwrap().modified().unwrap();
-
-        let second = read_media(
-            library
-                .collection_source_thumbnail_media(COLLECTION_ID)
-                .unwrap(),
-        );
-        assert_eq!(second, first);
-        assert_eq!(
-            fs::metadata(cache_path).unwrap().modified().unwrap(),
-            first_modified
-        );
     }
 
     #[test]
@@ -1067,10 +909,7 @@ mod tests {
         fs::create_dir_all(&game_dir).unwrap();
         write_png(&game_dir.join("thumbnail.webp"), 1200, 800);
 
-        let media = library
-            .collection_source_thumbnail_media(COLLECTION_ID)
-            .unwrap();
-        assert_eq!(media.mime, "image/webp");
+        assert_eq!(source_preview_path(&resolve_collection_dir(&source_root.to_string_lossy(), "series")).unwrap(), game_dir.join("thumbnail.webp"));
 
         fs::create_dir_all(game_dir.join(COVERS_DIR)).unwrap();
         let cover = write_png(&game_dir.join(COVERS_DIR).join("poster.png"), 800, 1200);
@@ -1350,7 +1189,6 @@ mod tests {
         assert_eq!(artworks, 0);
     }
 
-    #[cfg(windows)]
     #[test]
     fn purging_referenced_asset_keeps_artwork_bytes() {
         let (_temp, library, collection_dir) = source_library();
@@ -1466,85 +1304,8 @@ mod tests {
     }
 
     #[test]
-    fn collection_thumbnail_isolates_covers_and_preserves_original_media() {
-        let (_temp, library, collection_dir) = source_library();
-        let covers_dir = collection_dir.join(COVERS_DIR);
-        let first_path = covers_dir.join("vol_1_cover.png");
-        let second_path = covers_dir.join("vol_2_cover.png");
-        let first_original = write_png(&first_path, 800, 1200);
-        write_png(&second_path, 900, 600);
-
-        let first = read_media(
-            library
-                .collection_cover_thumbnail_media(COLLECTION_ID, "vol_1_cover.png")
-                .unwrap(),
-        );
-        let second = read_media(
-            library
-                .collection_cover_thumbnail_media(COLLECTION_ID, "vol_2_cover.png")
-                .unwrap(),
-        );
-
-        assert_ne!(first, second);
-        let cache_dir = library
-            .root()
-            .join("collection-thumbnails")
-            .join(COLLECTION_ID);
-        assert_eq!(fs::read_dir(cache_dir).unwrap().count(), 2);
-        assert_eq!(
-            read_media(
-                library
-                    .collection_cover_media(COLLECTION_ID, "vol_1_cover.png")
-                    .unwrap(),
-            ),
-            first_original,
-        );
-    }
-
-    #[test]
-    fn collection_thumbnail_refreshes_when_source_changes() {
-        let (_temp, library, collection_dir) = source_library();
-        let source_path = collection_dir.join("chosen.png");
-        write_png(&source_path, 1200, 800);
-        fs::write(collection_dir.join("info.txt"), "Cover: chosen.png\n").unwrap();
-        read_media(
-            library
-                .collection_source_thumbnail_media(COLLECTION_ID)
-                .unwrap(),
-        );
-
-        write_png(&source_path, 800, 1200);
-        fs::File::options()
-            .write(true)
-            .open(&source_path)
-            .unwrap()
-            .set_modified(SystemTime::now() + Duration::from_secs(1))
-            .unwrap();
-
-        let refreshed = read_media(
-            library
-                .collection_source_thumbnail_media(COLLECTION_ID)
-                .unwrap(),
-        );
-        let decoded =
-            image::load_from_memory_with_format(&refreshed, image::ImageFormat::WebP).unwrap();
-        assert_eq!((decoded.width(), decoded.height()), (240, 360));
-        assert_eq!(
-            fs::read_dir(
-                library
-                    .root()
-                    .join("collection-thumbnails")
-                    .join(COLLECTION_ID)
-            )
-            .unwrap()
-            .count(),
-            2,
-        );
-    }
-
-    #[test]
     fn source_preview_uses_the_relative_info_cover_override() {
-        let (_temp, library, collection_dir) = source_library();
+        let (_temp, _library, collection_dir) = source_library();
         fs::write(collection_dir.join("chosen.png"), b"chosen").unwrap();
         fs::write(collection_dir.join("thumbnail.webp"), b"thumbnail").unwrap();
         fs::write(
@@ -1558,16 +1319,12 @@ mod tests {
         )
         .unwrap();
 
-        let media = library
-            .collection_source_preview_media(COLLECTION_ID)
-            .unwrap();
-
-        assert_eq!(read_media(media), b"chosen");
+        assert_eq!(preview(&collection_dir), b"chosen");
     }
 
     #[test]
     fn source_preview_uses_the_legacy_fallback_order() {
-        let (_temp, library, collection_dir) = source_library();
+        let (_temp, _library, collection_dir) = source_library();
         let webp_thumbnail = collection_dir.join("thumbnail.webp");
         let png_thumbnail = collection_dir.join("thumbnail.png");
         let root_image = collection_dir.join("poster.png");
@@ -1578,45 +1335,29 @@ mod tests {
         fs::write(&volume, b"volume").unwrap();
 
         assert_eq!(
-            read_media(
-                library
-                    .collection_source_preview_media(COLLECTION_ID)
-                    .unwrap()
-            ),
+            preview(&collection_dir),
             b"webp-thumbnail"
         );
         fs::remove_file(webp_thumbnail).unwrap();
         assert_eq!(
-            read_media(
-                library
-                    .collection_source_preview_media(COLLECTION_ID)
-                    .unwrap()
-            ),
+            preview(&collection_dir),
             b"png-thumbnail"
         );
         fs::remove_file(png_thumbnail).unwrap();
         assert_eq!(
-            read_media(
-                library
-                    .collection_source_preview_media(COLLECTION_ID)
-                    .unwrap()
-            ),
+            preview(&collection_dir),
             b"root-image"
         );
         fs::remove_file(root_image).unwrap();
         assert_eq!(
-            read_media(
-                library
-                    .collection_source_preview_media(COLLECTION_ID)
-                    .unwrap()
-            ),
+            preview(&collection_dir),
             b"volume"
         );
     }
 
     #[test]
     fn source_preview_ignores_an_info_cover_outside_the_collection_folder() {
-        let (_temp, library, collection_dir) = source_library();
+        let (_temp, _library, collection_dir) = source_library();
         fs::write(
             collection_dir.parent().unwrap().join("outside.png"),
             b"outside",
@@ -1625,25 +1366,17 @@ mod tests {
         fs::write(collection_dir.join("thumbnail.webp"), b"safe-thumbnail").unwrap();
         fs::write(collection_dir.join("info.txt"), "Cover: ../outside.png\n").unwrap();
 
-        let media = library
-            .collection_source_preview_media(COLLECTION_ID)
-            .unwrap();
-
-        assert_eq!(read_media(media), b"safe-thumbnail");
+        assert_eq!(preview(&collection_dir), b"safe-thumbnail");
     }
 
     #[test]
     fn source_preview_ignores_an_info_cover_with_an_unsupported_extension() {
-        let (_temp, library, collection_dir) = source_library();
+        let (_temp, _library, collection_dir) = source_library();
         fs::write(collection_dir.join("notes.txt"), b"not-an-image").unwrap();
         fs::write(collection_dir.join("thumbnail.webp"), b"safe-thumbnail").unwrap();
         fs::write(collection_dir.join("info.txt"), "Cover: notes.txt\n").unwrap();
 
-        let media = library
-            .collection_source_preview_media(COLLECTION_ID)
-            .unwrap();
-
-        assert_eq!(read_media(media), b"safe-thumbnail");
+        assert_eq!(preview(&collection_dir), b"safe-thumbnail");
     }
 
     #[test]

@@ -668,6 +668,7 @@ pub(super) fn write_role(
 // ---------------------------------------------------------------------------
 
 impl Library {
+    #[cfg(test)]
     /// Send pending Classification intents to the authority, oldest first.
     ///
     /// Transport or authorization failures propagate as their typed state and leave this

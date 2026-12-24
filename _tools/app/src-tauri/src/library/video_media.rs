@@ -6,7 +6,6 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
 use rusqlite::{params, OptionalExtension};
@@ -484,7 +483,6 @@ impl Library {
             self.mark_video_failed(asset_id)?;
             return Err(error);
         }
-        crate::workload::video_prepared();
         self.requeue_cloud_asset_after_thumbnail_ready(asset_id)?;
         Ok(())
     }
@@ -640,7 +638,6 @@ impl Library {
                 self.mark_video_failed(asset_id)?;
                 return Err(error);
             }
-            crate::workload::video_prepared();
         }
         Ok(())
     }
@@ -837,7 +834,6 @@ fn run_tool_with_cancel<const N: usize>(
     })
 }
 
-#[cfg(windows)]
 fn tool_path(name: &str) -> Option<PathBuf> {
     let executable_name = format!("{name}.exe");
     let current_executable = std::env::current_exe().ok();
@@ -857,21 +853,6 @@ fn tool_path(name: &str) -> Option<PathBuf> {
         .into_iter()
         .flatten()
         .find(|path| path.is_file())
-}
-
-#[cfg(target_os = "linux")]
-fn tool_path(name: &str) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    if !matches!(name, "ffmpeg" | "ffprobe") {
-        return None;
-    }
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .filter(|directory| directory.is_absolute())
-        .map(|directory| directory.join(name))
-        .find(|path| {
-            path.metadata()
-                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        })
 }
 
 /// Fingerprint jobs share the installed tools, but never create playback derivatives.
@@ -1048,12 +1029,10 @@ fn run_similarity_tool(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
     command.creation_flags(0x08000000 | 0x00004000); // CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
     let mut child = ReapedChild(command.spawn().map_err(|_| "tool_unavailable")?);
     // Kernel ownership also terminates this child if the application exits before
     // its cancellation worker can run. Ordinary completion still kill/waits below.
-    #[cfg(windows)]
     let _job = SimilarityProcessJob::assign(&child.0)?;
     let stdout = child.0.stdout.take().ok_or("decode_failed")?;
     let stderr = child.0.stderr.take().ok_or("decode_failed")?;
@@ -1111,10 +1090,8 @@ fn run_similarity_tool(
     })
 }
 
-#[cfg(windows)]
 struct SimilarityProcessJob(windows_sys::Win32::Foundation::HANDLE);
 
-#[cfg(windows)]
 impl SimilarityProcessJob {
     fn assign(child: &std::process::Child) -> Result<Self, &'static str> {
         use std::os::windows::io::AsRawHandle;
@@ -1145,7 +1122,6 @@ impl SimilarityProcessJob {
     }
 }
 
-#[cfg(windows)]
 impl Drop for SimilarityProcessJob {
     fn drop(&mut self) {
         unsafe {

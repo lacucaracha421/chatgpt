@@ -12,6 +12,7 @@ fn text<'a>(v: &'a Value, key: &str) -> &'a str {
 }
 
 impl MemoEditor {
+    #[cfg(test)]
     pub fn series_confirm_count(&self, series: &str) -> Option<u32> {
         if let Ok(counts) = self.0.character_confirm_counts(Some(series)) {
             return Some(counts.recognition + counts.tag + counts.recheck);

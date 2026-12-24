@@ -1396,10 +1396,6 @@ fn collection_authority_batch4_operations_fence_unadopted_and_rare_imports() {
         Err(LibraryError::CollectionNotFound) | Err(LibraryError::CollectionAuthorityNotAdopted)
     ));
     assert!(matches!(
-        l.import_book_collections("nonexistent"),
-        Err(LibraryError::CollectionAuthorityOperationUnavailable)
-    ));
-    assert!(matches!(
         l.connect_igdb_game("missing", 42),
         Err(LibraryError::CollectionAuthorityNotAdopted)
     ));

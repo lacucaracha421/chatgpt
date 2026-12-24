@@ -1,7 +1,6 @@
 use super::super::characters::tests::Fixture;
 use super::*;
 use sha2::{Digest, Sha256};
-use std::path::PathBuf;
 
 #[test]
 fn augmentation_publication_is_additive_and_respects_manual_vetoes() {
@@ -864,67 +863,6 @@ fn mixed_root_work_labels_the_scope_instead_of_the_first_series() {
 
 #[test]
 #[ignore = "requires explicit test Python; fake protocol worker in TEMP"]
-fn native_auto_and_manual_scan_share_one_worker_and_keep_review_durable() {
-    let f = Fixture::new();
-    let target = f.ready("A");
-    let config = config(&f);
-    run(&f, &config, "asset-5");
-    assert_eq!(
-        f.library.character_relations_for_asset("asset-5").unwrap(),
-        vec![target.id.clone()]
-    );
-    assert!(f
-        .library
-        .get_character_target(&target.id)
-        .unwrap()
-        .learned_references
-        .is_empty());
-    let status = f
-        .library
-        .start_character_scan(&target.id, &target.fingerprint, config.clone())
-        .unwrap();
-    let start = std::time::Instant::now();
-    loop {
-        let state = f.library.character_scan_status().unwrap();
-        assert!(start.elapsed() < Duration::from_secs(5));
-        if state.state != "running" {
-            assert_eq!(state.state, "completed", "{:?}", state.error);
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert!(!f
-        .library
-        .character_scan_results(&status.id, None, 20)
-        .unwrap()
-        .is_empty());
-    let log = std::fs::read_to_string(config.script.with_extension("log")).unwrap();
-    assert_eq!(log.lines().filter(|l| *l == "start").count(), 1);
-    assert_eq!(log.lines().filter(|l| *l == "load_query").count(), 1);
-    assert_eq!(
-        f.library
-            .character_autotag_job("asset-5")
-            .unwrap()
-            .unwrap()
-            .state,
-        "completed"
-    );
-    assert!(f.library.claim_character_autotag().unwrap().is_none());
-    assert_eq!(
-        f.library.character_relations_for_asset("asset-5").unwrap(),
-        vec![target.id]
-    );
-    assert_eq!(
-        f.library
-            .character_autotag_job("asset-5")
-            .unwrap()
-            .unwrap()
-            .state,
-        "completed"
-    );
-}
-#[test]
-#[ignore = "requires explicit test Python; fake protocol worker in TEMP"]
 fn same_scope_history_growth_does_not_add_queries_or_worker_starts() {
     let f = Fixture::new();
     f.ready("A");
@@ -1156,103 +1094,6 @@ fn externally_changed_reference_cannot_authorize_automatic_decisions() {
         .unwrap()
         .prepared_references
         .is_none());
-}
-
-#[test]
-#[ignore = "real external fixture and models; explicit environment required"]
-fn real_native_incremental_queue_reuses_kisaki_references() {
-    let fixture = PathBuf::from(std::env::var_os("LAKOMICS_CHARACTER_TEST_FIXTURE").unwrap());
-    let mut refs = std::fs::read_dir(fixture.join("refs"))
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.is_file())
-        .collect::<Vec<_>>();
-    let mut queries = std::fs::read_dir(fixture.join("target"))
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.is_file())
-        .collect::<Vec<_>>();
-    refs.sort();
-    queries.sort();
-    assert_eq!(refs.len(), 5);
-    assert!(queries.len() >= 2);
-    let f = Fixture::new();
-    for (index, source) in refs.iter().chain(queries.iter().take(2)).enumerate() {
-        let destination = f.temp.path().join(format!("assets/asset-{index}.png"));
-        std::fs::copy(source, &destination).unwrap();
-        let bytes = std::fs::read(&destination).unwrap();
-        let hash = Sha256::digest(&bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
-        f.library
-            .connection()
-            .unwrap()
-            .execute(
-                "UPDATE assets SET content_hash=?2,byte_size=?3 WHERE id=?1",
-                params![format!("asset-{index}"), hash, bytes.len() as i64],
-            )
-            .unwrap();
-    }
-    f.library
-        .connection()
-        .unwrap()
-        .execute(
-            "UPDATE asset_classifications SET classification_id=?1 WHERE asset_id='asset-6'",
-            [&f.series],
-        )
-        .unwrap();
-    let target = f.ready("Kisaki");
-    let config = RuntimeConfig {
-        performance: crate::performance::Profile::Laptop.budgets(),
-        python: std::env::var_os("LAKOMICS_CHARACTER_TEST_PYTHON")
-            .unwrap()
-            .into(),
-        script: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../character-runtime/scan_worker.py"),
-        augmentation_model: None,
-        s36_shadow_disabled: true,
-        shadow_model: None,
-        models: std::env::var_os("LAKOMICS_CHARACTER_TEST_MODELS")
-            .unwrap()
-            .into(),
-    };
-    f.library
-        .start_character_scan(&target.id, &target.fingerprint, config.clone())
-        .unwrap();
-    let wait_started = std::time::Instant::now();
-    loop {
-        let status = f.library.character_scan_status().unwrap();
-        assert!(
-            wait_started.elapsed() < Duration::from_secs(60),
-            "{status:?}"
-        );
-        if status.state != "running" {
-            assert_eq!(status.state, "completed", "{status:?}");
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let started = std::time::Instant::now();
-    run(&f, &config, "asset-5");
-    let first = started.elapsed();
-    let started = std::time::Instant::now();
-    run(&f, &config, "asset-6");
-    let second = started.elapsed();
-    assert!(f
-        .library
-        .character_incremental
-        .lock()
-        .unwrap()
-        .prepared_references
-        .is_some());
-    for id in ["asset-5", "asset-6"] {
-        assert_eq!(
-            f.library.character_autotag_job(id).unwrap().unwrap().state,
-            "completed"
-        );
-    }
-    println!("kisaki incremental first={first:?} warm={second:?}");
 }
 
 #[test]
@@ -3196,8 +3037,6 @@ fn s36_catch_up_skips_scored_references_and_reuses_the_score_cache() {
         .unwrap()
         .s36_checked
         .clear();
-    #[cfg(unix)]
-    f.library.character_reference_files.lock().unwrap().clear();
     ORIGINAL_OPENS.with(|n| n.set(0));
     assert!(f.library.s36_catch_up(&cfg).unwrap().is_none());
     assert_eq!(

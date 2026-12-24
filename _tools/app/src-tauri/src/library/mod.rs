@@ -62,9 +62,6 @@ mod catalog_visibility;
 mod character_augmentation;
 mod character_active;
 pub mod character_autotag;
-// The retired inference implementation is compiled only for historical fixtures.
-#[cfg(test)]
-mod character_claude;
 mod character_history;
 pub(crate) mod character_changes;
 pub mod character_conversion;
@@ -94,17 +91,17 @@ mod character_scope;
 pub mod character_series_move;
 pub mod character_containers;
 pub mod character_series_unregister;
-pub mod character_subfolder_cleanup;
 mod character_shadow;
 pub mod character_shadow_backfill;
 mod character_shadow_queue;
 pub mod character_shadow_review;
-#[cfg(test)]
-mod character_recognition_plan;
 mod character_sources;
 mod character_training;
 pub(crate) mod character_worker;
+// Paused since 2026-10-17 (NL-SEARCH-001), kept for a later restart.
+#[allow(dead_code)]
 pub(crate) mod nl_search;
+#[allow(dead_code)]
 pub(crate) mod nl_search_worker;
 pub mod character_triage;
 pub mod character_workflow;
@@ -139,8 +136,6 @@ pub(crate) mod dev_guard;
 pub(crate) use db::is_valid_library_id;
 mod drag_out;
 pub(crate) mod kakao_books;
-#[cfg(target_os = "linux")]
-mod linux_fs;
 pub(crate) mod notes;
 pub use notes::home;
 mod home_editor;
@@ -149,8 +144,6 @@ pub use home_editor::{AssignmentUndo, MemoEditor, PcPerformerSession, PersonalBa
 pub use home_editor::IdleInbox;
 mod home_demo;
 pub use home_demo::DemoNotes;
-#[cfg(target_os = "linux")]
-pub(crate) use drag_out::PreparedAssetDrag;
 pub(crate) mod artist_style;
 pub(crate) mod artists;
 pub use artists::native as artist_native;
@@ -215,7 +208,6 @@ pub(crate) mod remote_media;
 pub(crate) mod remote_progress;
 pub(crate) mod restore_guard;
 mod revisit;
-mod revisit_color;
 mod similarity;
 pub(crate) mod similarity_review_sync;
 mod similarity_scan;
@@ -253,25 +245,8 @@ pub(crate) use work_artwork::MAX_WORK_ARTWORK_BYTES;
 
 #[derive(Debug, Clone, Copy)]
 pub enum MediaVariant {
-    TrashThumbnail,
     Asset,
     Thumbnail,
-    Playback,
-    ScrubFrame(u32),
-    MangaCover,
-    MangaPage(u32),
-    CollectionCover,
-    CollectionCoverThumbnail,
-    CollectionSourcePreview,
-    CollectionSourceThumbnail,
-    WorkArtwork,
-    WorkArtworkThumbnail,
-    WorkArtworkSpine,
-    MangaDexCoverPreview,
-    IgdbImagePreviewCover,
-    IgdbImagePreviewHero,
-    TmdbImagePreviewPoster,
-    TmdbImagePreviewBackdrop,
 }
 
 #[derive(Debug)]
@@ -347,8 +322,6 @@ pub struct Library {
     catalog_lookup_cache: Arc<Mutex<Option<online_catalog::CatalogLookupCache>>>,
     catalog_review_cache: Arc<Mutex<catalog_review::QueueCache>>,
     collection_artwork_scan_cache: Arc<Mutex<HashMap<String, u128>>>,
-    revisit_color_cache: Arc<Mutex<revisit_color::ColorCache>>,
-    revisit_color_lock: Arc<Mutex<()>>,
     artist_style_runtime: Arc<artist_style::Runtime>,
     nl_search_runtime: Arc<nl_search::Runtime>,
     character_reference_files: Arc<Mutex<character_sources::ReferenceFiles>>,
@@ -357,8 +330,6 @@ pub struct Library {
     character_wake: Arc<character_incremental::Wake>,
     character_worker_pool: Arc<character_worker::Pool>,
     character_shadow_backfill: Arc<Mutex<character_shadow_backfill::State>>,
-    #[cfg(test)]
-    character_claude: Arc<Mutex<character_claude::State>>,
     video_similarity_scan: Arc<Mutex<video_similarity::ScanState>>,
     igdb_token_cache: igdb::IgdbTokenCache,
     igdb_request_limiter: igdb::IgdbRequestLimiter,
@@ -403,7 +374,6 @@ pub(crate) struct LockedConnection<'a> {
     character_queue_changed: Arc<std::sync::atomic::AtomicBool>,
     character_wake: &'a character_incremental::Wake,
     _guard: MutexGuard<'a, ()>,
-    _startup_hold: Option<crate::perf_log::StartupSpan>,
 }
 
 impl Drop for LockedConnection<'_> {
@@ -547,8 +517,6 @@ impl Library {
             catalog_lookup_cache: Arc::new(Mutex::new(None)),
             catalog_review_cache: Arc::default(),
             collection_artwork_scan_cache: Arc::new(Mutex::new(HashMap::new())),
-            revisit_color_cache: Arc::default(),
-            revisit_color_lock: Arc::default(),
             artist_style_runtime: Arc::default(),
             nl_search_runtime: Arc::default(),
             character_reference_files: Arc::default(),
@@ -556,8 +524,6 @@ impl Library {
             character_incremental: Arc::default(),
             character_wake: Arc::default(),
             character_shadow_backfill: Arc::default(),
-            #[cfg(test)]
-            character_claude: Arc::default(),
             character_worker_pool: Arc::default(),
             video_similarity_scan: Arc::default(),
             igdb_token_cache: igdb::IgdbTokenCache::default(),
@@ -695,22 +661,11 @@ impl Library {
 
     #[track_caller]
     pub(crate) fn connection(&self) -> Result<LockedConnection<'_>, LibraryError> {
-        let startup_wait = crate::perf_log::StartupSpan::start("db.wait");
-        let wait =
-            crate::media_protocol_timing::stage(crate::media_protocol_timing::Stage::DatabaseWait);
         let guard = self
             .database_lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        drop(wait);
-        drop(startup_wait);
-        let startup_hold = crate::perf_log::StartupSpan::start("db.hold");
-        let startup_open = crate::perf_log::StartupSpan::start("db.open");
-        let open =
-            crate::media_protocol_timing::stage(crate::media_protocol_timing::Stage::DatabaseOpen);
         let connection = self.unlocked_connection()?;
-        drop(open);
-        drop(startup_open);
         #[cfg(test)]
         self.character_wake.connection_opened();
         // Every writer of the character queue goes through here, so the idle native owner
@@ -733,16 +688,6 @@ impl Library {
                 asset_count_cache.changed_table(table);
                 if character_incremental::is_queue_table(table) {
                     changed.store(true, std::sync::atomic::Ordering::Relaxed);
-                }
-                if matches!(
-                    table,
-                    "cloud_sync_queue"
-                        | "cloud_backfill_control"
-                        | "cloud_backfill_scope"
-                        | "library_settings"
-                        | "assets"
-                ) {
-                    crate::workload::note_replication_work();
                 }
                 // Poll cursors only record this worker's own schedule; they are
                 // not new work and must not wake another empty tick.
@@ -789,7 +734,6 @@ impl Library {
             character_queue_changed,
             character_wake: &self.character_wake,
             _guard: guard,
-            _startup_hold: startup_hold,
         })
     }
 
@@ -874,6 +818,7 @@ impl Library {
         manga::preview_catalog_recovery(self)
     }
 
+    #[cfg(test)]
     pub fn apply_manga_catalog_recovery(
         &self,
     ) -> Result<MangaCatalogRecoveryApplyResult, LibraryError> {
@@ -985,142 +930,24 @@ impl Library {
         asset_id: &str,
         variant: MediaVariant,
     ) -> Result<MediaResponse, LibraryError> {
-        self.resolve_media_with_revision(asset_id, variant)
-            .map(|(media, _)| media)
-    }
-
-    /// [`Self::resolve_media`] plus the Asset's current [`models::thumbnail_revision`] for
-    /// the thumbnail and scrub-frame variants (`None` for other variants), read in the same
-    /// query, so the media protocol can tell whether a revisioned URL is still current.
-    pub fn resolve_media_with_revision(
-        &self,
-        asset_id: &str,
-        variant: MediaVariant,
-    ) -> Result<(MediaResponse, Option<String>), LibraryError> {
-        let unrevisioned =
-            |media: Result<MediaResponse, LibraryError>| media.map(|media| (media, None));
-        match variant {
-            MediaVariant::MangaCover => return unrevisioned(self.manga_cover(asset_id)),
-            MediaVariant::MangaPage(page_index) => {
-                return unrevisioned(self.manga_page(asset_id, page_index))
+        let sql = match variant {
+            MediaVariant::Asset => {
+                "SELECT CASE WHEN media_kind != 'video' THEN relative_path END
+                 FROM assets WHERE id = ?1 AND status IN ('normal', 'review')"
             }
-            MediaVariant::WorkArtwork => return unrevisioned(self.resolve_work_artwork(asset_id)),
-            MediaVariant::WorkArtworkSpine => {
-                return unrevisioned(self.resolve_work_artwork_spine(asset_id))
-            }
-            MediaVariant::WorkArtworkThumbnail => {
-                return unrevisioned(self.resolve_work_artwork_thumbnail(asset_id))
-            }
-            _ => {}
-        }
-        let mut thumbnail_path = None;
-        let relative_path = match variant {
-            MediaVariant::Asset => self.read_without_lock(|connection| {
-                Ok(connection
-                    .query_row(
-                        "SELECT CASE WHEN media_kind != 'video' THEN relative_path END
-                     FROM assets WHERE id = ?1 AND status IN ('normal', 'review')",
-                        [asset_id],
-                        |row| row.get::<_, Option<String>>(0),
-                    )
-                    .optional()?
-                    .flatten())
-            })?,
-            MediaVariant::TrashThumbnail => self.read_without_lock(|connection| {
-                Ok(connection.query_row(
-                    "SELECT thumbnail_relative_path FROM assets WHERE id = ?1 AND status = 'trash'",
-                    [asset_id],
-                    |row| row.get::<_, Option<String>>(0),
-                )
-                .optional()?
-                .flatten())
-            })?,
             MediaVariant::Thumbnail => {
-                // Runs for every grid tile and shelf card, so it reads the current row on a
-                // reused read connection instead of opening one under database_lock.
-                thumbnail_path =
-                    self.media_reads
-                        .read(&self.root.join("library.sqlite"), |connection| {
-                            let _query = crate::media_protocol_timing::stage(
-                                crate::media_protocol_timing::Stage::ThumbnailQuery,
-                            );
-                            Ok(connection
-                                .prepare_cached(
-                                    "SELECT thumbnail_relative_path FROM assets
-                                     WHERE id = ?1 AND status IN ('normal', 'review')",
-                                )?
-                                .query_row([asset_id], |row| row.get::<_, Option<String>>(0))
-                                .optional()?
-                                .flatten())
-                        })?;
-                thumbnail_path.clone()
-            }
-            MediaVariant::Playback => self
-                .connection()?
-                .query_row(
-                    "SELECT CASE video.playback_kind
-                        WHEN 'original' THEN asset.relative_path
-                        WHEN 'proxy' THEN video.proxy_relative_path
-                     END
-                     FROM assets AS asset
-                     JOIN video_assets AS video ON video.asset_id = asset.id
-                     WHERE asset.id = ?1 AND asset.status = 'normal'
-                       AND video.preparation_state = 'ready'",
-                    [asset_id],
-                    |row| row.get::<_, Option<String>>(0),
-                )
-                .optional()?
-                .flatten(),
-            MediaVariant::ScrubFrame(frame_index) => self
-                .connection()?
-                .query_row(
-                    "SELECT video.scrub_relative_dir, video.scrub_frame_count,
-                            asset.thumbnail_relative_path
-                     FROM assets AS asset
-                     JOIN video_assets AS video ON video.asset_id = asset.id
-                     WHERE asset.id = ?1 AND asset.status = 'normal'
-                       AND video.preparation_state = 'ready'",
-                    [asset_id],
-                    |row| {
-                        Ok((
-                            row.get::<_, Option<String>>(0)?,
-                            row.get::<_, i64>(1)?,
-                            row.get::<_, Option<String>>(2)?,
-                        ))
-                    },
-                )
-                .optional()?
-                .and_then(|(directory, count, thumbnail)| {
-                    thumbnail_path = thumbnail;
-                    let count = u32::try_from(count).ok()?;
-                    (frame_index < count)
-                        .then(|| directory.map(|path| format!("{path}/{frame_index:03}.webp")))
-                        .flatten()
-                }),
-            MediaVariant::MangaCover
-            | MediaVariant::MangaPage(_)
-            | MediaVariant::CollectionCover
-            | MediaVariant::CollectionCoverThumbnail
-            | MediaVariant::CollectionSourcePreview
-            | MediaVariant::CollectionSourceThumbnail
-            | MediaVariant::WorkArtwork
-            | MediaVariant::WorkArtworkThumbnail
-            | MediaVariant::WorkArtworkSpine
-            | MediaVariant::MangaDexCoverPreview
-            | MediaVariant::IgdbImagePreviewCover
-            | MediaVariant::IgdbImagePreviewHero
-            | MediaVariant::TmdbImagePreviewPoster
-            | MediaVariant::TmdbImagePreviewBackdrop => {
-                unreachable!()
+                "SELECT thumbnail_relative_path FROM assets
+                 WHERE id = ?1 AND status IN ('normal', 'review')"
             }
         };
-        match relative_path {
-            Some(relative_path) => Ok((
-                self.open_library_media(&relative_path)?,
-                thumbnail_path.as_deref().map(models::thumbnail_revision),
-            )),
-            None => Err(LibraryError::AssetNotFound),
-        }
+        let relative_path = self.read_without_lock(|connection| {
+            Ok(connection
+                .prepare_cached(sql)?
+                .query_row([asset_id], |row| row.get::<_, Option<String>>(0))
+                .optional()?
+                .flatten())
+        })?;
+        self.open_library_media(&relative_path.ok_or(LibraryError::AssetNotFound)?)
     }
 
     /// One read on a reused `query_only` connection that does not take `database_lock`, so a
@@ -1156,8 +983,6 @@ impl Library {
         &self,
         relative_path: &str,
     ) -> Result<MediaResponse, LibraryError> {
-        let _open =
-            crate::media_protocol_timing::stage(crate::media_protocol_timing::Stage::FileOpen);
         #[cfg(test)]
         character_sources::ORIGINAL_OPENS.with(|count| count.set(count.get() + 1));
         let canonical_path = self.library_media_path(relative_path)?;
@@ -1190,9 +1015,6 @@ impl Library {
         if let Ok(mut guard) = self.collection_artwork_scan_cache.lock() {
             guard.clear();
             guard.shrink_to_fit();
-        }
-        if let Ok(mut guard) = self.revisit_color_cache.lock() {
-            *guard = revisit_color::ColorCache::default();
         }
     }
 }
@@ -1238,6 +1060,9 @@ fn mime_for_path(path: &Path) -> &'static str {
 }
 
 #[cfg(test)]
+#[path = "media_lookup_tests.rs"]
+mod media_lookup_tests;
+#[cfg(test)]
 mod tests {
     use std::fs;
 
@@ -1274,7 +1099,7 @@ mod tests {
         let worker = thread::spawn(move || {
             let id = reader.library_id().unwrap();
             let config = reader.cloud_sync_config().unwrap();
-            for variant in [MediaVariant::Asset, MediaVariant::TrashThumbnail] {
+            for variant in [MediaVariant::Asset, MediaVariant::Thumbnail] {
                 assert!(matches!(
                     reader.resolve_media("missing", variant),
                     Err(LibraryError::AssetNotFound)
@@ -1325,35 +1150,5 @@ mod tests {
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
         assert_eq!(version, super::db::SCHEMA_VERSION);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn media_opens_remain_bound_to_the_library_root_canonicalized_at_open() {
-        use std::io::Read;
-        use std::os::unix::fs::symlink;
-
-        let temp = tempfile::tempdir().unwrap();
-        let original = temp.path().join("original");
-        let replacement = temp.path().join("replacement");
-        fs::create_dir(&original).unwrap();
-        fs::create_dir_all(replacement.join("assets")).unwrap();
-        let selected = temp.path().join("selected");
-        symlink(&original, &selected).unwrap();
-        let library = Library::open(&selected).unwrap();
-        fs::write(original.join("assets/source.png"), b"original").unwrap();
-        fs::write(replacement.join("assets/source.png"), b"replacement").unwrap();
-
-        fs::remove_file(&selected).unwrap();
-        symlink(&replacement, &selected).unwrap();
-
-        let mut bytes = Vec::new();
-        library
-            .open_library_media("assets/source.png")
-            .unwrap()
-            .file
-            .read_to_end(&mut bytes)
-            .unwrap();
-        assert_eq!(bytes, b"original");
     }
 }

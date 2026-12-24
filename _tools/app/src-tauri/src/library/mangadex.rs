@@ -18,7 +18,6 @@ const UPLOADS_ORIGIN: &str = "https://uploads.mangadex.org";
 const SEARCH_LIMIT: usize = 20;
 const COVER_LIMIT: usize = 100;
 const MAX_JSON_BYTES: usize = 4 * 1024 * 1024;
-const MAX_PREVIEW_BYTES: usize = 8 * 1024 * 1024;
 const MAX_COVER_BYTES: usize = 32 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const LOCALE_PRIORITY: [&str; 4] = ["ko", "en", "ja-ro", "ja"];
@@ -26,11 +25,6 @@ const LOCALE_PRIORITY: [&str; 4] = ["ko", "en", "ja-ro", "ja"];
 pub(crate) struct MangaDexFetchedWork {
     pub preview: MangaDexWorkPreview,
     pub snapshot_json: String,
-}
-
-pub(crate) struct RemoteImage {
-    pub bytes: Vec<u8>,
-    pub mime: &'static str,
 }
 
 #[derive(Deserialize)]
@@ -339,20 +333,6 @@ fn fetch_covers_with(
         }
     }
     Err(LibraryError::InvalidMangaDexResponse)
-}
-
-pub(crate) fn cover_preview(manga_id: &str, file_name: &str) -> Result<RemoteImage, LibraryError> {
-    let bytes = get_bytes(&cover_url(manga_id, file_name, true)?, MAX_PREVIEW_BYTES)?;
-    let format = image::guess_format(&bytes).map_err(|_| LibraryError::InvalidMangaDexResponse)?;
-    let mime = match format {
-        image::ImageFormat::Jpeg => "image/jpeg",
-        image::ImageFormat::Png => "image/png",
-        image::ImageFormat::WebP => "image/webp",
-        _ => return Err(LibraryError::InvalidMangaDexResponse),
-    };
-    image::load_from_memory_with_format(&bytes, format)
-        .map_err(|_| LibraryError::InvalidMangaDexResponse)?;
-    Ok(RemoteImage { bytes, mime })
 }
 
 pub(crate) fn download_cover(manga_id: &str, file_name: &str) -> Result<Vec<u8>, LibraryError> {

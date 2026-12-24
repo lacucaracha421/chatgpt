@@ -252,15 +252,6 @@ impl Library {
         let token = super::credential::read_cloud_api_token_os()?;
         Ok(StashdbRelaySession(client, token))
     }
-    pub(crate) fn stashdb_status_with(
-        &self,
-        relay: &impl StashdbRelay,
-    ) -> Result<StashdbStatus, AvError> {
-        if !self.stashdb_routed()? {
-            return Err(AvError::Invalid);
-        }
-        relay_status(relay)
-    }
     pub(crate) fn stashdb_profile_detail_with(
         &self,
         person: &str,

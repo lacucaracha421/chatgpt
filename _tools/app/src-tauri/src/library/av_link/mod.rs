@@ -29,9 +29,6 @@ static TICK_RUNNING: AtomicBool = AtomicBool::new(false);
 static MIRROR_WAKE: AtomicBool = AtomicBool::new(false);
 static MIRROR_CHANGED: AtomicBool = AtomicBool::new(false);
 
-pub(crate) fn take_mirror_changed() -> bool {
-    MIRROR_CHANGED.swap(false, Ordering::AcqRel)
-}
 static TICK_WORKER: crate::cloud::auto_publication::Worker =
     crate::cloud::auto_publication::Worker::new();
 static WORK_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -376,6 +373,7 @@ impl Library {
         }
         Err(AvError::Invalid)
     }
+    #[cfg(test)]
     pub fn av_link_jacket_choice(
         &self,
         id: &str,

@@ -1,4 +1,6 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(test)]
+use std::path::PathBuf;
 
 pub use lakomics_archive::{
     add_root, list_root_folders, list_roots, list_tags, open_archive_db, query_listing,
@@ -8,11 +10,11 @@ pub use lakomics_archive::{
     ArchiveRoot, ArchiveScanReport, ArchiveTagCount, ArchiveTrashResult,
 };
 
-use crate::library::{
-    manga::manga_import,
-    models::{ImportSource, IngestMediaRequest, IngestOutcome},
-    video_media, Library, MediaResponse,
-};
+use crate::library::{manga::manga_import, video_media, MediaResponse};
+#[cfg(test)]
+use crate::library::models::{ImportSource, IngestMediaRequest, IngestOutcome};
+#[cfg(test)]
+use crate::library::Library;
 
 pub fn load_or_generate_thumbnail(library_root: &Path, item_id: &str) -> Result<Vec<u8>, String> {
     lakomics_archive::load_or_generate_thumbnail(library_root, item_id, |path, ext, existing_dur| {
@@ -88,6 +90,7 @@ pub fn trash_entries(
     lakomics_archive::trash_entries(library_root, item_ids, folder_ids, manga_import::trash_path)
 }
 
+#[cfg(test)]
 pub fn import_items_to_library(
     library: &Library,
     item_ids: &[String],
@@ -123,12 +126,11 @@ pub fn import_items_to_library(
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use tauri::http::{Method, StatusCode};
 
     use super::*;
 
     #[test]
-    fn serves_archive_thumb_and_range_media_via_protocol() {
+    fn reads_archive_thumbnails_and_originals() {
         let lib_dir = tempfile::tempdir().unwrap();
         let library = crate::library::Library::open(lib_dir.path()).unwrap();
         let ext_dir = tempfile::tempdir().unwrap();
@@ -159,75 +161,12 @@ mod tests {
             .find(|i| i.file_name == "clip.mp4")
             .unwrap();
 
-        let thumb_res = crate::media_protocol::media_response_with_range(
-            Some(&library),
-            &Method::GET,
-            &format!("/archive-thumb/{}", pic.id),
-            None,
-        );
-        assert_eq!(thumb_res.status(), StatusCode::OK);
-        assert!(thumb_res.body().starts_with(&[0xFF, 0xD8]) || thumb_res.body().starts_with(b"RIFF"));
-
-        let full_img_res = crate::media_protocol::media_response_with_range(
-            Some(&library),
-            &Method::GET,
-            &format!("/archive-media/{}", pic.id),
-            None,
-        );
-        assert_eq!(full_img_res.status(), StatusCode::OK);
-        assert_eq!(
-            full_img_res.headers().get("cache-control").unwrap(),
-            "private, max-age=3600"
-        );
-
-        let preview_img_res = crate::media_protocol::media_response_with_range(
-            Some(&library),
-            &Method::GET,
-            &format!("/archive-preview/{}/2560", pic.id),
-            None,
-        );
-        assert_eq!(preview_img_res.status(), StatusCode::OK);
-        assert_eq!(
-            preview_img_res.headers().get("cache-control").unwrap(),
-            "private, max-age=300"
-        );
-        let preview_video_res = crate::media_protocol::media_response_with_range(
-            Some(&library),
-            &Method::GET,
-            &format!("/archive-preview/{}/2560", clip.id),
-            None,
-        );
-        assert_eq!(preview_video_res.status(), StatusCode::NOT_FOUND);
-
-        let head_res = crate::media_protocol::media_response_with_range(
-            Some(&library),
-            &Method::HEAD,
-            &format!("/archive-media/{}", clip.id),
-            None,
-        );
-        assert_eq!(head_res.status(), StatusCode::OK);
-        assert_eq!(head_res.headers().get("content-length").unwrap(), "64");
-        assert!(head_res.body().is_empty());
-
-        let range_res = crate::media_protocol::media_response_with_range(
-            Some(&library),
-            &Method::GET,
-            &format!("/archive-media/{}", clip.id),
-            Some("bytes=0-15"),
-        );
-        assert_eq!(range_res.status(), StatusCode::PARTIAL_CONTENT);
-        assert_eq!(range_res.body().len(), 16);
-        assert_eq!(
-            range_res.headers().get("content-range").unwrap(),
-            "bytes 0-15/64"
-        );
-
-        let bad_res = crate::media_protocol::media_response_with_range(
-            Some(&library),
-            &Method::GET,
-            "/archive-media/not-a-uuid",
-            None,
-        );
-        assert_eq!(bad_res.status(), StatusCode::BAD_REQUEST);
+        let thumbnail = load_or_generate_thumbnail(library.root(), &pic.id).unwrap();
+        assert!(thumbnail.starts_with(&[0xFF, 0xD8]) || thumbnail.starts_with(b"RIFF"));
+        let (media, kind) = resolve_item_media(library.root(), &pic.id).unwrap();
+        assert_eq!((media.mime, kind.as_str()), ("image/png", "image"));
+        let (media, kind) = resolve_item_media(library.root(), &clip.id).unwrap();
+        assert_eq!((media.length, kind.as_str()), (64, "video"));
+        assert!(resolve_item_media(library.root(), "not-a-uuid").is_err());
     }
 }

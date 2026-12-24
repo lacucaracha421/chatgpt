@@ -161,6 +161,7 @@ fn select_diverse_candidates(mut eligible: Vec<Candidate>, limit: usize) -> Vec<
 }
 
 impl Library {
+    #[cfg(test)]
     pub fn reference_candidates(
         &self,
         target_id: &str,
@@ -287,6 +288,7 @@ impl Library {
         Ok(eligible)
     }
 
+    #[cfg(test)]
     pub fn confirm_reference_batch(&self, request: ConfirmReferenceBatch) -> Result<Target> {
         self.confirm_reference_batch_with_regions(request, Default::default())
     }

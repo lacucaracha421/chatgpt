@@ -20,7 +20,6 @@ pub enum TmdbImageSize {
     W342,
     #[cfg(test)]
     W500,
-    W780,
     Original,
 }
 
@@ -30,7 +29,6 @@ impl TmdbImageSize {
             Self::W342 => "w342",
             #[cfg(test)]
             Self::W500 => "w500",
-            Self::W780 => "w780",
             Self::Original => "original",
         }
     }

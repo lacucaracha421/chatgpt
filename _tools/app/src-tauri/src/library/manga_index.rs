@@ -73,6 +73,7 @@ pub(super) fn validate_identity(identity: &MangaIndexIdentity) -> Result<(), Lib
     Ok(())
 }
 impl Library {
+    #[cfg(test)]
     pub fn manga_frequent_index(
         &self,
         tag_limit: Option<usize>,
@@ -192,6 +193,7 @@ impl Library {
         manga::cached_page_file(folder, index)
     }
 
+    #[cfg(test)]
     pub fn list_manga_index_pins(&self) -> Result<Vec<MangaIndexIdentity>, LibraryError> {
         let c = self.connection()?;
         let mut q = c.prepare("SELECT kind,namespace,value,label FROM manga_index_pins AS pin WHERE NOT EXISTS (SELECT 1 FROM online_catalog_blocked_tags AS blocked WHERE blocked.namespace=pin.namespace AND blocked.value=pin.value) ORDER BY created_at,kind,namespace,value")?;

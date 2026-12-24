@@ -134,9 +134,7 @@ impl Library {
         collection_id: &str,
         mut on_progress: Option<&mut dyn FnMut(u32, u32)>,
     ) -> Result<Vec<CollectionVolume>, LibraryError> {
-        let started = std::time::Instant::now();
         super::collection_authority::collection_write_status(&*self.connection()?)?;
-        let authority_ready = std::time::Instant::now();
         let (binding, volume_range) = {
             let connection = self.connection()?;
             let collection_type: Option<String> = connection
@@ -163,7 +161,6 @@ impl Library {
                 .optional()?;
             (binding, volume_range)
         };
-        let binding_loaded = std::time::Instant::now();
 
         if let Some((manga_id, Some(snapshot))) = binding {
             let covers = mangadex::parse_snapshot_covers(&snapshot, &manga_id)?;
@@ -172,7 +169,6 @@ impl Library {
             materialize_mangadex_volumes(&transaction, collection_id, &covers, None)?;
             transaction.commit()?;
         }
-        let materialized = std::time::Instant::now();
 
         // 뷰어를 연속으로 열면(React StrictMode, 재오픈) 같은 컬렉션의 목록 조회가
         // 동시에 두 번 돌고, 두 흐름이 같은 슬롯을 각자 import해 UNIQUE 제약 위반으로
@@ -181,7 +177,6 @@ impl Library {
             .volume_import_lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let import_locked = std::time::Instant::now();
         let legacy_covers = match self.list_collection_covers(collection_id) {
             Ok(covers) => covers,
             Err(
@@ -189,7 +184,6 @@ impl Library {
             ) => Vec::new(),
             Err(error) => return Err(error),
         };
-        let covers_loaded = std::time::Instant::now();
         let mut local_slots = BTreeMap::new();
         for cover in legacy_covers {
             if let Some(slot) = cover
@@ -303,31 +297,10 @@ impl Library {
             }
         }
         drop(_import_guard);
-        let imported = std::time::Instant::now();
 
         let connection = self.connection()?;
-        let projection_connected = std::time::Instant::now();
         let volumes = self.projected_volumes(&connection, collection_id, volume_range)?;
         drop(connection);
-        if crate::perf_log::perf_log_enabled() {
-            let ms = |end: std::time::Instant, start: std::time::Instant| {
-                end.duration_since(start).as_secs_f64() * 1000.0
-            };
-            crate::perf_log::native_record(
-                "collection.volumes",
-                serde_json::json!({
-                    "volumes": volumes.len(), "totalMs": started.elapsed().as_secs_f64() * 1000.0,
-                    "authorityMs": ms(authority_ready, started),
-                    "bindingMs": ms(binding_loaded, authority_ready),
-                    "materializeMs": ms(materialized, binding_loaded),
-                    "importLockWaitMs": ms(import_locked, materialized),
-                    "coversMs": ms(covers_loaded, import_locked),
-                    "localImportMs": ms(imported, covers_loaded),
-                    "projectionConnectionMs": ms(projection_connected, imported),
-                    "projectionMs": projection_connected.elapsed().as_secs_f64() * 1000.0,
-                }),
-            );
-        }
         Ok(volumes)
     }
 

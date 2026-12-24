@@ -97,6 +97,7 @@ pub struct BackfillSeedReport {
     pub skipped_problem: u64,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackfillBoundedSeedReport {
@@ -331,6 +332,7 @@ impl Library {
         })
     }
 
+    #[cfg(test)]
     /// Staged production rollout 전용: 선택된 자산만 현재 worker scope로
     /// 고정하고 기존 큐에 멱등 등록한다. 정상 full seed는 이 scope를 지운다.
     pub fn seed_bounded_cloud_backfill(

@@ -396,6 +396,7 @@ impl super::Library {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn character_broad_folder_fallback(
         &self,
         folder_id: &str,
@@ -404,6 +405,7 @@ impl super::Library {
         broad_folder_fallback_in(&connection, folder_id)
     }
 
+    #[cfg(test)]
     pub fn asset_routing_state(
         &self,
         asset_id: &str,

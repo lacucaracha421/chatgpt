@@ -327,7 +327,6 @@ fn write_and_replace(temp_path: &Path, destination: &Path, bytes: &[u8]) -> std:
     replace_file(temp_path, destination)
 }
 
-#[cfg(windows)]
 fn replace_file(source: &Path, destination: &Path) -> std::io::Result<()> {
     use std::{os::windows::ffi::OsStrExt, ptr};
     use windows_sys::Win32::Storage::FileSystem::{
@@ -359,11 +358,6 @@ fn replace_file(source: &Path, destination: &Path) -> std::io::Result<()> {
     } else {
         Ok(())
     }
-}
-
-#[cfg(not(windows))]
-fn replace_file(source: &Path, destination: &Path) -> std::io::Result<()> {
-    fs::rename(source, destination)
 }
 
 fn cleanup_stale_temp_files(root: &Path) -> Result<usize, ThumbnailMaintenanceError> {
@@ -556,7 +550,6 @@ mod tests {
         assert_eq!(bytes, encoded.len() as u64);
     }
 
-    #[cfg(windows)]
     #[test]
     fn apply_refuses_an_active_library_lease() {
         let fixture = Fixture::new();

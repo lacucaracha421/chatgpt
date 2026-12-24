@@ -570,7 +570,6 @@ fn copy_tree(source: &Path, destination: &Path) -> Result<(u64, u64), Box<dyn st
 // Process CPU for background settle (Linux /proc; Windows GetProcessTimes)
 // ---------------------------------------------------------------------------------
 
-#[cfg(windows)]
 fn process_cpu_ms() -> Option<f64> {
     use windows_sys::Win32::{
         Foundation::FILETIME,
@@ -599,16 +598,6 @@ fn process_cpu_ms() -> Option<f64> {
         ((u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime)) as f64
     };
     Some((hundred_ns(kernel) + hundred_ns(user)) / 10_000.0)
-}
-
-#[cfg(not(windows))]
-fn process_cpu_ms() -> Option<f64> {
-    let stat = fs::read_to_string("/proc/self/stat").ok()?;
-    let after_name = &stat[stat.rfind(')')? + 2..];
-    let fields: Vec<&str> = after_name.split_whitespace().collect();
-    // utime and stime are fields 14 and 15 overall, 12 and 13 after the name.
-    let ticks: f64 = fields.get(11)?.parse::<f64>().ok()? + fields.get(12)?.parse::<f64>().ok()?;
-    Some(ticks * 10.0) // USER_HZ is 100 on Linux.
 }
 
 /// Linux only. Windows would need the Toolhelp snapshot API (windows-sys feature
@@ -2034,8 +2023,8 @@ fn preload_paths(
     page: &[String],
 ) {
     let fetch = |id: &str| -> bool {
-        match library.resolve_media_with_revision(id, MediaVariant::Thumbnail) {
-            Ok((mut media, _)) => {
+        match library.resolve_media(id, MediaVariant::Thumbnail) {
+            Ok(mut media) => {
                 let mut bytes = Vec::new();
                 std::io::Read::read_to_end(&mut media.file, &mut bytes).is_ok() && !bytes.is_empty()
             }
@@ -2150,7 +2139,6 @@ mod series_switch_tests {
         ] {
             assert!(!safe_relative_path(path), "{path}");
         }
-        #[cfg(windows)]
         assert!(!safe_relative_path("C:\\outside.webp"));
     }
 }

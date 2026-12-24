@@ -957,6 +957,7 @@ impl Library {
         self.root.join(".cache/catalog-review/queue-v1.json")
     }
 
+    #[cfg(test)]
     pub fn catalog_review_count(&self) -> Result<usize, LibraryError> {
         let mut cache = self
             .catalog_review_cache

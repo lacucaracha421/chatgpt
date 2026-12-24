@@ -83,6 +83,7 @@ pub(crate) struct ReviewPageOutcome {
     pub already_consumed: u64,
 }
 
+#[cfg(test)]
 /// A cheap counter the desktop review screen polls to reload after inbound mobile decisions.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -677,6 +678,7 @@ impl Library {
         Ok(())
     }
 
+    #[cfg(test)]
     /// Inbound mobile character decisions (review and exclusions) that wrote a local decision.
     /// A change tells an open review screen to reload.
     pub fn character_review_inbound_status(&self) -> Result<ReviewInboundStatus, LibraryError> {

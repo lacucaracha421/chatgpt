@@ -203,6 +203,7 @@ impl Library {
         editions(snapshot, query)
     }
 
+    #[cfg(test)]
     pub fn get_catalog_group_editions(
         &self,
         query: CatalogGroupEditionsQuery,

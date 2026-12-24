@@ -8,7 +8,6 @@ use std::{
     path::PathBuf,
     sync::{Mutex, OnceLock},
 };
-use tauri::Manager;
 
 pub(crate) const IDS: [&str; 15] = [
     "catalog",
@@ -176,11 +175,6 @@ struct Runtime {
 }
 type Key = (PathBuf, String);
 static LAUNCHBOX_CACHE: OnceLock<PathBuf> = OnceLock::new();
-fn configure_paths(app: &tauri::AppHandle) {
-    if let Ok(cache) = app.path().app_cache_dir() {
-        let _ = LAUNCHBOX_CACHE.set(cache.join("launchbox"));
-    }
-}
 fn runtime() -> &'static Mutex<BTreeMap<Key, Runtime>> {
     static STATE: OnceLock<Mutex<BTreeMap<Key, Runtime>>> = OnceLock::new();
     STATE.get_or_init(Mutex::default)
@@ -449,40 +443,6 @@ pub(crate) fn similarity_counts(library: &Library) -> Option<(u64, u64)> {
         count(&db,"SELECT COUNT(*) FROM assets WHERE status='normal' AND media_kind IN ('image','gif') AND perceptual_hash IS NULL AND perceptual_hash_error IS NULL")?,
         count(&db,"SELECT COUNT(*) FROM assets WHERE status='normal' AND media_kind IN ('image','gif') AND perceptual_hash_error IS NOT NULL")?,
     ))
-}
-
-/// Called by the existing native timer. One owner holds one reservation;
-/// every asset releases database_lock and yields, including after interruption.
-pub(crate) fn maintenance_tick(app: &tauri::AppHandle, library: &Library) {
-    if !crate::workload::launch_maintenance_ready()
-        || !crate::workload::startup_background_ready()
-        || crate::workload::is_restricted()
-        || running(library, retention::JOB)
-        || running(library, retention::VACUUM_JOB)
-    {
-        return;
-    }
-    let Ok(db) = read_db(library) else { return; };
-    if !retention::state(&db).is_ok_and(|state| !state.complete) {
-        return;
-    }
-    let Ok(mut run) = Run::begin(library, retention::JOB) else { return; };
-    let library = library.clone();
-    let app = app.clone();
-    std::thread::spawn(move || {
-        let result = retention_pass(&app, &library);
-        match result {
-            Ok(count) => run.finish(true, Some(count)),
-            Err(error) => run.finish_with_error(false, None, Some(error.to_string())),
-        }
-    });
-}
-
-fn retention_pass(app: &tauri::AppHandle, library: &Library) -> Result<u64, LibraryError> {
-    retention::run(library, || {
-        app.state::<crate::commands::AppState>().current_library()
-            .is_some_and(|current| current.root() == library.root())
-    })
 }
 
 fn snapshot(library: Option<&Library>) -> Vec<AutoJobStatus> {
@@ -862,8 +822,6 @@ fn populate(
                     row.last(Some(at.to_rfc3339()), None, None);
                 }
             }
-            row.pending =
-                crate::manga_scans::cached_progress(library).map(|progress| progress.queued as u64);
             row.failed = count(
                 db,
                 "SELECT COUNT(*) FROM manga_spine_scans WHERE status='error'",
@@ -960,124 +918,6 @@ fn inbox_count(last: &crate::library::auto_tag_inbox::Last) -> u64 {
         .unwrap_or(0)
 }
 
-#[tauri::command]
-pub(crate) async fn auto_jobs_status(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, crate::commands::AppState>,
-) -> Result<Vec<AutoJobStatus>, String> {
-    configure_paths(&app);
-    let library = state.current_library();
-    tauri::async_runtime::spawn_blocking(move || snapshot(library.as_ref()))
-        .await
-        .map_err(|_| "작업 상태를 읽지 못했습니다".into())
-}
-
-#[tauri::command]
-pub(crate) async fn run_auto_job(
-    id: String,
-    app: tauri::AppHandle,
-    state: tauri::State<'_, crate::commands::AppState>,
-) -> Result<AutoJobStatus, String> {
-    configure_paths(&app);
-    if !IDS.contains(&id.as_str()) {
-        return Err("알 수 없는 작업입니다".into());
-    }
-    let library = state.current_library().ok_or("라이브러리를 열어 주세요")?;
-    let lib = library.clone();
-    let statuses = tauri::async_runtime::spawn_blocking(move || snapshot(Some(&lib)))
-        .await
-        .map_err(|_| "작업 상태를 읽지 못했습니다")?;
-    let mut status = statuses.into_iter().find(|row| row.id == id).unwrap();
-    if id == retention::JOB && status.pending == Some(0) {
-        return Ok(status);
-    }
-    if id == retention::JOB && (!crate::workload::launch_maintenance_ready()
-        || !crate::workload::startup_background_ready() || crate::workload::is_restricted()) {
-        return Err("앱 준비가 끝나고 절약 모드를 끈 뒤 정리해 주세요.".into());
-    }
-    if matches!(status.state.as_str(), "unconfigured" | "running") {
-        return Ok(status);
-    }
-    let run = match Run::reserve(&library, &id, true) {
-        Ok(run) => run,
-        Err(_) if id == retention::VACUUM_JOB || running(&library, retention::VACUUM_JOB) => {
-            return Err("다른 작업이 끝난 뒤 실행해 주세요.".into());
-        }
-        Err(_) => {
-            status.state = "running".into();
-            status.overdue_since = None;
-            status.waiting_reason = None;
-            return Ok(status);
-        }
-    };
-    if let Some(total) = status.pending.filter(|_| id != retention::VACUUM_JOB) {
-        progress(&library, &id, 0, total, Some(total), status.failed);
-    }
-    if matches!(id.as_str(), "characters" | "cardCutouts" | "mangaSpines") {
-        // The one permanent owner consumes the reservation; never spawn another owner.
-        let lib = library.clone();
-        let job = id.clone();
-        let handle = app.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            let mut run = run;
-            if job == "characters" {
-                if crate::commands::characters::wake_auto_characters(&handle, &lib).is_err() {
-                    run.finish(false, None);
-                    return;
-                }
-            } else if job == "cardCutouts" {
-                crate::card_cutouts::wake();
-            } else {
-                crate::manga_scans::wake();
-            }
-            run.owned = false;
-        });
-    } else if id == "catalog" {
-        let handle = app.clone();
-        let lib = library.clone();
-        tauri::async_runtime::spawn(async move {
-            let mut run = run;
-            let result = forced_catalog(&handle, &lib).await;
-            run.finish(result.is_ok(), result.ok());
-        });
-    } else {
-        let lib = library.clone();
-        let job = id.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            let mut run = run;
-            let _manual = ManualScope::enter(&lib, &job);
-            if job == retention::VACUUM_JOB {
-                match retention::vacuum(&lib) {
-                    Ok(size) => run.finish(true, Some(size)),
-                    Err(error) => run.finish_with_error(false, None, Some(error)),
-                }
-                return;
-            }
-            #[cfg(windows)]
-            if job == "autoTags" {
-                let result = manual_auto_tags(&mut WindowsTagTask, std::thread::sleep, || {
-                    dispatch(&app, &lib, &job).map_err(|_| "자동 태그 가져오기 실패")
-                });
-                match result {
-                    Ok(count) => run.finish(true, Some(count)),
-                    Err(error) => run.finish_with_error(false, None, Some(error.into())),
-                }
-                return;
-            }
-            let result = dispatch(&app, &lib, &job);
-            run.finish(result.is_ok(), result.ok());
-        });
-    }
-    status.state = "running".into();
-    status.overdue_since = None;
-    status.waiting_reason = None;
-    status.can_stop = matches!(
-        id.as_str(),
-        "characters" | "cardCutouts" | "mangaSpines" | "videos"
-    );
-    Ok(status)
-}
-
 /// The standalone PC uses the same Windows task, reservation and wait
 /// policy. Its caller refreshes the native views instead of emitting Tauri events.
 pub(crate) fn native_auto_tags(library: &Library) -> Result<u64, &'static str> {
@@ -1091,10 +931,7 @@ pub(crate) fn native_auto_tags(library: &Library) -> Result<u64, &'static str> {
         }
         inbox_result_count(&result).map_err(|_| "일부 결과를 가져오지 못했어요.")
     };
-    #[cfg(windows)]
     let result = manual_auto_tags(&mut WindowsTagTask, std::thread::sleep, import);
-    #[cfg(not(windows))]
-    let result = import();
     match result {
         Ok(count) => run.finish(true, Some(count)),
         Err(error) => run.finish_with_error(false, None, Some(error.into())),
@@ -1102,14 +939,12 @@ pub(crate) fn native_auto_tags(library: &Library) -> Result<u64, &'static str> {
     result
 }
 
-#[cfg(any(windows, test))]
 trait TagTask {
     fn exists(&mut self) -> bool;
     fn running(&mut self) -> Result<bool, ()>;
     fn start(&mut self) -> Result<(), ()>;
 }
 
-#[cfg(any(windows, test))]
 fn manual_auto_tags(
     task: &mut impl TagTask,
     mut sleep: impl FnMut(std::time::Duration),
@@ -1139,13 +974,10 @@ fn manual_auto_tags(
     import()
 }
 
-#[cfg(windows)]
 const AUTO_TAGS_TASK_NAME: &str = "Lakomics auto tags";
 
-#[cfg(windows)]
 struct WindowsTagTask;
 
-#[cfg(windows)]
 impl WindowsTagTask {
     fn command(args: &[&str]) -> std::io::Result<std::process::Output> {
         use std::os::windows::process::CommandExt;
@@ -1156,7 +988,6 @@ impl WindowsTagTask {
     }
 }
 
-#[cfg(windows)]
 impl TagTask for WindowsTagTask {
     fn exists(&mut self) -> bool {
         Self::command(&["/Query", "/TN", AUTO_TAGS_TASK_NAME])
@@ -1180,7 +1011,6 @@ impl TagTask for WindowsTagTask {
     }
 }
 
-#[cfg(any(windows, test))]
 fn task_csv_running(csv: &str) -> Result<bool, ()> {
     // schtasks' non-verbose CSV columns are TaskName, Next Run Time, Status.
     let status = csv
@@ -1192,7 +1022,6 @@ fn task_csv_running(csv: &str) -> Result<bool, ()> {
     Ok(status.eq_ignore_ascii_case("Running") || status == "실행 중")
 }
 
-#[cfg(windows)]
 fn decode_task_output(bytes: &[u8]) -> String {
     if let Ok(text) = std::str::from_utf8(bytes) {
         return text.into();
@@ -1221,69 +1050,6 @@ fn decode_task_output(bytes: &[u8]) -> String {
         )
     };
     String::from_utf16_lossy(&wide[..len.max(0) as usize])
-}
-
-async fn forced_catalog(app: &tauri::AppHandle, library: &Library) -> Result<u64, LibraryError> {
-    let state = app.state::<crate::library::catalog_update::CatalogUpdateState>();
-    let _guard = state.begin().ok_or(LibraryError::CatalogTransportBusy)?;
-    let transport = app.state::<crate::catalog_transport::CatalogTransport>();
-    let base = library.cloud_sync_config()?.api_base_url;
-    catalog_languages(|language| {
-        crate::library::catalog_update::execute_catalog_update(
-            library.clone(),
-            &transport,
-            app,
-            base.clone(),
-            language,
-            crate::library::catalog_update::MAX_UPDATE_PAGES,
-        )
-    })
-    .await
-}
-
-async fn catalog_languages<F, Fut>(mut execute: F) -> Result<u64, LibraryError>
-where
-    F: FnMut(CatalogLanguage) -> Fut,
-    Fut: std::future::Future<
-        Output = Result<crate::library::models::CatalogUpdateResult, LibraryError>,
-    >,
-{
-    let mut added = 0;
-    let mut error = None;
-    for language in [CatalogLanguage::Korean, CatalogLanguage::Japanese] {
-        match execute(language).await {
-            Ok(result) => {
-                added += result.added;
-                if result.reason == crate::library::models::CatalogUpdateStopReason::RateLimited {
-                    error = Some(LibraryError::CatalogTransportBusy);
-                }
-            }
-            Err(e) => error = Some(e),
-        }
-    }
-    error.map_or(Ok(added), Err)
-}
-fn dispatch(app: &tauri::AppHandle, library: &Library, id: &str) -> Result<u64, LibraryError> {
-    match id {
-        retention::JOB => retention_pass(app, library),
-        "launchbox" => {
-            let cache = app
-                .path()
-                .app_cache_dir()
-                .map_err(|_| LibraryError::CatalogTransportUnavailable)?
-                .join("launchbox");
-            crate::library::launchbox::refresh_now(
-                &cache,
-                &std::sync::atomic::AtomicBool::new(false),
-            )
-            .map_err(|_| LibraryError::CatalogTransportUnavailable)
-        }
-        "autoTags" => {
-            let result = crate::commands::auto_tags::run_inbox_and_report(app, library)?;
-            inbox_result_count(&result)
-        }
-        _ => dispatch_library(library, id),
-    }
 }
 
 mod native;
@@ -1395,42 +1161,6 @@ pub(crate) fn finish_owner(library: &Library, id: &str, ok: bool, count: u64) {
         finished: false,
     };
     run.finish(ok, Some(count));
-}
-
-#[tauri::command]
-pub(crate) async fn stop_auto_job(
-    id: String,
-    state: tauri::State<'_, crate::commands::AppState>,
-) -> Result<AutoJobStatus, String> {
-    if !matches!(
-        id.as_str(),
-        "characters" | "cardCutouts" | "mangaSpines" | "videos"
-    ) {
-        return Err("중지할 수 없는 작업입니다".into());
-    }
-    let library = state.current_library().ok_or("라이브러리를 열어 주세요")?;
-    {
-        let mut state = runtime()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let row = state
-            .get_mut(&(library.root().into(), id.clone()))
-            .filter(|row| row.running)
-            .ok_or("실행 중인 작업이 없습니다")?;
-        row.stop = true;
-        row.manual = false;
-        if id == "videos" {
-            library.stop_video_preparation();
-        }
-    }
-    tauri::async_runtime::spawn_blocking(move || {
-        snapshot(Some(&library))
-            .into_iter()
-            .find(|s| s.id == id)
-            .unwrap()
-    })
-    .await
-    .map_err(|_| "작업 상태를 읽지 못했습니다".into())
 }
 
 #[cfg(test)]
@@ -1661,27 +1391,6 @@ mod tests {
         let rows = snapshot(Some(&library));
         assert_eq!(rows[2].last_run_at.as_deref(), Some(checked.as_str()));
         assert!(rows[2].overdue_since.is_none());
-    }
-
-    #[test]
-    fn auto_jobs_catalog_forces_both_languages_even_when_first_stream_fails() {
-        let mut calls = Vec::new();
-        let result = tauri::async_runtime::block_on(catalog_languages(|language| {
-            calls.push(language);
-            std::future::ready(if language == CatalogLanguage::Korean {
-                Err(LibraryError::CatalogTransportUnavailable)
-            } else {
-                Ok(crate::library::models::CatalogUpdateResult {
-                    language,
-                    added: 3,
-                    pages: 1,
-                    reason: crate::library::models::CatalogUpdateStopReason::Completed,
-                    last_success_at: None,
-                })
-            })
-        }));
-        assert!(result.is_err());
-        assert_eq!(calls, [CatalogLanguage::Korean, CatalogLanguage::Japanese]);
     }
 
     #[test]

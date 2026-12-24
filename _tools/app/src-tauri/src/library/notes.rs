@@ -722,6 +722,7 @@ impl Library {
     pub fn notes_secret_touch(&self) -> bool {
         secret::touch(&self.notes_target())
     }
+    #[cfg(test)]
     /// The deterministic id of a ledger's month note (see `ledger::month_id`).
     pub fn notes_ledger_month_id(&self, ledger_id: &str, month: &str) -> Result<String> {
         let key = self.notes_key()?;
@@ -1197,7 +1198,6 @@ mod tests {
         assert!(requests[0].starts_with(b"GET /v1/notes/"));
     }
     #[test]
-    #[cfg(any(windows, target_os = "linux"))]
     #[ignore = "Opt-in native credential store integration; isolated temporary library"]
     fn native_key_survives_library_reopen_and_rejects_replacement() {
         let temp = tempfile::tempdir().unwrap();
