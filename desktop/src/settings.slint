@@ -1,6 +1,6 @@
 import { BusyDelay } from "busy.slint";
 import { Graphite, SegmentTrack } from "graphite.slint";
-import { Action } from "controls.slint";
+import { Action, WindowActions } from "controls.slint";
 import { PcTools, ToolPanel } from "tools.slint";
 import { Connection, ConnectionPanel } from "connection.slint";
 import { Toggle } from "options.slint";
@@ -31,7 +31,12 @@ component Choice inherits Setting {
     in property <bool> available: true;
     in property <[string]> items;
     in property <int> selected;
+    in property <string> hint;
     callback choose(int);
+    if root.hint != "": Text {
+        x: 88px; width: max(0px,parent.width - 78px * root.items.length - 106px); text: root.hint; color: Graphite.secondary;
+        font-size: Graphite.meta; horizontal-alignment: right; vertical-alignment: center; overflow: elide;
+    }
     SegmentTrack {
         x: parent.width - self.width; width: 78px * root.items.length + 6px; height: 34px; framed: true;
         for name[i] in root.items: Action {
@@ -118,7 +123,7 @@ component PersonalDecisions inherits Rectangle {
             trigger=>{root.confirm=false;Automation.decide("select",self.mode);}
         }
     }
-    Action {x:parent.width - 204px; y:1px; width:92px; height:32px;
+    Action {filled:true;x:parent.width - 204px; y:1px; width:92px; height:32px;
         enabled:root.ready; label:"후보 분석"; trigger=>{root.confirm=false;Automation.decide("scan",root.kind);}}
     Action {x:parent.width - 108px; y:1px; width:108px; height:32px;
         enabled:root.ready; label:"적용 기록"; active:root.history; checkable:true;
@@ -131,15 +136,15 @@ component PersonalDecisions inherits Rectangle {
         y:80px; height:parent.height - self.y;
         Heading {y:0px;label:"분석 환경";}
         Hint {y:44px;text:"NumPy, SciPy, scikit-learn이 설치된 Python 사용";}
-        Action {x:0px; y:80px; width:142px; height:32px; label:"Python 선택"; enabled:root.ready;
+        Action {filled:true;x:0px; y:80px; width:142px; height:32px; label:"Python 선택"; enabled:root.ready;
             trigger=>{Automation.decide("setup","");}}
     }
     if Automation.decision-total>0: Rectangle {
         y:72px; height:parent.height - self.y;
         Heading {y:0px; label:(root.history?"적용 기록":"분류 후보")+"   "+Automation.decision-position+" / "+Automation.decision-total;}
-        Action {x:parent.width - 128px; y:0px; width:62px; height:32px;label:"이전";
+        Action {filled:true;x:parent.width - 128px; y:0px; width:62px; height:32px;label:"이전";
             enabled:root.ready && !root.confirm && Automation.decision-position>1; trigger=>{Automation.decide("prev","");}}
-        Action {x:parent.width - 62px; y:0px; width:62px; height:32px;label:"다음";
+        Action {filled:true;x:parent.width - 62px; y:0px; width:62px; height:32px;label:"다음";
             enabled:root.ready && !root.confirm && Automation.decision-position<Automation.decision-total; trigger=>{Automation.decide("next","");}}
         for title[i] in ["대상 이미지",root.artist?"작가의 다른 이미지":"캐릭터 기준 이미지"]: Rectangle {
             visible:i==0 || root.has-example;
@@ -150,16 +155,16 @@ component PersonalDecisions inherits Rectangle {
                 source:i==0?Automation.decision-image:Automation.decision-example;image-fit:contain;}
         }
         Setting {y:parent.height - 86px; height:40px; label:"모델 점수 "+Automation.decision-score+"점"; value:Automation.decision-name;}
-        if !root.confirm: Action {x:parent.width - 134px; y:parent.height - 38px; width:134px; height:34px;
+        if !root.confirm: Action {filled:true;x:parent.width - 134px; y:parent.height - 37px; width:134px; height:Graphite.row-height;
             enabled:root.can-apply; label:root.history?"이 항목 되돌리기":root.artist?"작가 확정":"이 항목 적용";
             trigger=>{Automation.decide("one","");}}
-        if !root.confirm && Automation.decision-bulk>0: Action {x:0px; y:parent.height - 38px; width:156px; height:34px;
+        if !root.confirm && Automation.decision-bulk>0: Action {filled:true;x:0px; y:parent.height - 37px; width:156px; height:Graphite.row-height;
             label:root.bulk-label; enabled:root.ready; trigger=>{root.confirm=true;}}
         if root.confirm: Rectangle {
             y:parent.height - 38px; height:34px;
             Hint {width:parent.width - 184px; text:root.bulk-label+" 진행 확인";}
-            Action {x:parent.width - 172px; width:76px; height:34px;label:"취소";trigger=>{root.confirm=false;}}
-            Action {x:parent.width - 92px; width:92px; height:34px;label:"확인";enabled:root.ready;
+            Action {filled:true;x:parent.width - 172px; width:76px; height:Graphite.row-height;label:"취소";trigger=>{root.confirm=false;}}
+            Action {filled:true;x:parent.width - 92px; width:92px; height:Graphite.row-height;label:"확인";enabled:root.ready;
                 trigger=>{root.confirm=false;Automation.decide("bulk","");}}
         }
     }
@@ -201,12 +206,12 @@ component AutomationPanel inherits Rectangle {
     if root.page==6 && root.editable: PersonalDecisions {
         y:50px; height:parent.height - self.y - 46px; ready:root.ready;
     }
-    if root.editable && root.page!=6: Action {x:parent.width - 88px; y:1px; width:88px; height:32px;
+    if root.editable && root.page!=6: Action {filled:true;x:parent.width - 88px; y:1px; width:88px; height:32px;
         label:"새로고침"; busy:Automation.busy; trigger=>{root.confirm=false;root.read();}}
     if root.page==0: Rectangle {
         y:50px; height:parent.height - self.y;
         Heading {y:0px; label:"백그라운드";}
-        Action {x:parent.width - 152px; y:0px; width:152px; height:Graphite.row-height;
+        Action {filled:true;x:parent.width - 152px; y:0px; width:152px; height:Graphite.row-height;
             label:"자동 작업 관리"; enabled:PcTools.writable && !PcTools.busy;
             trigger=>{PcTools.open("jobs");}}
         Toggle {y:42px; label:"유휴 시간에 에셋 정리"; enabled:root.available; active:root.available && root.idle; flip=>{root.idle=!root.idle;}}
@@ -240,22 +245,24 @@ component AutomationPanel inherits Rectangle {
         Setting {y:184px + root.fallback-shift; label:"외형 분석";
             Hint {x:100px; y:10px; width:parent.width - 260px; text:!Automation.configured?"분석 환경 확인 필요":Automation.scoring?"켜짐":"꺼짐";}
             if Automation.configured && !Automation.scoring: Action {
+                filled: true;
                 x:parent.width - 70px; width:70px; height:32px; label:"켜기"; enabled:root.ready;
                 trigger=>{Automation.run("scoring","");}}
             if Automation.scoring || Automation.running: Action {
+                filled: true;
                 x:parent.width - 148px; width:148px; height:32px; label:Automation.running?"분석 중단":"기존 이미지 분석";
                 enabled:root.ready && (Automation.running || (root.idle && Automation.enabled));
                 trigger=>{Automation.run(Automation.running?"cancel":"backfill","");}}
         }
         Hint {y:228px + root.fallback-shift; text:Automation.progress;}
-        Action {x:0px;y:272px + root.fallback-shift;width:190px;height:36px;label:"시리즈별 인식 상태";
+        Action {filled:true;x:0px;y:272px + root.fallback-shift + 2px;width:190px;height:Graphite.row-height;label:"시리즈별 인식 상태";
             enabled:root.ready; trigger=>{root.series="";root.page=3;root.read();}}
-        Action {x:198px;y:272px + root.fallback-shift;width:184px;height:36px;
+        Action {filled:true;x:198px;y:272px + root.fallback-shift + 2px;width:184px;height:Graphite.row-height;
             label:"과거 미분류 갱신" + (Automation.history-rows.length>0 ? " · "+Automation.history-rows.length : "");
             enabled:root.ready && Automation.available;trigger=>{root.page=4;root.read();}}
-        Action {x:390px;y:272px + root.fallback-shift;width:152px;height:36px;
+        Action {x:390px;y:272px + root.fallback-shift + 2px;width:152px;height:Graphite.row-height;
             label:Automation.runtime-error ? "분석 환경 다시 설정" : "분석 환경 설정";
-            active:Automation.runtime-error || !Automation.configured;
+            filled:true;primary:Automation.runtime-error || !Automation.configured;
             enabled:root.ready && !Automation.running;trigger=>{Automation.run("setup","");}}
         Hint {y:318px + root.fallback-shift;
             text:Automation.runtime-error || !Automation.configured ?
@@ -265,7 +272,7 @@ component AutomationPanel inherits Rectangle {
     if root.page==4: Rectangle {
         y:52px;height:parent.height - self.y - 46px;
         Heading {y:0px;label:"과거 미분류 갱신";}
-        Action {x:parent.width - 130px;y:0px;width:130px;height:32px;
+        Action {filled:true;x:parent.width - 130px;y:0px;width:130px;height:32px;
             label:Automation.history-paused?"분석 재개":"분석 일시 정지";
             enabled:root.ready && Automation.available && (Automation.history-active || Automation.history-paused);
             trigger=>{Automation.run("history-pause",Automation.history-paused?"resume":"pause");}}
@@ -299,22 +306,22 @@ component AutomationPanel inherits Rectangle {
         Heading {y:0px; label:"자동 태그 결과 폴더";}
         Text {x:0px;y:42px;height:40px;width:parent.width - 204px;vertical-alignment:center;overflow:elide;
             color:Graphite.ink;font-size:Graphite.label;text:!Automation.inbox?"이 PC의 설정 불러오기 실패":Automation.folder==""?"폴더 미지정":Automation.folder;}
-        Action {x:parent.width - 196px;y:46px;width:94px;height:32px;label:"폴더 선택";enabled:root.ready && Automation.inbox;trigger=>{Automation.run("folder","");}}
-        Action {x:parent.width - 94px;y:46px;width:94px;height:32px;label:"사용 안 함";enabled:root.ready && Automation.folder!="";trigger=>{Automation.run("disable","");}}
+        Action {filled:true;x:parent.width - 196px;y:46px;width:94px;height:32px;label:"폴더 선택";enabled:root.ready && Automation.inbox;trigger=>{Automation.run("folder","");}}
+        Action {filled:true;x:parent.width - 94px;y:46px;width:94px;height:32px;label:"사용 안 함";enabled:root.ready && Automation.folder!="";trigger=>{Automation.run("disable","");}}
         Toggle {y:84px; label:"폴더에서 가져온 뒤 추천 자동 적용"; enabled:root.ready && Automation.inbox; active:Automation.apply;
             flip=>{Automation.run("apply",Automation.apply?"off":"on");}}
         Hint {y:130px; text:Automation.latest=="" ? "폴더에서 가져온 기록 없음" : "최근 폴더 작업 · " + Automation.latest;}
-        Action {x:0px; y:168px; width:114px; height:36px; label:"지금 태깅"; active:true;enabled:root.ready && Automation.folder!="";trigger=>{Automation.run("tag","");}}
-        Action {x:122px; y:168px; width:146px; height:36px; label:"폴더 결과 가져오기"; enabled:root.ready && Automation.folder!="";trigger=>{Automation.run("import","");}}
-        Action {x:276px; y:168px; width:128px; height:36px; label:"파일 가져오기"; enabled:root.ready;trigger=>{Automation.run("file","");}}
+        Action {x:0px; y:170px; width:114px; height:Graphite.row-height; label:"지금 태깅"; filled:true;enabled:root.ready && Automation.folder!="";trigger=>{Automation.run("tag","");}}
+        Action {filled:true;x:122px; y:170px; width:146px; height:Graphite.row-height; label:"폴더 결과 가져오기"; enabled:root.ready && Automation.folder!="";trigger=>{Automation.run("import","");}}
+        Action {filled:true;x:276px; y:170px; width:128px; height:Graphite.row-height; label:"파일 가져오기"; enabled:root.ready;trigger=>{Automation.run("file","");}}
         Text {x:0px; y:216px; width:parent.width; height:26px; vertical-alignment:center; color:Graphite.ink;
             text:Automation.tag-model=="" ? "가져온 자동 태그 없음" : "최근 모델 · " + Automation.tag-model;
             font-size:Graphite.label; overflow:elide;}
         Hint {y:242px; text:Automation.tag-import=="" ? "자동 태그 파일 형식 · SQLite, DB" : Automation.tag-import;}
         Heading {y:286px;label:"캐릭터 태그 추천";}
-        Action {x:parent.width - 194px; y:286px; width:100px; height:32px; label:"미리보기";
+        Action {filled:true;x:parent.width - 194px; y:286px; width:100px; height:32px; label:"미리보기";
             enabled:root.ready;trigger=>{Automation.run("preview","");}}
-        Action {x:parent.width - 90px; y:286px; width:90px; height:32px; label:"적용"; active:Automation.review-count>0;
+        Action {x:parent.width - 90px; y:286px; width:90px; height:32px; label:"적용"; primary:Automation.review-count>0;
             enabled:root.ready && Automation.review-count>0; trigger=>{Automation.run("accept","");}}
         Hint {y:330px; text:Automation.review-count<0 ? "추천 수를 확인한 뒤 확인 목록에 추가합니다." :
             Automation.review-count==0 ? "적용할 추천 없음" : "적용할 추천 " + Automation.review-count + "건";}
@@ -329,7 +336,7 @@ component AutomationPanel inherits Rectangle {
     if root.page==5: Rectangle {
         y:52px;height:parent.height - self.y - 42px;
         Heading {y:0px;label:"내 판정과 일치율";}
-        Action {x:parent.width - 126px;y:0px;width:126px;height:32px;label:"시리즈 목록";enabled:root.ready;
+        Action {filled:true;x:parent.width - 126px;y:0px;width:126px;height:32px;label:"시리즈 목록";enabled:root.ready;
             trigger=>{root.series="";root.page=3;root.read();}}
         for heading[i] in ["종류","판단 수","맞음 수","맞음 비율"]: Hint {
             y:50px;x:i==0 ? 0px : parent.width*(0.4+0.2*(i - 1));width:parent.width*(i==0 ? 0.4 : 0.2);
@@ -348,9 +355,9 @@ component AutomationPanel inherits Rectangle {
     if root.page==3: Rectangle {
         y:52px;height:parent.height - self.y - 42px;
         Heading {y:0px;label:root.series==""?"시리즈 선택":root.name;}
-        if root.series=="": Action {x:parent.width - 160px;y:0px;width:160px;height:32px;label:"내 판정과 일치율";
+        if root.series=="": Action {filled:true;x:parent.width - 160px;y:0px;width:160px;height:32px;label:"내 판정과 일치율";
             enabled:root.ready;trigger=>{root.page=5;root.read();}}
-        if root.series!="": Action {x:parent.width - 112px;y:0px;width:112px;height:32px;label:"시리즈 목록";enabled:root.ready;
+        if root.series!="": Action {filled:true;x:parent.width - 112px;y:0px;width:112px;height:32px;label:"시리즈 목록";enabled:root.ready;
             trigger=>{root.series="";root.confirm=false;root.read();}}
         if root.series!="": Rectangle {
             y:44px;height:26px;
@@ -363,7 +370,7 @@ component AutomationPanel inherits Rectangle {
             for row in Automation.rows: Rectangle {
                 height:38px;
                 if root.series=="": Action {
-                    x:0px; y:1px; height:36px;width:parent.width;label:row.name;icon-only:true;
+                    x:0px; y:3px; height:Graphite.row-height;width:parent.width;label:row.name;icon-only:true;
                     Text {x:8px;width:parent.width - 40px;text:row.name;vertical-alignment:center;color:Graphite.ink;font-size:Graphite.body;overflow:elide;}
                     Text {x:parent.width - 26px;text:"›";vertical-alignment:center;color:Graphite.muted;}
                     trigger=>{root.series=row.id;root.name=row.name;root.read();}}
@@ -377,11 +384,11 @@ component AutomationPanel inherits Rectangle {
         }
         if Automation.learning && root.series!="": Rectangle {
             y:parent.height - 84px;height:84px;
-            if !root.confirm: Action {x:0px;y:40px;width:208px;height:34px;label:"학습 인식 분류 되돌리기";enabled:root.ready && Automation.undoable>0;trigger=>{root.confirm=true;}}
+            if !root.confirm: Action {filled:true;x:0px;y:41px;width:208px;height:Graphite.row-height;label:"학습 인식 분류 되돌리기";enabled:root.ready && Automation.undoable>0;trigger=>{root.confirm=true;}}
             if root.confirm: Rectangle {
                 Hint {y:0px;text:root.name + " · 학습 인식 미확인 " + Automation.undoable + "건만 해제 · 직접 판정 유지";}
-                Action {x:0px;y:40px;width:88px;height:34px;label:"취소";trigger=>{root.confirm=false;}}
-                Action {x:96px;y:40px;width:198px;height:34px;label:"미확인 " + Automation.undoable + "건 해제";destructive:true;enabled:root.ready && Automation.undoable>0;trigger=>{root.confirm=false;Automation.run("clear",root.series);}}
+                Action {filled:true;x:0px;y:41px;width:88px;height:Graphite.row-height;label:"취소";trigger=>{root.confirm=false;}}
+                Action {filled:true;x:96px;y:41px;width:198px;height:Graphite.row-height;label:"미확인 " + Automation.undoable + "건 해제";destructive:true;enabled:root.ready && Automation.undoable>0;trigger=>{root.confirm=false;Automation.run("clear",root.series);}}
             }
         }
     }
@@ -398,7 +405,7 @@ component CatalogTools inherits Rectangle {
     private property <length> row2-y: root.row1-y + root.row1-h + 8px;
     private property <length> row2-h: 116px;
     Heading {y:0px; label:"카탈로그 관리";}
-    Action {x:parent.width - 100px;y:0px;width:100px;height:32px;label:"망가 설정";icon:"M10 3L5 8L10 13";trigger=>{root.confirm=-1;root.back();}}
+    Action {filled:true;x:parent.width - 100px;y:0px;width:100px;height:32px;label:"망가 설정";icon:"M7 2L1 8L7 14 M1 8H15";trigger=>{root.confirm=-1;root.back();}}
     Flickable {
         x:0px; y:44px; width:parent.width; height:max(0px, parent.height - 88px);
         content-width:self.width;
@@ -414,6 +421,7 @@ component CatalogTools inherits Rectangle {
                     : "선택한 VCK 폴더의 데이터로 현재 카탈로그를 교체합니다. 북마크는 유지됩니다.";
             }
             if root.confirm != 0: Action {
+                filled: true;
                 x:parent.width - 114px; y:2px; width:114px; height:32px;
                 label:Comics.catalog-missing ? "가져오기" : "교체";
                 enabled:Comics.tools-ready; busy:Comics.tools-busy;
@@ -439,12 +447,13 @@ component CatalogTools inherits Rectangle {
                 Text {x:12px;y:55px;width:parent.width - 24px;height:22px;
                     text:"기존 북마크와 개인 설정 유지";color:Graphite.secondary;font-size:Graphite.label;}
                 Action {
-                    x:parent.width - 230px; y:88px; width:80px; height:30px;
+                    filled:true;
+                    x:parent.width - 230px; y:87px; width:80px; height:Graphite.row-height;
                     label:"취소"; trigger=>{root.confirm = -1;}
                 }
                 Action {
-                    x:parent.width - 144px; y:88px; width:132px; height:30px;
-                    label:"카탈로그 교체"; enabled:Comics.tools-ready; destructive:true; active:true;
+                    x:parent.width - 144px; y:87px; width:132px; height:Graphite.row-height;
+                    label:"카탈로그 교체"; enabled:Comics.tools-ready; destructive:true; primary:true;
                     trigger=>{root.confirm = -1; Comics.maintain-catalog("replace",root.replacement);}
                 }
             }
@@ -460,6 +469,7 @@ component CatalogTools inherits Rectangle {
                 text:"다음 갱신에서 일본어 수집을 다시 시작합니다. 기존 작품과 한국어 진행 기록은 유지됩니다.";
             }
             if root.confirm != 1: Action {
+                filled: true;
                 x:parent.width - 114px; y:2px; width:114px; height:32px;
                 label:"재설정"; enabled:Comics.tools-ready && !Comics.catalog-missing; busy:Comics.tools-busy;
                 trigger=>{root.confirm = 1;}
@@ -479,12 +489,13 @@ component CatalogTools inherits Rectangle {
                     font-size:Graphite.meta; color:Graphite.secondary; overflow:elide;
                 }
                 Action {
-                    x:parent.width - 216px; y:50px; width:80px; height:30px;
+                    filled:true;
+                    x:parent.width - 216px; y:49px; width:80px; height:Graphite.row-height;
                     label:"취소"; trigger=>{root.confirm = -1;}
                 }
                 Action {
-                    x:parent.width - 130px; y:50px; width:118px; height:30px;
-                    label:"재설정 확인"; enabled:Comics.tools-ready; destructive:true; active:true;
+                    x:parent.width - 130px; y:49px; width:118px; height:Graphite.row-height;
+                    label:"재설정 확인"; enabled:Comics.tools-ready; destructive:true; primary:true;
                     trigger=>{root.confirm = -1; Comics.maintain-catalog("reset","");}
                 }
             }
@@ -500,6 +511,7 @@ component CatalogTools inherits Rectangle {
                 text:"저장된 원격 표지와 페이지 캐시를 즉시 삭제합니다. 다시 열면 자동으로 내려받으며 작품·북마크는 유지됩니다.";
             }
             Action {
+                filled: true;
                 x:parent.width - 114px; y:2px; width:114px; height:32px;
                 label:"캐시 삭제"; enabled:Comics.tools-ready; busy:Comics.tools-busy;
                 trigger=>{root.confirm = -1; Comics.maintain-catalog("clear","");}
@@ -560,13 +572,15 @@ export component SettingsPage inherits Rectangle {
 
     in property <int> initial-section;
     private property <int> section:initial-section;
+    // Reading order of the page ids below: look first, then work, then the machine.
+    private property <[int]> order: [2,1,3,4,5,7,6];
     private property <bool> policy;
     private property <bool> catalog-tools;
     private property <int> catalog-confirm: -1;
     changed section => {policy=false;catalog-tools=false;catalog-confirm=-1;Connection.close();PcTools.close();}
-    private property <[string]> sections: ["자주 쓰는 것", "자동 작업", "화면", "라이브러리", "연결", "망가", "정보", "시스템"];
+    private property <[string]> sections: ["", "자동 작업", "화면", "라이브러리", "연결", "망가", "정보", "시스템"];
     private property <[string]> icons: [
-        "M8 1L10 5.5L15 6L11 9.5L12.5 14.5L8 12L3.5 14.5L5 9.5L1 6L6 5.5Z",
+        "",
         "M2 2V6H6 M14 14V10H10 M2 6A6.3 6.3 0 0 1 14 6 M14 10A6.3 6.3 0 0 1 2 10",
         "M1 2H15V12H1Z M8 12V15 M5 15H11",
         "M1 3H6L8 5H15V14H1Z M1 7H15",
@@ -575,6 +589,10 @@ export component SettingsPage inherits Rectangle {
         "M8 1A7 7 0 1 1 8 15A7 7 0 1 1 8 1 M8 7V12 M8 4V5",
         "M1 3H15V12H1Z M5 15H11 M8 12V15 M4 9L6 7L8 8L11 5"
     ];
+    function step(by:int) {
+        let at=section==2 ? 0 : section==1 ? 1 : section==7 ? 5 : section==6 ? 6 : section - 1;
+        section=order[clamp(at + by,0,order.length - 1)];
+    }
     pure function connection(i:int) -> string {
         return !server-enabled ? "꺼짐" : status.length > i ? status[i] : "확인 중";
     }
@@ -591,8 +609,8 @@ export component SettingsPage inherits Rectangle {
             else if e.text == Key.Escape && root.policy {root.policy=false;}
             else if e.text == Key.Escape {root.back();}
             else if e.text == Key.F8 {root.privacy();}
-            else if e.text == Key.UpArrow {root.section=max(0,root.section - 1);}
-            else if e.text == Key.DownArrow {root.section=min(root.sections.length - 1,root.section + 1);}
+            else if e.text == Key.UpArrow {root.step(-1);}
+            else if e.text == Key.DownArrow {root.step(1);}
             else if e.text == Key.Tab {return reject;}
             return accept;
         }
@@ -601,19 +619,19 @@ export component SettingsPage inherits Rectangle {
             WindowMoveArea { y: 0px; height: Graphite.title-height; }
             Action {
                 x: 10px; y: 10px; width: 32px; height: 32px;
-                icon: "M10 3L5 8L10 13"; label: "뒤로"; icon-only: true;
+                icon: "M7 2L1 8L7 14 M1 8H15"; label: "뒤로"; icon-only: true;
                 trigger => {root.back();}
             }
             Text { x: 50px; y: 0px; height: Graphite.title-height; text: "설정"; font-size: Graphite.heading; font-weight: 600; color: Graphite.ink; vertical-alignment: center; }
-            for name[i] in root.sections: Action {
+            for id[i] in root.order: Action {
                 x: 8px; y: 60px + i * Graphite.row-step; width: parent.width - 17px; height: Graphite.row-height;
-                label: name; icon-only: true; checkable: true; active: root.section == i;
+                label: root.sections[id]; icon-only: true; checkable: true; active: root.section == id;
                 Path {
                     x: 12px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
-                    stroke: Graphite.secondary; stroke-width: 1.25px; fill: transparent; commands: root.icons[i];
+                    stroke: Graphite.secondary; stroke-width: 1.25px; fill: transparent; commands: root.icons[id];
                 }
-                Text { x: 36px; text: name; font-size: Graphite.label; color: Graphite.ink; font-weight: parent.active ? 600 : 400; vertical-alignment: center; }
-                trigger => {root.section=i; keys.focus();}
+                Text { x: 36px; text: root.sections[id]; font-size: Graphite.label; color: Graphite.ink; font-weight: parent.active ? 600 : 500; vertical-alignment: center; }
+                trigger => {root.section=id; keys.focus();}
             }
             Rectangle { x: parent.width - 1px; width: 1px; background: Graphite.strong; }
         }
@@ -624,100 +642,69 @@ export component SettingsPage inherits Rectangle {
                 x: 22px; y: 0px; height: Graphite.title-height; text: PcTools.page == "exchange" || PcTools.page == "exchange-settings" ? "기기 간 전송" : root.sections[root.section]; font-weight: 600;
                 font-size: Graphite.heading; color: Graphite.ink; vertical-alignment: center;
             }
-            for name[i] in ["창 최소화",root.expanded ? "이전 크기로":"창 최대화","창 닫기"]: Action {
-                x:parent.width - 108px + i*36px; y:12px; width:36px; height:Graphite.tool-height;
-                label:name; icon-only:true;
-                icon:i==0?"M3 8H13":i==2?"M3.5 3.5L12.5 12.5 M12.5 3.5L3.5 12.5":root.expanded?"M2 5H11V14H2Z M5 5V2H14V11H11":"M3.5 3.5H12.5V12.5H3.5Z";
-                trigger=>{if i==0 {root.minimize();}else if i==1 {root.maximize();}else {root.quit();}}
+            WindowActions {
+                x: parent.width - self.width; y: 0px; expanded: root.expanded;
+                minimize => {root.minimize();} maximize => {root.maximize();} quit => {root.quit();}
+                shortcut(e) => {reject}
             }
             Rectangle { y: 51px; height: 1px; background: Graphite.border; }
             content := Rectangle {
                 width: min(800px,parent.width - 56px); y: 70px; height: parent.height - self.y;
                 if PcTools.page != "": ToolPanel {}
                 if PcTools.page == "": Rectangle {
-                if root.section == 0: Rectangle {
-                    Heading { y: 0px; label: "모드"; }
-                    Toggle { y: 44px; label: "비공개 모드"; hint: "F8"; flip => {root.privacy();} }
-                    Toggle {
-                        y: 92px; label: "NSFW 필터"; hint: "전연령 에셋만 표시";
-                        active: root.safe-only; enabled: !root.busy; flip => {root.filter();}
-                    }
-                    Toggle {
-                        y: 140px; label: "다음 실행에도 모드 유지"; hint: "비공개 모드와 NSFW 필터";
-                        active: root.remember-modes; flip => {root.remember-modes=!root.remember-modes;}
-                    }
-                    Heading { y: 204px; label: "동기화"; }
-                    Action {
-                        x: parent.width - 124px; y: 197px; width: 124px; height: 32px;
-                        label: "작업 센터"; enabled: PcTools.available && !PcTools.busy;
-                        trigger => {PcTools.open("activity");}
-                    }
-                    Setting { y: 240px; label: "서버";
-                        Action {
-                            x: parent.width - self.width; width: 108px; height: Graphite.row-height;
-                            label: "연결 설정"; icon: "M6 3L11 8L6 13"; trigger => {root.section=4;}
-                        }
-                    }
-                    Setting { y: 288px; label: "확장프로그램"; value: root.connection(3); }
-                    Heading { y: 352px; label: "에셋"; }
-                    Toggle {
-                        y: 396px; label: "마우스를 올리면 영상 미리보기"; active: root.hover-playback;
-                        flip => {root.hover-playback=!root.hover-playback;}
-                    }
-                    Toggle {
-                        y: 444px; label: "날짜 구분"; hint: "최신순 · 오래된순"; active: root.groups;
-                        flip => {root.groups=!root.groups;}
-                    }
-                }
                 if root.section == 1: AutomationPanel {
                     available:root.idle-available; idle <=> root.idle-work; safe:root.safe-only;
                     connections:[root.connection(1),root.connection(2),root.connection(4)];
                 }
                 if root.section == 2: Rectangle {
-                    Heading { y: 0px; label: "화면 효과"; }
+                    Heading { y: 0px; label: "앱"; }
                     Choice {
-                        y: 36px; label: "테마"; items: ["다크 모드", "라이트 모드"]; selected: Graphite.light ? 1 : 0;
+                        y: 40px; label: "테마"; items: ["다크 모드", "라이트 모드"]; selected: Graphite.light ? 1 : 0;
                         choose(i) => {Graphite.light=i==1;}
                     }
                     Choice {
-                        y: 78px; label: "애니메이션"; items: ["시스템", "켜기", "줄이기"]; selected: root.motion-choice;
-                        choose(i) => {root.motion-choice=i;}
-                    }
-                    Toggle {
-                        y: 120px; label: "케이스 소리"; hint: "컬렉션 케이스와 책"; active: root.case-sounds;
-                        flip => {root.case-sounds=!root.case-sounds;}
-                    }
-                    Heading { y: 172px; label: "에셋"; }
-                    Choice {
-                        y: 206px; label: "배치"; items: ["폭포수","같은 높이"]; selected: root.justified ? 1 : 0;
-                        choose(i) => {root.justified=i==1;}
-                    }
-                    Setting { y: 250px; label: "한 줄에 표시할 개수";
-                        Action { x: parent.width - 116px; width: 32px; height: 32px; label: "줄이기"; icon: "M3 8H13"; icon-only: true; enabled: root.columns>3; trigger => {root.columns -= 1;} }
-                        Text { x: parent.width - 84px; width: 52px; text: root.columns + "개"; color: Graphite.ink; horizontal-alignment: center; vertical-alignment: center; }
-                        Action { x: parent.width - 32px; width: 32px; height: 32px; label: "늘리기"; icon: "M3 8H13 M8 3V13"; icon-only: true; enabled: root.columns<12; trigger => {root.columns += 1;} }
-                    }
-                    Choice {
-                        y: 352px; label: "앱 배율";
+                        y: 84px; label: "앱 배율";
+                        hint: root.effective-zoom != root.app-zoom ? "지금은 " + root.effective-zoom + "%" : "";
                         items: ["80%","90%","100%","110%","125%","150%"];
                         selected: root.app-zoom == 80 ? 0 : root.app-zoom == 90 ? 1 : root.app-zoom == 110 ? 3 :
                             root.app-zoom == 125 ? 4 : root.app-zoom == 150 ? 5 : 2;
                         choose(i) => {root.choose-zoom([80,90,100,110,125,150][i]);}
                     }
-                    if root.effective-zoom != root.app-zoom: Hint {
-                        y: 400px; text: "현재 " + root.effective-zoom + "% 적용 · 창을 넓히면 선택한 배율로 복원";
+                    Choice {
+                        y: 128px; label: "애니메이션"; items: ["시스템", "켜기", "줄이기"]; selected: root.motion-choice;
+                        choose(i) => {root.motion-choice=i;}
                     }
-                    Toggle { y: 296px; label: "날짜 구분"; hint: "최신순 · 오래된순"; active: root.groups; flip => {root.groups=!root.groups;} }
+                    Toggle {
+                        y: 180px; label: "케이스 소리"; hint: "컬렉션 케이스와 책"; active: root.case-sounds;
+                        flip => {root.case-sounds=!root.case-sounds;}
+                    }
+                    Heading { y: 236px; label: "에셋"; }
+                    Choice {
+                        y: 276px; label: "배치"; items: ["폭포수","같은 높이"]; selected: root.justified ? 1 : 0;
+                        choose(i) => {root.justified=i==1;}
+                    }
+                    Setting { y: 320px; label: "한 줄에 표시할 개수";
+                        Action { x: parent.width - 116px; width: 32px; height: Graphite.row-height; label: "줄이기"; icon: "M3 8H13"; icon-only: true; enabled: root.columns>3; trigger => {root.columns -= 1;} }
+                        Text { x: parent.width - 84px; width: 52px; text: root.columns + "개"; color: Graphite.ink; font-size: Graphite.label; horizontal-alignment: center; vertical-alignment: center; }
+                        Action { x: parent.width - 32px; width: 32px; height: Graphite.row-height; label: "늘리기"; icon: "M3 8H13 M8 3V13"; icon-only: true; enabled: root.columns<12; trigger => {root.columns += 1;} }
+                    }
+                    Toggle { y: 372px; label: "날짜 구분"; hint: "최신순·오래된순에서 표시"; active: root.groups; flip => {root.groups=!root.groups;} }
+                    Toggle {
+                        y: 416px; label: "마우스를 올리면 영상 미리보기"; active: root.hover-playback;
+                        flip => {root.hover-playback=!root.hover-playback;}
+                    }
                 }
                 if root.section == 3: Rectangle {
                     init=>{if Comics.editable {Comics.local-action("status","");}}
                     Heading { y: 0px; label: "현재 라이브러리"; }
                     Action {
+                        filled: true;
                         x: parent.width - 344px; y: 0px; width: 148px; height: 32px;
                         label: "라이브러리 변경"; enabled: PcTools.available && !PcTools.busy;
                         trigger => {PcTools.open("library");}
                     }
                     Action {
+                        filled: true;
                         x: parent.width - 190px; y: 0px; width: 190px; height: 32px;
                         label: "메타데이터 가져오기"; enabled: PcTools.writable && !root.safe-only && !PcTools.busy;
                         trigger => {PcTools.open("metadata");}
@@ -725,7 +712,7 @@ export component SettingsPage inherits Rectangle {
                     if Comics.editable: Rectangle {
                         y:398px; height:110px;
                         Heading { y:0px; label:"망가 폴더"; }
-                        Action {x:parent.width - 100px; y:0px; width:100px; height:32px;
+                        Action {filled:true;x:parent.width - 100px; y:0px; width:100px; height:32px;
                             label:Comics.local-root=="" ? "폴더 선택" : "폴더 변경"; busy:Comics.local-busy;
                             trigger=>{Comics.local-action("folder","");}}
                         Text {x:0px; y:40px; height:24px;
@@ -736,6 +723,7 @@ export component SettingsPage inherits Rectangle {
                     Setting { y: 36px; label: "폴더"; value: root.location; }
                     Setting { y: 84px; label: "에셋"; value: root.writable ? "편집 가능" : "읽기 전용"; }
                     Action {
+                        filled: true;
                         x: parent.width - 164px; y: 150px; width: 164px; height: 32px;
                         label: "백업과 복원"; enabled: PcTools.writable && !PcTools.busy;
                         trigger => {PcTools.open("backups");}
@@ -751,6 +739,7 @@ export component SettingsPage inherits Rectangle {
                 if root.section == 4 && Connection.page==0: Rectangle {
                     Heading { y: 0px; label: "서버 동기화"; }
                     for title[i] in ["주소와 키","받기·송신","점검·게시"]:Action {
+                        filled: true;
                         x:i*134px;y:240px;width:128px;height:Graphite.row-height;
                         label:title;enabled:root.ready && !Connection.busy;
                         trigger=>{Connection.open(i+1);}
@@ -759,18 +748,20 @@ export component SettingsPage inherits Rectangle {
                         y: 36px + i*48px; label: name; value: root.connection(i==3 ? 4 : i);
                     }
                     Action {
+                        filled: true;
                         x: parent.width - self.width; y: 0px; width: 174px; height: 32px;
                         label: "업로드 점검·복구"; enabled: PcTools.writable && !PcTools.busy;
                         trigger => {PcTools.open("uploads");}
                     }
                     Action {
                         x: parent.width - self.width; y: 240px; width: 114px; height: Graphite.row-height;
-                        label: "지금 동기화"; enabled: root.ready; background: self.highlighted ? Graphite.control-hover : Graphite.control;
+                        label: "지금 동기화"; enabled: root.ready; filled: true;
                         trigger => {root.sync();}
                     }
                     if root.writable: Setting {
                         y: 446px; label: "컬렉션 외부 서비스";
                         Action {
+                            filled: true;
                             x:parent.width - self.width; width:114px; height:Graphite.row-height;
                             label:"API 설정"; icon:"M6 3L11 8L6 13";
                             trigger=>{root.credentials();}
@@ -788,39 +779,54 @@ export component SettingsPage inherits Rectangle {
                             x: parent.width - self.width; width: 114px; height: Graphite.row-height;
                             label: i==0 ? "QR 연결" : "PC 연결"; enabled: root.ready;
                             icon: i==0 ? "M1 1H6V6H1Z M10 1H15V6H10Z M1 10H6V15H1Z M10 9V12H13V15 M15 9V11 M9 15H11" : root.icons[4];
-                            background: self.highlighted ? Graphite.control-hover : Graphite.control;
+                            filled: true;
                             trigger => {root.pair(i + 1);}
                         }
                     }
                 }
                 if root.section == 7: Rectangle {
-                    Heading {y: 0px; label: "이 PC";}
-                    Setting {y: 40px; label: "성능·절약 모드와 트레이";
-                        Action { x: parent.width - 142px; width: 142px; height: Graphite.row-height;
+                    Heading { y: 0px; label: "모드"; }
+                    Toggle { y: 42px; label: "비공개 모드"; hint: "F8"; flip => {root.privacy();} }
+                    Toggle {
+                        y: 86px; label: "NSFW 필터"; hint: "전연령 에셋만 표시";
+                        active: root.safe-only; enabled: !root.busy; flip => {root.filter();}
+                    }
+                    Toggle {
+                        y: 130px; label: "다음 실행에도 모드 유지"; hint: "비공개 모드와 NSFW 필터";
+                        active: root.remember-modes; flip => {root.remember-modes=!root.remember-modes;}
+                    }
+                    Heading { y: 186px; label: "이 PC"; }
+                    Setting { y: 226px; label: "작업 센터";
+                        Action { x: parent.width - self.width; width: 142px; height: Graphite.row-height; filled: true;
+                            label: "작업 보기"; enabled: PcTools.available && !PcTools.busy;
+                            trigger => {PcTools.open("activity");} }
+                    }
+                    Setting { y: 270px; label: "동기화 문제와 취소된 변경";
+                        Action { x: parent.width - self.width; width: 142px; height: Graphite.row-height; filled: true;
+                            label: "문제 확인"; enabled: PcTools.writable && !PcTools.busy;
+                            trigger => {PcTools.open("issues");} }
+                    }
+                    Setting { y: 314px; label: "성능·절약 모드와 트레이";
+                        Action { x: parent.width - self.width; width: 142px; height: Graphite.row-height; filled: true;
                             label: "설정 열기"; enabled: PcTools.available && !PcTools.busy;
                             trigger => {PcTools.open("system");} }
                     }
-                    Setting {y: 184px; label: "바탕화면 펫";
-                        Action {x: parent.width - 142px; width: 142px; height: Graphite.row-height;
-                            label: "펫 설정"; enabled: PcTools.available && !PcTools.busy;
-                            trigger => {PcTools.open("pet");}}
-                    }
-                    Setting {y: 136px; label: "기기 간 파일 전송";
-                        Action {x: parent.width - 142px; width: 142px; height: Graphite.row-height;
+                    Setting { y: 358px; label: "기기 간 파일 전송";
+                        Action { x: parent.width - self.width; width: 142px; height: Graphite.row-height; filled: true;
                             label: "전용 키·직접 수신"; enabled: PcTools.available && root.ready && !PcTools.busy;
-                            trigger => {PcTools.open("exchange-settings");}}
+                            trigger => {PcTools.open("exchange-settings");} }
                     }
-                    Setting {y: 88px; label: "동기화 문제와 취소된 변경";
-                        Action {x: parent.width - 142px; width: 142px; height: Graphite.row-height;
-                            label: "문제 확인"; enabled: PcTools.writable && !PcTools.busy;
-                            trigger => {PcTools.open("issues");}}
+                    Setting { y: 402px; label: "바탕화면 펫";
+                        Action { x: parent.width - self.width; width: 142px; height: Graphite.row-height; filled: true;
+                            label: "펫 설정"; enabled: PcTools.available && !PcTools.busy;
+                            trigger => {PcTools.open("pet");} }
                     }
                 }
                 if root.section == 6: Rectangle {
                     Heading { y: 0px; label: "Lakomics PC"; }
                     Setting { y: 36px; label: "앱 버전"; value: root.app-version; }
                     Setting { y: 72px; label: "오류 기록";
-                        Action { x: parent.width - 142px; width: 142px; height: Graphite.row-height;
+                        Action { filled:true; x: parent.width - 142px; width: 142px; height: Graphite.row-height;
                             label: "폴더 열기"; enabled: root.has-error-log;
                             trigger => {root.open-error-log();} }
                     }
@@ -852,32 +858,34 @@ export component SettingsPage inherits Rectangle {
                 if root.section == 5 && !root.policy && !root.catalog-tools: Rectangle {
                     init => {if Comics.editable {Comics.schedule(false,0);}}
                     if Comics.editable: Action {
-                        x:parent.width - 110px; y:342px; width:110px; height:32px;
+                        filled: true;
+                        x:parent.width - 110px; y:358px; width:110px; height:32px;
                         label:"숨김 관리"; trigger=>{root.policy=true;}
                     }
                     if Comics.editable: Action {
-                        x:parent.width - 242px; y:342px; width:125px; height:32px;
+                        filled: true;
+                        x:parent.width - 242px; y:358px; width:125px; height:32px;
                         label:"카탈로그 관리"; trigger=>{root.catalog-tools=true;}
                     }
                     private property <bool> ready: Comics.editable && !Comics.tools-busy && !Comics.schedule-busy && Comics.schedule-seconds > 0;
-                    Heading { y: 342px; label: "온라인 카탈로그"; }
+                    Heading { y: 360px; label: "온라인 카탈로그"; }
                     Toggle {
-                        y: 380px; label: "자동 갱신"; hint:"한국어 · 일본어";
+                        y: 404px; label: "자동 갱신"; hint:"한국어 · 일본어";
                         enabled: parent.ready; active: Comics.editable && Comics.schedule-enabled;
                         flip => {Comics.schedule(!Comics.schedule-enabled, Comics.schedule-seconds);}
                     }
                     Choice {
-                        y: 426px; label:"갱신 간격"; items:["1시간","6시간","24시간"];
+                        y: 444px; label:"갱신 간격"; items:["1시간","6시간","24시간"];
                         available: parent.ready;
                         selected: Comics.schedule-seconds == 3600 ? 0 : Comics.schedule-seconds == 21600 ? 1 : Comics.schedule-seconds == 86400 ? 2 : -1;
                         choose(i) => {Comics.schedule(Comics.schedule-enabled,[3600,21600,86400][i]);}
                     }
-                    Hint { y: 476px; width:parent.width - 104px;
+                    Hint { y: 494px; width:parent.width - 104px;
                         text: !Comics.editable ? "망가 편집이 가능한 창에서 설정할 수 있습니다." :
                             Comics.schedule-error != "" ? Comics.schedule-error :
                             "망가 화면에서 자동 갱신 설정과 관계없이 직접 갱신할 수 있습니다.";
                     }
-                    if Comics.schedule-error != "": Action {x:parent.width - 94px; y:476px; width:94px; height:Graphite.row-height;
+                    if Comics.schedule-error != "": Action {filled:true;x:parent.width - 94px; y:494px; width:94px; height:Graphite.row-height;
                         label:"다시 확인"; trigger=>{Comics.schedule(false,0);}}
 
                     Heading { y: 0px; label: "읽기"; }
@@ -947,13 +955,14 @@ export component SettingsPage inherits Rectangle {
                     color: Graphite.muted; font-size: Graphite.meta;
                 }
                 Action {
+                    filled: true;
                     x: parent.width - 218px; y: parent.height - 50px; width: 96px; height: 32px;
                     label: "새로 발급"; enabled: !root.pairing-busy; trigger => {root.pair(root.pairing-mode);}
                 }
                 Action {
                     x: parent.width - 114px; y: parent.height - 50px; width: 96px; height: 32px;
                     label: "링크 복사"; enabled: root.pairing-clock != "";
-                    background: self.highlighted ? Graphite.control-hover : Graphite.control;
+                    filled: true;
                     trigger => {root.copy-link();}
                 }
             }

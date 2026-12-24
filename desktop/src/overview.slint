@@ -87,7 +87,7 @@ component FeaturedArtists inherits Rectangle {
             Text { x: 0px; y: 32px; height: 18px; text: stat.label; color: Graphite.faint; font-size: Graphite.meta; }
         }
         Action {
-            x: 0px; y: parent.facts-y + 66px; width: 146px; height: 32px; label: "작가 페이지 열기"; active: true;
+            x: 0px; y: parent.facts-y + 66px; width: 146px; height: 32px; label: "작가 페이지 열기"; filled: true;
             trigger => { root.open(); }
         }
         if ArtistHub.editable: Action {

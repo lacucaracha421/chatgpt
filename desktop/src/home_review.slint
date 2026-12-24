@@ -112,12 +112,13 @@ export component ReviewPanel inherits Rectangle {
             shortcut(e) => {root.key(e)}
         }
         if root.entry.label == "미분류 에셋": Action {
+            filled: true;
             x: parent.width - 214px; y: parent.height - 50px; height: Graphite.row-height; width: 120px;
             label: "갤러리에서 보기"; trigger => {root.unfiled();} shortcut(e) => {root.key(e)}
         }
         Action {
             x: parent.width - 88px; y: parent.height - 50px; height: Graphite.row-height; width: 68px;
-            label: "닫기"; active: true; trigger => {root.dismiss();}
+            label: "닫기"; filled: true; trigger => {root.dismiss();}
             shortcut(e) => {root.key(e)}
         }
     }

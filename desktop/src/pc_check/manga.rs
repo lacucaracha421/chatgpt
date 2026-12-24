@@ -124,10 +124,10 @@ pub(super) async fn run(app: &Trial, folder: &Path) {
     let click =
         |x, y| crate::desktop_check::click(app, x, y, slint::platform::PointerEventButton::Left);
     delay(80).await;
-    click(92., 246.);
+    click(92., 212.);
     wait_for(app, "catalog settings", || !ui.get_schedule_busy()).await;
     delay(100).await;
-    click(1080., 428.);
+    click(1080., 444.);
     delay(70).await;
     wait_for(app, "manage hidden categories", || !ui.get_policy_busy()).await;
     ui.invoke_block_tag("artist".into(), "sky".into(), true);
@@ -294,7 +294,7 @@ async fn local(app: &Trial, folder: &Path, main: &rusqlite::Connection) {
     .unwrap();
     app.invoke_visit(5, "settings".into(), Default::default());
     delay(70).await;
-    crate::desktop_check::click(app, 90., 176., slint::platform::PointerEventButton::Left);
+    crate::desktop_check::click(app, 90., 144., slint::platform::PointerEventButton::Left);
     delay(70).await;
     wait_for(app, "other computer path", || !ui.get_local_busy()).await;
     assert_eq!(
@@ -438,7 +438,7 @@ async fn local(app: &Trial, folder: &Path, main: &rusqlite::Connection) {
     crate::desktop_check::click(
         app,
         app.get_workspace_rail() + 74.,
-        165.,
+        111.,
         slint::platform::PointerEventButton::Left,
     );
     wait_for(app, "continue exact local book", || {
@@ -613,10 +613,10 @@ async fn setup(app: &Trial, folder: &Path) {
     let click =
         |x, y| crate::desktop_check::click(app, x, y, slint::platform::PointerEventButton::Left);
     delay(80).await;
-    click(90., 246.);
+    click(90., 212.);
     delay(60).await;
     wait_for(app, "schedule read", || !ui.get_schedule_busy()).await;
-    click(966., 428.);
+    click(966., 444.);
     delay(70).await;
     click(1086., 263.);
     delay(50).await;
@@ -663,7 +663,9 @@ async fn review_pairs(app: &Trial, folder: &Path, db: &rusqlite::Connection) {
     let click =
         |x, y| crate::desktop_check::click(app, x, y, slint::platform::PointerEventButton::Left);
     delay(80).await;
-    click(app.get_view_width() - 285., 25.);
+    click(app.get_view_width() - 165., 26.);
+    delay(60).await;
+    click(app.get_view_width() - 246., 167.);
     wait_for(app, "catalog review", || {
         ui.get_review_open() && !ui.get_review_busy()
     })
@@ -752,7 +754,9 @@ async fn recovery(app: &Trial, folder: &Path, db: &rusqlite::Connection) {
     let click =
         |x, y| crate::desktop_check::click(app, x, y, slint::platform::PointerEventButton::Left);
     delay(80).await;
-    click(app.get_view_width() - 185., 25.);
+    click(app.get_view_width() - 165., 26.);
+    delay(60).await;
+    click(app.get_view_width() - 246., 176.);
     wait_for(app, "recovery preview", || {
         ui.get_recovery_open() && !ui.get_local_busy()
     })

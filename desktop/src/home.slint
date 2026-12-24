@@ -1,7 +1,7 @@
 import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
 import { ReleaseRow, AttentionRow } from "home_day.slint";
-import { Action, WindowActions } from "controls.slint";
+import { Action, WindowActions, TextField } from "controls.slint";
 
 export struct CalendarDay {
     date: string, number: int, weekday: int, in-month: bool, today: bool,
@@ -363,7 +363,7 @@ export component Home inherits Rectangle {
                 text: "저장한 이미지 수를 확인할 수 없습니다"; horizontal-alignment: center;
             }
             Action {
-                y: parent.height / 2; width: 96px; height: 32px; label: "다시 시도"; active: true;
+                y: parent.height / 2; width: 96px; height: 32px; label: "다시 시도"; filled: true;
                 trigger => { root.retry(); }
                 shortcut(e) => { root.shortcut(e) }
             }
@@ -393,21 +393,16 @@ export component Home inherits Rectangle {
             trigger => { year-field.text = "" + ((picker.valid ? picker.draft : root.year) + (i == 0 ? -1 : 1)); }
             shortcut(e) => { root.shortcut(e) }
         }
-        Rectangle {
-            x: 88px; y: 10px; width: 76px; height: 32px; border-radius: Graphite.control-radius;
-            background: Graphite.panel; border-color: year-field.has-focus ? Graphite.accent : Graphite.border-hover; border-width: 1px;
-            year-field := TextInput {
-                single-line: true; input-type: number; accessible-label: "연도";
-                enabled: root.picker-open; color: Graphite.ink; font-weight: 600;
-                horizontal-alignment: center; vertical-alignment: center;
-                changed has-focus => { if self.has-focus { self.select-all(); } }
-                accepted => { picker.jump(root.month); }
-                key-pressed(e) => { root.shortcut(e) }
-            }
+        year-field := TextField {
+            x: 88px; y: 10px; width: 76px; name: "연도"; kind: InputType.number; centered: true;
+            enabled: root.picker-open;
+            changed has-focus => { if self.has-focus { self.select-all(); } }
+            accepted => { picker.jump(root.month); }
+            shortcut(e) => { root.shortcut(e) }
         }
         Text { x: 170px; y: 10px; width: 20px; height: 32px; color: Graphite.ink; text: "년"; vertical-alignment: center; }
         for i in 12: Action {
-            x: 12px + mod(i, 4) * 63px; y: 54px + floor(i / 4) * 37px; width: 59px; height: 33px;
+            x: 12px + mod(i, 4) * 63px; y: 54px + floor(i / 4) * 37px; width: 59px; height: Graphite.row-height;
             enabled: root.picker-open && picker.valid;
             label: (i + 1) + "월"; checkable: true; active: root.year == picker.draft && root.month == i + 1;
             trigger => { picker.jump(i + 1); }

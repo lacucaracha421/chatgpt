@@ -48,9 +48,9 @@ export component WorkNavigation inherits Rectangle {
     Rectangle { x: 0px; width: 1px; background: Graphite.border; }
     HorizontalLayout {
         x: 8px;
-        y: 0px;
+        y: 7px;
         width: max(0px, parent.width - 114px);
-        height: 44px;
+        height: 30px;
         spacing: 2px;
         alignment: start;
         CalmTab {
@@ -80,25 +80,24 @@ export component WorkNavigation inherits Rectangle {
     }
     HorizontalLayout {
         x: parent.width - 102px;
-        y: 7px;
+        y: 6px;
         width: 94px;
-        height: 30px;
+        height: 32px;
         spacing: 2px;
         Action {
-            width: 30px;
-            height: 30px;
+            width: 32px;
+            height: Graphite.row-height;
             icon-only: true;
             label: root.showcase ? "전시 해제" : "전시에 추가";
             icon: "M8 1L9.9 5.6L14.8 6.1L11.1 9.4L12.2 14.3L8 11.7L3.8 14.3L4.9 9.4L1.2 6.1L6.1 5.6Z";
             checkable: true;
             active: root.showcase;
             enabled: root.available;
-            background: root.showcase ? Graphite.ochre.with-alpha(0.18) : transparent;
             trigger => { root.toggle-showcase(); }
         }
         Action {
-            width: 30px;
-            height: 30px;
+            width: 32px;
+            height: Graphite.row-height;
             icon-only: true;
             label: "편집";
             icon: "M3 11L11 3L13 5L5 13L2 14Z M9 5L11 7";
@@ -108,8 +107,8 @@ export component WorkNavigation inherits Rectangle {
             trigger => { root.choose("info"); }
         }
         Action {
-            width: 30px;
-            height: 30px;
+            width: 32px;
+            height: Graphite.row-height;
             icon-only: true;
             label: "더보기";
             icon: "M3 8H3.5 M7.75 8H8.25 M12.5 8H13";

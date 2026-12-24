@@ -112,7 +112,7 @@ component DiscoveryCard inherits Rectangle {
             horizontal-stretch: 1;
             height: 24px;
             busy: HomeDiscovery.busy;
-            background: Graphite.control;
+            filled: true;
             border-color: Graphite.strong;
             border-width: 1px;
             trigger => { HomeDiscovery.register(root.index); }
@@ -361,9 +361,9 @@ export component HomeDiscoveryDialog inherits Rectangle {
                     height: 40px;
                     Action {
                         x: 0px;
-                        y: 2px;
+                        y: 3px;
                         width: parent.width - 8px;
-                        height: 34px;
+                        height: Graphite.row-height;
                         label: choice.name;
                         busy: HomeDiscovery.busy;
                         background: Graphite.surface;
@@ -395,7 +395,7 @@ export component HomeDiscoveryDialog inherits Rectangle {
             height: 32px;
             label: "닫기";
             busy: HomeDiscovery.busy;
-            background: Graphite.control;
+            filled: true;
             border-color: Graphite.strong;
             border-width: 1px;
             trigger => { HomeDiscovery.close(); }

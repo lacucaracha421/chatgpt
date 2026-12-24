@@ -1,7 +1,7 @@
 import { ComicLink } from "comics.slint";
 import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
-import { Action } from "controls.slint";
+import { Action, TextField } from "controls.slint";
 
 export struct MatchRow { name: string, detail: string, count: int, kind: int, character: bool, cover: image }
 
@@ -148,7 +148,6 @@ export component Palette inherits Rectangle {
             on-page=false;
             queued = false;
             field.text = "";
-            field.shift = 0px;
         }
     }
     // A later edit or scope change cancels Enter for the previous query.
@@ -212,43 +211,11 @@ export component Palette inherits Rectangle {
         border-radius: Graphite.dialog-radius; border-color: Graphite.light ? Graphite.strong : #49494f; border-width: 1px; background: Graphite.raised;
         drop-shadow-blur: 28px; drop-shadow-offset-y: 12px; drop-shadow-color: #00000055;
         TouchArea { clicked => { field.focus(); } scroll-event(_) => { return accept; } }
-        Rectangle {
-            x: 17px; y: 13px; width: parent.width - 34px; height: 32px;
-            border-width: 1px; border-color: field.has-focus ? Graphite.accent : Graphite.border-hover;
-            background: Graphite.panel; border-radius: Graphite.control-radius;
-            TouchArea { mouse-cursor: text; clicked => { field.focus(); } }
-            Path {
-                x: 12px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
-                stroke: Graphite.muted; stroke-width: 1.2px; fill: transparent;
-                commands: "M11.5 6.5 A5 5 0 1 0 1.5 6.5 A5 5 0 1 0 11.5 6.5 M10 10 L14.5 14.5";
-            }
-            if field.text == "" && field.preedit-text == "": Text {
-                x: 36px; width: parent.width - 44px; text: root.prompt; font-size: Graphite.body;
-                vertical-alignment: center; color: Graphite.muted;
-            }
-            Rectangle {
-                x: 36px; width: parent.width - 68px; clip: true;
-                field := TextInput {
-                    enabled: root.visible; single-line: true; accessible-label: root.prompt;
-                    color: Graphite.ink; vertical-alignment: center; font-size: Graphite.body;
-                    selection-foreground-color: Graphite.on-accent; selection-background-color: Graphite.accent;
-                    property <length> shift;
-                    width: max(parent.width - 2px, self.preferred-width);
-                    x: clamp(shift, parent.width - self.width - 2px, 0px);
-                    cursor-position-changed(pos) => {
-                        if (pos.x + self.x < 0px) { shift = -pos.x; }
-                        else if (pos.x + self.x > parent.width - 2px) { shift = parent.width - 2px - pos.x; }
-                    }
-                    edited => { root.refresh(); }
-                    key-pressed(event) => { root.handle-key(event) }
-                }
-            }
-            if field.text != "": Action {
-                x: parent.width - 29px; width: 26px; height: 26px;
-                label: "검색어 지우기"; icon-only: true; icon: "M4 4 L12 12 M12 4 L4 12";
-                trigger => { field.text = ""; field.focus(); root.refresh(); }
-                shortcut(event) => { root.handle-key(event) }
-            }
+        field := TextField {
+            x: 17px; y: 13px; width: parent.width - 34px; search: true;
+            enabled: root.visible; hint: root.prompt;
+            edited => { root.refresh(); }
+            shortcut(event) => { root.handle-key(event) }
         }
         if root.on-page: Rectangle {
             x:17px; y:58px; width:parent.width - 34px; height:parent.height - self.y - 10px;
@@ -273,7 +240,7 @@ export component Palette inherits Rectangle {
                     self.content-y=clamp(self.content-y,-self.current*36px,min(0px,self.height - (self.current+1)*36px));
                 }
                 for i in root.suggestion-count + 1: Action {
-                    x:0px; y:i*36px; height:34px; width:results.width;
+                    x:0px; y:i*36px + 2px; height:Graphite.row-height; width:results.width;
                     enabled:i>0 || field.text!="" || root.original!="";
                     label:i>0 ? root.suggestions[i - 1].label : field.text!="" ? root.page-scopes[root.page-index] + " 검색" :
                         root.original!="" ? "검색 조건 해제" : "검색어 입력";

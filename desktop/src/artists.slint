@@ -1,6 +1,6 @@
 import { BusyDelay } from "busy.slint";
 import { ListView } from "std-widgets.slint";
-import { Action } from "controls.slint";
+import { Action, TextField, Tick } from "controls.slint";
 import { Graphite, SegmentTrack } from "graphite.slint";
 
 export struct ArtistSource {
@@ -214,6 +214,7 @@ export component ArtistStrip inherits Rectangle {
         trigger => {ArtistHub.submit(root.item.pinned ? "unpin" : "pin",root.item.id,"");}
     }
     if root.managed: Action {
+        filled: true;
         x: parent.width - 108px; y: 8px; width: 92px; height: 32px;
         label: ArtistHub.editable ? "작가 편집" : "작가 정보";
         icon: "M10 3L13 6M3 10L11 2L14 5L6 13L2 14Z"; busy: ArtistHub.saving;
@@ -222,22 +223,8 @@ export component ArtistStrip inherits Rectangle {
     Rectangle { y: parent.height - 1px; height: 1px; background: Graphite.border; }
 }
 
-component Field inherits Rectangle {
-    in-out property <string> text;
-    in property <string> label;
-    callback edited();
-    callback handle(KeyEvent) -> EventResult;
-    forward-focus: input;
-    height: 34px;
-    background: Graphite.bg; border-radius: Graphite.control-radius; border-width: 1px;
-    border-color: input.has-focus ? Graphite.focus : Graphite.strong;
-    Text { visible: root.text == ""; x: 10px; text: root.label; color: Graphite.muted; vertical-alignment: center; }
-    input := TextInput {
-        x: 10px; width: parent.width - 20px; single-line: true; text <=> root.text;
-        accessible-label: root.label; enabled: !ArtistHub.saving && ArtistHub.editable;
-        color: Graphite.ink; selection-foreground-color: Graphite.on-accent; selection-background-color: Graphite.accent;
-        vertical-alignment: center; edited => {root.edited();} key-pressed(e) => {root.handle(e)}
-    }
+component Field inherits TextField {
+    enabled: !ArtistHub.saving && ArtistHub.editable;
 }
 
 component StyleSheet inherits Rectangle {
@@ -265,6 +252,7 @@ component StyleSheet inherits Rectangle {
         font-size:Graphite.heading; font-weight:600; color:Graphite.ink;overflow:elide;
     }
     if ArtistHub.ranking-ready: Action {
+        filled: true;
         x:parent.width - 192px;y:12px;width:128px;height:32px;label:"새 추천 보기";
         enabled:!root.blocked;trigger=>{ArtistHub.open-styles();} shortcut(e)=>{root.shortcut(e)}
     }
@@ -313,7 +301,7 @@ component StyleSheet inherits Rectangle {
             private property <length> box-h:max(24px,(self.height - top-y - 92px)/2);
             private property <length> box-w:self.width/4;
             Action {
-                x:0px;y:0px;height:34px;width:max(80px,parent.width - cards.ref-width * 4 - 16px);
+                x:0px;y:1px;height:Graphite.row-height;width:max(80px,parent.width - cards.ref-width * 4 - 16px);
                 label:root.current.name;icon:"M12 8L7 3M12 8L7 13";
                 enabled:!root.blocked;shortcut(e)=>{root.shortcut(e)}
                 trigger=>{let item=root.current; root.dismiss();ArtistHub.visit(item.id,item.name);}
@@ -327,14 +315,14 @@ component StyleSheet inherits Rectangle {
                 TouchArea {enabled:!root.blocked;mouse-cursor:pointer;accessible-role:button;accessible-label:"참고 이미지 원본 보기";
                     clicked=>{ArtistHub.style-view(sample.id);}accessible-action-default=>{ArtistHub.style-view(sample.id);}}
             }
-            Action {x:0px;y:cards.edge+4px;height:30px;width:110px;
+            Action {filled:true;x:0px;y:cards.edge+4px - 1px;height:Graphite.row-height;width:110px;
                 label:ArtistHub.style-selected==ArtistHub.style-images.length ? "선택 해제" : "전체 선택";
                 enabled:root.writable;trigger=>{ArtistHub.style-toggle(-1);} shortcut(e)=>{root.shortcut(e)}}
             Text {x:parent.width - 118px;y:cards.edge;height:38px;width:78px;
                 text:(root.page+1)+" / "+ceil(root.current.count/8);
                 horizontal-alignment:center;vertical-alignment:center;color:Graphite.secondary;}
             for offset[i] in [-1,1]: Action {
-                x:parent.width - (i==0 ? 158px : 38px);y:cards.edge + 4px;width:36px;height:30px;
+                x:parent.width - (i==0 ? 158px : 38px);y:cards.edge + 4px - 1px;width:36px;height:Graphite.row-height;
                 icon-only:true;icon:i==0 ? "M10 3L5 8L10 13":"M6 3L11 8L6 13";label:i==0?"이전":"다음";
                 enabled:!root.blocked && root.page+offset>=0 && (root.page+offset)*8<root.current.count;
                 trigger=>{ArtistHub.style-move(root.idx,root.page+offset);} shortcut(e)=>{root.shortcut(e)}
@@ -348,7 +336,7 @@ component StyleSheet inherits Rectangle {
                 TouchArea {enabled:!root.blocked;mouse-cursor:pointer;accessible-role:button;accessible-label:"추천 이미지 원본 보기";
                     clicked=>{ArtistHub.style-view(candidate.id);} accessible-action-default=>{ArtistHub.style-view(candidate.id);}}
                 Rectangle {x:0px;y:0px;width:parent.width;height:parent.height;border-width:candidate.checked ? 2px:0px;
-                    border-color:Graphite.orange;border-radius:Graphite.control-radius;}
+                    border-color:Graphite.accent;border-radius:Graphite.control-radius;}
                 Rectangle {x:parent.width - 56px;y:parent.height - 30px;width:50px;height:24px;
                     background:#000b;border-radius:Graphite.mark-radius;
                     Text {text:candidate.score;color:white;horizontal-alignment:center;vertical-alignment:center;font-size:Graphite.label;}}
@@ -356,10 +344,7 @@ component StyleSheet inherits Rectangle {
                     x:1px;y:1px;width:36px;height:36px;enabled:root.writable;mouse-cursor:pointer;
                     accessible-role:button;accessible-checkable:true;accessible-checked:candidate.checked;accessible-label:"추천 이미지 선택";
                     clicked=>{ArtistHub.style-toggle(i);} accessible-action-default=>{ArtistHub.style-toggle(i);}
-                    Rectangle {width:22px;height:22px;background:candidate.checked ? Graphite.orange : #000a;
-                        border-radius:Graphite.mark-radius;border-width:1px;border-color:candidate.checked ? Graphite.orange : Graphite.ink;
-                        if candidate.checked: Path {width:14px;height:14px;viewbox-width:16;viewbox-height:16;commands:"M2 8L6 12L14 4";
-                            stroke:Graphite.on-accent;fill:transparent;stroke-width:2px;}}
+                    Tick {checked:candidate.checked;media:true;}
                 }
             }
             Text {x:0px;y:parent.height - 84px;height:34px;width:parent.width;vertical-alignment:center;
@@ -367,10 +352,10 @@ component StyleSheet inherits Rectangle {
                 color:ArtistHub.problem!="" ? Graphite.danger : Graphite.muted;overflow:elide;}
             if ArtistHub.editable: HorizontalLayout {
                 x:0px;y:parent.height - 42px;height:34px;spacing:5px;
-                Action {label:(root.small ? "지정 " : "선택한 이미지 지정 ")+ArtistHub.style-selected;active:true;
+                Action {label:(root.small ? "지정 " : "선택한 이미지 지정 ")+ArtistHub.style-selected;primary:true;
                     enabled:root.writable && ArtistHub.style-selected>0;trigger=>{ArtistHub.style-resolve("assign");}shortcut(e)=>{root.shortcut(e)}}
-                Action {label:"이 작가 아님";enabled:root.writable && ArtistHub.style-selected>0;trigger=>{ArtistHub.style-resolve("dismiss");}shortcut(e)=>{root.shortcut(e)}}
-                Action {label:root.small ? "퍼온 계정" : "퍼온 계정으로 표시";enabled:root.writable;trigger=>{ArtistHub.style-confirm=true;}shortcut(e)=>{root.shortcut(e)}}
+                Action {filled:true;label:"이 작가 아님";enabled:root.writable && ArtistHub.style-selected>0;trigger=>{ArtistHub.style-resolve("dismiss");}shortcut(e)=>{root.shortcut(e)}}
+                Action {filled:true;label:root.small ? "퍼온 계정" : "퍼온 계정으로 표시";enabled:root.writable;trigger=>{ArtistHub.style-confirm=true;}shortcut(e)=>{root.shortcut(e)}}
             }
         }
     }
@@ -383,9 +368,9 @@ component StyleSheet inherits Rectangle {
             TouchArea {}
             Text {x:18px;y:18px;height:76px;width:parent.width - 36px;color:Graphite.ink;wrap:word-wrap;overflow:elide;
                 text:root.current.name+" 작가를 퍼온 계정으로 표시합니다. 이 작가의 모든 추천에 적용됩니다.";}
-            Action {x:parent.width - 208px;y:110px;width:84px;height:34px;label:"취소";enabled:!ArtistHub.saving;
+            Action {filled:true;x:parent.width - 208px;y:111px;width:84px;height:Graphite.row-height;label:"취소";enabled:!ArtistHub.saving;
                 trigger=>{ArtistHub.style-confirm=false;} shortcut(e)=>{root.shortcut(e)}}
-            Action {x:parent.width - 120px;y:110px;width:102px;height:34px;label:"표시";active:true;enabled:!ArtistHub.saving;
+            Action {x:parent.width - 120px;y:111px;width:102px;height:Graphite.row-height;label:"표시";primary:true;enabled:!ArtistHub.saving;
                 trigger=>{ArtistHub.style-resolve("repost");}shortcut(e)=>{root.shortcut(e)}}
         }
     }
@@ -397,7 +382,7 @@ component StyleSheet inherits Rectangle {
             scroll-event(e)=>{if e.delta-y!=0px {ArtistHub.style-step(e.delta-y>0px ? -1 : 1);} return accept;}
         }
         for offset[i] in [-1,1]: Action {
-            x:i==0 ? 10px : parent.width - 48px; width:38px; height:38px;
+            x:(i==0 ? 10px : parent.width - 48px) + 3px; width:32px; height:Graphite.row-height;
             label:i==0 ? "이전 이미지" : "다음 이미지"; icon-only:true;
             icon:i==0 ? "M10 3L5 8L10 13" : "M6 3L11 8L6 13";
             trigger=>{ArtistHub.style-step(offset);}shortcut(e)=>{root.shortcut(e)}
@@ -527,7 +512,7 @@ export component ArtistDialog inherits Rectangle {
             visible: root.editing;
             x: 20px; y: 64px; width: parent.width - 40px;
             height: max(0px, parent.height - self.y - (ArtistHub.problem != "" ? 96px : 64px));
-            name := Field {x:0px; y:0px; width:parent.width; label:"표시 이름"; text:root.target.name; handle(e)=>{root.handle(e)}}
+            name := Field {x:0px; y:0px; width:parent.width; hint:"표시 이름"; text:root.target.name; shortcut(e)=>{root.handle(e)}}
             Flickable {
                 x:0px; y:46px; width:parent.width; height:max(0px, parent.height - 46px);
                 content-width:self.width; content-height:max(self.height, edit-body.preferred-height + 8px);
@@ -556,7 +541,7 @@ export component ArtistDialog inherits Rectangle {
                             Text {x:12px; y:5px; height:18px; width:parent.width - 116px; text:"목록 고정"; color:Graphite.ink; font-size:Graphite.label; font-weight:600; vertical-alignment:center;}
                             Text {x:12px; y:22px; height:16px; width:parent.width - 116px; text:"정렬 기준과 관계없이 맨 위 표시"; color:Graphite.muted; font-size:Graphite.caption; vertical-alignment:center; overflow:elide;}
                             Action {
-                                x:parent.width - 96px; y:6px; width:88px; height:30px;
+                                x:parent.width - 96px; y:5px; width:88px; height:Graphite.row-height;
                                 label:root.target.pinned ? "고정 해제" : "고정"; active:root.target.pinned; busy:ArtistHub.saving;
                                 trigger=>{ArtistHub.submit(root.target.pinned ? "unpin" : "pin",root.target.id,"");}
                                 shortcut(e)=>{root.handle(e)}
@@ -572,7 +557,7 @@ export component ArtistDialog inherits Rectangle {
                             Text {x:12px; y:6px; height:18px; width:parent.width - 116px; text:"목록에서 숨기기"; color:Graphite.ink; font-size:Graphite.label; font-weight:600; vertical-alignment:center;}
                             Text {x:12px; y:23px; height:16px; width:parent.width - 116px; text:"숨긴 작가 탭에서 다시 표시 가능"; color:Graphite.muted; font-size:Graphite.caption; vertical-alignment:center; overflow:elide;}
                             Action {
-                                x:parent.width - 96px; y:7px; width:88px; height:30px;
+                                x:parent.width - 96px; y:6px; width:88px; height:Graphite.row-height;
                                 label:root.target.hidden ? "숨김 해제" : "숨기기";
                                 active:root.target.hidden || root.inline-confirm == "hide";
                                 busy:ArtistHub.saving;
@@ -586,9 +571,9 @@ export component ArtistDialog inherits Rectangle {
                                 x:12px; y:46px; width:parent.width - 24px; height:42px;
                                 Rectangle {x:0px; y:0px; width:parent.width; height:1px; background:Graphite.danger.with-alpha(0.3);}
                                 Text {x:0px; y:8px; height:28px; width:parent.width - 156px; text:"목록에서 숨깁니다."; color:Graphite.ink; font-size:Graphite.label; vertical-alignment:center; overflow:elide;}
-                                Action {x:parent.width - 150px; y:7px; width:58px; height:28px; label:"취소"; busy:ArtistHub.saving;
+                                Action {filled:true;x:parent.width - 150px; y:5px; width:58px; height:Graphite.row-height; label:"취소"; busy:ArtistHub.saving;
                                     trigger=>{root.inline-confirm = "";} shortcut(e)=>{root.handle(e)}}
-                                Action {x:parent.width - 88px; y:7px; width:88px; height:28px; label:"숨기기 확인"; active:true; destructive:true; busy:ArtistHub.saving;
+                                Action {x:parent.width - 88px; y:5px; width:88px; height:Graphite.row-height; label:"숨기기 확인"; primary:true; destructive:true; busy:ArtistHub.saving;
                                     trigger=>{root.inline-confirm = ""; ArtistHub.submit("hide",root.target.id,"");} shortcut(e)=>{root.handle(e)}}
                             }
                         }
@@ -602,7 +587,7 @@ export component ArtistDialog inherits Rectangle {
                             Text {x:12px; y:6px; height:18px; width:parent.width - 116px; text:"퍼온 계정"; color:Graphite.ink; font-size:Graphite.label; font-weight:600; vertical-alignment:center;}
                             Text {x:12px; y:23px; height:16px; width:parent.width - 116px; text:"닮은 작가 추천에서 제외"; color:Graphite.muted; font-size:Graphite.caption; vertical-alignment:center; overflow:elide;}
                             Action {
-                                x:parent.width - 96px; y:7px; width:88px; height:30px;
+                                x:parent.width - 96px; y:6px; width:88px; height:Graphite.row-height;
                                 label:root.target.reposter ? "표시 해제" : "표시";
                                 active:root.target.reposter || root.inline-confirm == "repost";
                                 busy:ArtistHub.saving;
@@ -616,9 +601,9 @@ export component ArtistDialog inherits Rectangle {
                                 x:12px; y:46px; width:parent.width - 24px; height:52px;
                                 Rectangle {x:0px; y:0px; width:parent.width; height:1px; background:Graphite.ochre.with-alpha(0.3);}
                                 Text {x:0px; y:6px; height:40px; width:parent.width - 156px; text:"퍼온 계정으로 표시하고 모든 추천에서 제외합니다."; wrap:word-wrap; color:Graphite.ink; font-size:Graphite.caption; vertical-alignment:center;}
-                                Action {x:parent.width - 150px; y:12px; width:58px; height:28px; label:"취소"; busy:ArtistHub.saving;
+                                Action {filled:true;x:parent.width - 150px; y:10px; width:58px; height:Graphite.row-height; label:"취소"; busy:ArtistHub.saving;
                                     trigger=>{root.inline-confirm = "";} shortcut(e)=>{root.handle(e)}}
-                                Action {x:parent.width - 88px; y:12px; width:88px; height:28px; label:"표시 확인"; active:true; busy:ArtistHub.saving;
+                                Action {x:parent.width - 88px; y:10px; width:88px; height:Graphite.row-height; label:"표시 확인"; primary:true; busy:ArtistHub.saving;
                                     trigger=>{root.inline-confirm = ""; ArtistHub.submit("repost",root.target.id,"");} shortcut(e)=>{root.handle(e)}}
                             }
                         }
@@ -630,7 +615,7 @@ export component ArtistDialog inherits Rectangle {
                         color:Graphite.muted; vertical-alignment:center;
                     }
                     if ArtistHub.editable: Action {
-                        height:34px; icon-only:true; label:"다른 작가와 합치기"; busy:ArtistHub.saving;
+                        height:Graphite.row-height; icon-only:true; label:"다른 작가와 합치기"; busy:ArtistHub.saving;
                         background:self.highlighted ? Graphite.hover : Graphite.surface;
                         trigger=>{ArtistHub.ask("choose");} shortcut(e)=>{root.handle(e)}
                         Path {
@@ -665,7 +650,8 @@ export component ArtistDialog inherits Rectangle {
                             Text {x:parent.width - (link.op != "" && ArtistHub.editable ? 142px : 66px); width:54px; height:parent.height;
                                 text:link.count + "장"; color:Graphite.secondary; font-size:Graphite.meta; horizontal-alignment:right; vertical-alignment:center;}
                             if link.op != "" && ArtistHub.editable: Action {
-                                x:parent.width - 82px; y:12px; width:74px; height:30px; busy:ArtistHub.saving;
+                                filled: true;
+                                x:parent.width - 82px; y:11px; width:74px; height:Graphite.row-height; busy:ArtistHub.saving;
                                 label:link.op == "detach-member" ? "계정 분리" : "지정 해제";
                                 enabled:name.text == root.target.name;
                                 trigger=>{ArtistHub.detach(i);}
@@ -680,16 +666,17 @@ export component ArtistDialog inherits Rectangle {
             visible: root.op == "settings";
             x:20px; y:56px; width:parent.width - 40px; height:90px;
             Text {x:0px; y:0px; height:34px; text:"저장"; color:Graphite.secondary; vertical-alignment:center;}
-            minimum := Field {x:74px; y:0px; width:86px; text:ArtistHub.rule-count; label:"저장 장수"; handle(e)=>{root.handle(e)}}
+            minimum := Field {x:74px; y:0px; width:86px; text:ArtistHub.rule-count; hint:"저장 장수"; shortcut(e)=>{root.handle(e)}}
             Text {x:168px; y:0px; height:34px; text:"장 이상"; color:Graphite.secondary; vertical-alignment:center;}
             Text {x:0px; y:46px; height:34px; text:"또는 최근"; color:Graphite.secondary; vertical-alignment:center;}
-            days := Field {x:74px; y:46px; width:86px; text:ArtistHub.rule-days; label:"기간"; handle(e)=>{root.handle(e)}}
+            days := Field {x:74px; y:46px; width:86px; text:ArtistHub.rule-days; hint:"기간"; shortcut(e)=>{root.handle(e)}}
             Text {x:168px; y:46px; height:34px; text:"일 안에"; color:Graphite.secondary; vertical-alignment:center;}
-            recent := Field {x:232px; y:46px; width:86px; text:ArtistHub.rule-recent; label:"최근 저장"; handle(e)=>{root.handle(e)}}
+            recent := Field {x:232px; y:46px; width:86px; text:ArtistHub.rule-recent; hint:"최근 저장"; shortcut(e)=>{root.handle(e)}}
             Text {x:326px; y:46px; height:34px; text:"장 이상"; color:Graphite.secondary; vertical-alignment:center;}
         }
         if root.op == "settings": Action {
-            x:20px;y:150px;width:202px;height:34px;label:"작가에서 제외할 폴더";
+            filled: true;
+            x:20px;y:151px;width:202px;height:Graphite.row-height;label:"작가에서 제외할 폴더";
             icon:"M1 3H6L8 5H15V14H1Z M5 9H11";enabled:root.writable;
             trigger=>{ArtistHub.ask("exclusions");} shortcut(e)=>{root.handle(e)}
         }
@@ -771,8 +758,8 @@ export component ArtistDialog inherits Rectangle {
                 trigger=>{root.scroll=0px;root.cursor=-1;ArtistHub.pair-filter(i);} shortcut(e)=>{root.handle(e)}
             }
         }
-        query := Field {visible:root.choosing || root.exclusions; x:20px; y:54px; width:parent.width - 40px; label:root.exclusions ? "폴더 검색" : "합칠 작가 검색";
-            edited=>{root.scroll=0px;root.cursor=-1;if root.exclusions {ArtistHub.exclusion-list(self.text);} else {ArtistHub.search(self.text);}} handle(e)=>{root.handle(e)}}
+        query := Field {visible:root.choosing || root.exclusions; x:20px; y:54px; width:parent.width - 40px; hint:root.exclusions ? "폴더 검색" : "합칠 작가 검색";
+            edited=>{root.scroll=0px;root.cursor=-1;if root.exclusions {ArtistHub.exclusion-list(self.text);} else {ArtistHub.search(self.text);}} shortcut(e)=>{root.handle(e)}}
         list := Rectangle {
             visible:root.listing; clip:true;
             x:20px; y:98px; width:parent.width - 40px; height:parent.height - self.y - 98px;
@@ -819,7 +806,7 @@ export component ArtistDialog inherits Rectangle {
                         text:"오른쪽 → 왼쪽으로 합치기"; color:Graphite.faint; font-size:Graphite.caption;
                         vertical-alignment:center; overflow:elide;
                     }
-                    Action {x:parent.width - 158px; y:0px; width:72px; height:28px; label:"합치기"; active:true; enabled:root.writable;
+                    Action {x:parent.width - 158px; y:0px; width:72px; height:28px; label:"합치기"; filled:true; enabled:root.writable;
                         trigger=>{root.choose(parent.idx);} shortcut(e)=>{root.handle(e)}}
                     Action {x:parent.width - 80px; y:0px; width:80px; height:28px; label:"따로 두기"; enabled:root.writable;
                         trigger=>{ArtistHub.submit("dismiss",parent.artist.id,parent.other.id);} shortcut(e)=>{root.handle(e)}}
@@ -872,10 +859,10 @@ export component ArtistDialog inherits Rectangle {
                 root.exclusions ? "하위 폴더까지 작가 목록, 작가 미상, 추천에서 제외합니다. 원본 파일은 유지됩니다." : root.choosing ? root.target.name + " 작가로 합칠 대상 선택" : root.pairs ? "따로 두기로 지정한 작가 쌍은 다시 표시되지 않습니다." : "";
             vertical-alignment:center; wrap:root.exclusions ? word-wrap : no-wrap; overflow:elide;}
         if root.editing: Rectangle {x:0px; y:parent.height - 56px; width:parent.width; height:1px; background:Graphite.border;}
-        Action {x:parent.width - (root.listing || !ArtistHub.editable ? 102px : 226px); y:parent.height - (root.editing ? 45px : 54px); width:82px; height:34px;
+        Action {filled:true;x:parent.width - (root.listing || !ArtistHub.editable ? 102px : 226px); y:(parent.height - (root.editing ? 45px : 54px)) + 1px; width:82px; height:Graphite.row-height;
             label:root.listing || !ArtistHub.editable ? "닫기" : "취소"; busy:ArtistHub.saving; trigger=>{root.dismiss();} shortcut(e)=>{root.handle(e)}}
         if !root.listing && ArtistHub.editable: Action {
-            x:parent.width - 138px; y:parent.height - (root.editing ? 45px : 54px); width:118px; height:34px; active:true;
+            x:parent.width - 138px; y:(parent.height - (root.editing ? 45px : 54px)) + 1px; width:118px; height:Graphite.row-height; primary:true;
             destructive:root.op == "detach" || root.op == "hide";
             label:save-progress.shown && ArtistHub.saving ? "저장 중…" : root.op == "merge" ? "합치기" : root.op == "hide" ? "숨기기" :
                 root.op == "detach" ? (ArtistHub.detaching.op=="detach-member" ? "계정 분리" : "지정 해제") :

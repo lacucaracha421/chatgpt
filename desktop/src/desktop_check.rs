@@ -421,7 +421,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert!(!app.get_work_grouped());
         assert!(app.get_work_rows().iter().all(|t| t.cover.size().width > 0));
         let first_title = || app.get_work_rows().row_data(0).unwrap().title;
-        click(app, 1080., 350., Left);
+        click(app, 1080., 242., Left);
         assert_eq!(app.get_work_rating(), 9);
         assert_eq!(app.get_work_rows().row_count(), 1);
         assert_eq!(first_title(), "하늘 정원");
@@ -438,23 +438,32 @@ pub fn run(app: &Trial, folder: PathBuf) {
         back(app).await;
         wait("restore shelf filter", || !app.get_work_showcase() && app.get_work_total()==1 && first_title()=="하늘 정원").await;
         click(app,1102.,26.,Left);
-        click(app, 1080., 318., Left);
+        click(app, 1080., 210., Left);
         assert_eq!(app.get_work_rows().row_count(), 1);
         assert_eq!(first_title(), "열두 번째 역");
-        click(app, 1020., 318., Left);
+        click(app, 1020., 210., Left);
         assert_eq!(app.get_work_rows().row_count(), 2);
-        click(app, 944., 235., Left);
+        key(Key::Escape);
+        // Sort sits in the title bar: the list, then its direction.
+        let sort = |row: i32| {
+            let x = app.get_work_modes_x() + 195.;
+            click(app, x, 26., Left);
+            click(app, x, 65. + 32. * row as f32, Left);
+        };
+        let turn = || click(app, app.get_work_modes_x() + 256., 26., Left);
+        sort(1);
         assert_eq!(first_title(), "열두 번째 역");
-        click(app, 1040., 274., Left);
+        turn();
         assert_eq!(first_title(), "하늘 정원");
-        click(app, 1010., 235., Left);
+        sort(2);
         assert_eq!(first_title(), "열두 번째 역");
-        click(app, 910., 274., Left);
+        turn();
         assert_eq!(first_title(), "하늘 정원");
-        click(app, 1080., 235., Left);
+        sort(3);
         assert_eq!(first_title(), "열두 번째 역");
-        click(app, 1040., 274., Left);
+        turn();
         assert_eq!(first_title(), "하늘 정원");
+        click(app, 1102., 26., Left);
         click(app, 1060., 169., Left);
         assert_eq!(app.get_work_sort(), 1);
         assert_eq!(app.get_work_sections().row_data(0).unwrap().label, "2026");
@@ -865,7 +874,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         let clicked = requested.clone();
         comics.on_update_catalog(move |manual| clicked.set(manual));
         comics.set_editable(true);
-        click(app, app.get_view_width() - 178., 25., Left);
+        click(app, app.get_view_width() - 260., 26., Left);
         assert!(requested.get());
         assert_eq!(comics.get_list_page(), 1);
         capture(app, &folder.join("catalog-refresh.jpg"));
@@ -886,7 +895,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             Left,
         );
         wait("manga scrollbar", || comics.get_offset() < -100.).await;
-        click(app, app.get_view_width() - 285., 30., Left);
+        click(app, app.get_view_width() - 428., 26., Left);
         wait("daily manga starts at top", || {
             comics.get_sort() == 0
                 && comics.get_list_page() == 1
@@ -969,7 +978,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         let middle = (app.get_view_width() + app.get_workspace_rail()) / 2.;
         delay(150).await;
         capture(app, &folder.join("manga-bookmarks-all.jpg"));
-        click(app, app.get_view_width() - 27., 119., Left);
+        click(app, app.get_view_width() - 27., 65., Left);
         wait("second Somi bookmark page", || {
             !comics.get_loading()
                 && comics.get_other_page() == 2
@@ -977,7 +986,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         assert_eq!(comics.get_list_page(), 1);
-        click(app, middle + 66., 182., Left);
+        click(app, middle + 66., 128., Left);
         wait("saved Somi post", || {
             comics.get_page() == 0 && comics.get_image().size().width > 0
         })
@@ -985,13 +994,13 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert!(comics.get_board());
         key(Key::Escape);
         assert!(comics.get_selected() < 0);
-        click(app, middle - 27., 119., Left);
+        click(app, middle - 27., 65., Left);
         wait("second catalog bookmark page", || {
             !comics.get_loading() && comics.get_list_page() == 2 && comics.get_rows().row_count() == 92
         })
         .await;
         assert_eq!(comics.get_other_page(), 2);
-        click(app, app.get_workspace_rail() + 66., 182., Left);
+        click(app, app.get_workspace_rail() + 66., 128., Left);
         assert!(comics.get_catalog() && comics.get_selected() == 0 && comics.get_page() < 0);
         key(Key::Escape);
         click(app, 100., app.get_sidebar_content_top() + 184., Left);
@@ -1034,7 +1043,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
             comics.get_list_page() == 6 && comics.get_rows().row_count() == 16
         })
         .await;
-        click(app, app.get_view_width() - 204., 74., Left);
+        click(app, app.get_view_width() - 178., 26., Left);
+        click(app, app.get_view_width() - 178., 129., Left);
         wait("monthly Somi", || {
             comics.get_days() == 30
                 && comics.get_list_page() == 1
@@ -1871,8 +1881,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
         capture(app, &folder.join("multi-info.jpg"));
         key(Key::Escape);
         delay(230).await;
-        let bar_x = app.get_sidebar_width() + (app.get_grid_width() - 550.) / 2.;
-        click(app, bar_x + 333., 736., Left);
+        let bar_x = app.get_sidebar_width() + (app.get_grid_width() - 690.) / 2.;
+        click(app, bar_x + 457., 736., Left);
         assert_eq!((app.get_current(), app.get_viewer_total()), (0, 4));
         key(Key::RightArrow);
         assert_eq!(app.get_current(), 2);
@@ -2367,37 +2377,37 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert!(app.get_options_open());
         delay(180).await;
         capture(app, &folder.join("options.jpg"));
-        click(app, 1012., 106., Left);
+        app.set_justified(true);
         delay(80).await;
         assert!(app.get_justified());
-        click(app, 861., 359., Left);
+        click(app, 861., 276., Left);
         assert_eq!((app.get_duration_filter(), app.get_total()), (1, 1));
         assert_eq!(app.get_video_lengths().row_data(0).unwrap(), "0:04");
-        click(app, 1092., 524., Left);
+        click(app, 1092., 372., Left);
         assert!(app.get_safe_only() && app.get_total() == 0);
-        click(app, 790., 359., Left);
+        click(app, 790., 276., Left);
         assert_eq!(app.get_total(), 1006);
-        click(app, 1092., 524., Left);
+        click(app, 1092., 372., Left);
         assert_eq!(app.get_total(), 1008);
-        click(app, 1092., 444., Left);
+        app.set_groups(false);
         delay(100).await;
         assert!(!app.get_show_dates());
-        click(app, 1092., 444., Left);
-        click(app, 896., 276., Left);
+        app.set_groups(true);
+        click(app, 896., 192., Left);
         assert_eq!(app.get_aspect(), 1);
-        click(app, 1062., 193., Left);
+        click(app, 1062., 108., Left);
         assert_eq!(app.get_sort_mode(), 3);
         let titles = || app.get_titles().iter().take(8).collect::<Vec<_>>();
         let first_order = titles();
-        click(app, 1058., 158., Left);
+        click(app, 1058., 74., Left);
         assert_ne!(titles(), first_order);
         key(Key::Escape);
         capture(app, &folder.join("filters.jpg"));
         click(app, 317., 26., Left);
         assert_eq!((app.get_aspect(), app.get_sort_mode()), (0, 3));
         click(app, 1105., 26., Left);
-        click(app, 884., 193., Left);
-        click(app, 1092., 564., Left);
+        click(app, 884., 108., Left);
+        click(app, 1092., 332., Left);
         key(Key::Escape);
         delay(220).await;
         capture(app, &folder.join("justified.jpg"));
@@ -2469,7 +2479,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             click(app, 92., 280., Left);
             delay(50).await;
             capture(app, &folder.join("settings-info.jpg"));
-            click(app, 92., 144., Left);
+            click(app, 92., 76., Left);
             delay(50).await;
             let rail = app.get_sidebar_width().clamp(188., 256.);
             let right = (app.get_view_width() + rail + (app.get_view_width() - rail - 56.).min(800.)) / 2.;
@@ -2477,20 +2487,20 @@ pub fn run(app: &Trial, folder: PathBuf) {
             assert!(app.global::<crate::Graphite>().get_light());
             delay(115).await;
             capture(app, &folder.join("settings-light.jpg"));
-            click(app, 92., 76., Left);
+            click(app, 92., 246., Left);
             delay(80).await;
-            click(app, right - 24., 232., Left);
+            click(app, right - 24., 216., Left);
             assert!(app.get_remember_modes());
             delay(120).await;
             capture(app, &folder.join("settings-modes.jpg"));
-            click(app, 92., 144., Left);
+            click(app, 92., 76., Left);
             delay(50).await;
             let initial_size = app.window().size();
             let zoom_button = |index: i32| {
                 let width = app.get_view_width();
                 let rail = app.get_sidebar_width().clamp(188.,256.);
                 let right = (width + rail + (width - rail - 56.).min(800.)) / 2.;
-                click(app, right - 3. - (5.5 - index as f32) * 78., 446., Left);
+                click(app, right - 3. - (5.5 - index as f32) * 78., 178., Left);
             };
             zoom_button(4);
             delay(70).await;
@@ -2513,7 +2523,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             zoom_button(2);
             wait("restore 100 percent", || app.get_view_width() < 962.).await;
             assert_eq!(app.get_app_zoom(), 100);
-            click(app, 92., 212., Left);
+            click(app, 92., 178., Left);
             delay(60).await;
             check_connection(app,&folder).await;
             click(app, 872., 422., Left);
@@ -2682,8 +2692,8 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     .await;
     let right = app.get_view_width();
     let option = |x, y| click(app, right - x, y, PointerEventButton::Left);
-    option(166., 26.);
-    option(158., 76.);
+    option(190., 26.);
+    option(172., 76.);
     press(app, Key::Escape);
     wait("archive split preview", || {
         ui.get_split_index() == 0 && !ui.get_split_busy()
@@ -2691,15 +2701,15 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     .await;
     delay(80).await;
     capture(app, &folder.join("archive-split.jpg"));
-    option(166., 26.);
-    option(320., 76.);
+    option(190., 26.);
+    option(354., 76.);
     press(app, Key::Escape);
     delay(80).await;
     assert!(!ui.get_split_view());
     assert!(ui.get_crumbs().row_count() >= 1);
     assert!(ui.get_masonry() && !ui.get_captions() && ui.get_columns() == 5);
-    option(166., 26.);
-    option(258., 76.);
+    option(190., 26.);
+    option(286., 76.);
     option(256., 121.);
     option(257., 176.);
     delay(120).await;

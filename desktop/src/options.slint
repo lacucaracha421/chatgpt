@@ -66,9 +66,6 @@ export component Options inherits Rectangle {
     in property <int> media-filter;
     in-out property <int> duration-filter;
     in-out property <bool> safe-only;
-    in-out property <int> columns;
-    in-out property <bool> justified;
-    in-out property <bool> groups;
     in property <bool> favorite;
     in property <bool> private-mode;
     in property <bool> loading;
@@ -78,65 +75,50 @@ export component Options inherits Rectangle {
     callback shortcut(KeyEvent) -> EventResult;
     private property <bool> available: !private-mode;
     private property <bool> show-duration: media-filter != 1;
-    private property <length> display-top: show-duration ? 356px : 272px;
+    private property <length> display-top: show-duration ? 272px : 188px;
     drop-shadow-blur: 16px; drop-shadow-offset-y: 5px; drop-shadow-color: #00000040;
     background: Graphite.panel; border-color: Graphite.strong; border-width: 1px; border-radius: Graphite.dialog-radius;
-    height: display-top + 192px; width: 400px;
+    height: display-top + 128px; width: 400px;
     TouchArea { scroll-event(_) => { return accept; } }
     Rectangle {
         x: 20px; width: parent.width - 40px;
-        Group {
-            y: 20px; heading: "배치"; names: ["폭포수", "같은 높이"]; selected: root.justified ? 1 : 0;
-            pick(i) => { root.justified = i == 1; }
-            shortcut(e) => { root.shortcut(e) }
-        }
-        Text {
-            x: 0px; width: parent.width; y: 20px; height: 20px; text: "한 줄에 " + root.columns + "개";
-            horizontal-alignment: right; vertical-alignment: center; font-size: Graphite.meta; color: Graphite.muted;
-        }
         if root.sort-mode == 3: Action {
-            x: parent.width - 100px; y: 100px; width: 100px; height: Graphite.tool-height;
+            x: parent.width - 100px; y: 16px; width: 100px; height: Graphite.tool-height;
             label: "다시 섞기"; enabled: root.available; busy: root.loading;
             icon: "M1 4H4C7 4 9 12 12 12H15M12 9L15 12L12 15 M1 12H4L6 10 M10 6L12 4H15 M12 1L15 4L12 7";
             trigger => { root.reshuffle(); }
             shortcut(e) => { root.shortcut(e) }
         }
-        Group { y: 104px; heading: "정렬"; names: ["최신순", "오래된순", "좋아요순", "랜덤"];
+        Group { y: 20px; heading: "정렬"; names: ["최신순", "오래된순", "좋아요순", "랜덤"];
             selected: root.sort-mode; enabled: root.available; busy: root.loading;
             pick(i) => { if root.sort-mode != i { root.sort-mode = i; root.apply(root.favorite); } }
             shortcut(e) => { root.shortcut(e) }
         }
-        Group { y: 188px; heading: "비율"; names: ["전체", "정사각형", "가로형", "세로형"];
+        Group { y: 104px; heading: "비율"; names: ["전체", "정사각형", "가로형", "세로형"];
             selected: root.aspect; enabled: root.available; busy: root.loading;
             pick(i) => { if root.aspect != i { root.aspect = i; root.apply(root.favorite); } }
             shortcut(e) => { root.shortcut(e) }
         }
         if root.show-duration: Group {
-            y: 272px; heading: "길이"; names: ["전체", "~30초", "~1분", "~5분", "5분+"];
+            y: 188px; heading: "길이"; names: ["전체", "~30초", "~1분", "~5분", "5분+"];
             selected: root.duration-filter; enabled: root.available; busy: root.loading;
             pick(i) => { if root.duration-filter != i { root.duration-filter = i; root.apply(root.favorite); } }
             shortcut(e) => { root.shortcut(e) }
         }
-        Text { x: 0px; y: root.display-top; height: 20px; text: "표시"; font-size: Graphite.meta; color: Graphite.faint; vertical-alignment: center; }
+        Rectangle { y: root.display-top - 8px; height: 1px; background: Graphite.border; }
         Toggle {
-            y: root.display-top + 28px; label: "날짜 구분"; active: root.groups && root.sort-mode < 2; enabled: root.sort-mode < 2;
-            hint: root.sort-mode < 2 ? "" : "최신순·오래된순에서 사용 가능";
-            flip => { root.groups = !root.groups; }
+            y: root.display-top; label: "좋아요만 보기"; active: root.favorite; enabled: root.available; busy: root.loading;
+            flip => { root.apply(!root.favorite); }
             shortcut(e) => { root.shortcut(e) }
         }
         Toggle {
-            y: root.display-top + 68px; label: "비공개 모드"; active: root.private-mode;
-            flip => { root.privacy(); }
-            shortcut(e) => { root.shortcut(e) }
-        }
-        Toggle {
-            y: root.display-top + 108px; label: "NSFW 필터"; active: root.safe-only; enabled: root.available; busy: root.loading;
+            y: root.display-top + 40px; label: "NSFW 필터"; active: root.safe-only; enabled: root.available; busy: root.loading;
             flip => { root.safe-only = !root.safe-only; root.apply(root.favorite); }
             shortcut(e) => { root.shortcut(e) }
         }
         Toggle {
-            y: root.display-top + 148px; label: "좋아요만 보기"; active: root.favorite; enabled: root.available; busy: root.loading;
-            flip => { root.apply(!root.favorite); }
+            y: root.display-top + 80px; label: "비공개 모드"; hint: "F8"; active: root.private-mode;
+            flip => { root.privacy(); }
             shortcut(e) => { root.shortcut(e) }
         }
     }

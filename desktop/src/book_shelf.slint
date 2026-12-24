@@ -154,7 +154,6 @@ export component VolumeStrip inherits Rectangle {
                 font-size: Graphite.meta; font-weight: parent.current ? 650 : 400;
                 horizontal-alignment: center; vertical-alignment: center;
             }
-            if root.selected == root.first+i: Rectangle {y: parent.height - 5px; height: 2px; width: 22px; background: Graphite.accent;}
             book-hit := TouchArea {
                 mouse-cursor: pointer; accessible-role: button;
                 accessible-label: parent.tile.number == "" ? "표지" : parent.tile.number + "권";
@@ -166,7 +165,7 @@ export component VolumeStrip inherits Rectangle {
     if root.limit > root.begin: Rectangle {
         height: 36px;
         for name[i] in ["이전 권 목록","다음 권 목록"]: Action {
-            x: i == 0 ? 6px : root.width - 42px; width: 36px; height: 36px;
+            x: (i == 0 ? 6px : root.width - 42px) + 2px; width: 32px; height: Graphite.row-height;
             label: name; icon-only: true;
             enabled: i == 0 ? root.first > root.begin : root.first < root.limit;
             icon: i == 0 ? "M11 3L6 8L11 13" : "M5 3L10 8L5 13";

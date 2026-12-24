@@ -50,10 +50,10 @@ export component ClipStage inherits Rectangle {
                 }
             }
             Rectangle {
-                x:parent.width - 132px;width:112px;height:244px;
+                x:parent.width - 132px;width:112px;height:192px;
                 border-radius:Graphite.frame-radius;background:Graphite.panel.with-alpha(0.92);
                 for label[i] in ["이전   ↑","다음   ↓",Clips.rows[0].liked?"♥ 좋아요":"♡ 좋아요","전체 뷰어","추천 제외"]: Action {
-                    y:8px + i*46px;width:100px;height:40px;label:label;
+                    y:8px + i*36px;width:100px;height:Graphite.row-height;label:label;
                     enabled:!root.lock && (i!=0 || Clips.before) && (i!=2 || (root.can-like && !Clips.saving));
                     active:i==2 && Clips.rows[0].liked;
                     trigger=>{if i==1 {root.step();}else{Clips.act(i==0?"previous":i==2?"like":i==3?"viewer":"exclude",0);}}
@@ -85,7 +85,7 @@ export component ClipStage inherits Rectangle {
                 Info {x:10px;y:parent.height - 96px;height:32px;width:parent.width - 20px;
                     text:(tile.duration>0?VideoControls.time(tile.duration)+"   ":"") + tile.title;color:Graphite.ink;}
                 for name[j] in ["열기",tile.liked?"♥":"♡","교체","제외"]: Action {
-                    y:parent.height - 54px;height:38px;width:(parent.width - 20px)/4;x:10px + j*self.width;
+                    y:parent.height - 51px;height:Graphite.row-height;width:(parent.width - 20px)/4;x:10px + j*self.width;
                     label:name;active:j==1 && tile.liked;
                     accessible-label:j==1?(tile.liked?"좋아요 해제":"좋아요"):name;
                     enabled:!root.lock && (j!=1 || (root.can-like && !Clips.saving));

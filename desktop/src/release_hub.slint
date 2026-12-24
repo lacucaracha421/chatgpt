@@ -157,7 +157,7 @@ component BookRelease inherits Rectangle {
     }
     if root.item.unread > 0: Action {
         x:parent.width - 82px; y:10px; width:76px; height:28px; label:"확인 "+root.item.unread;
-        icon:"M2 8L6 12L14 4"; active:true; busy:ReleaseHub.busy;
+        icon:"M2 8L6 12L14 4"; filled:true; busy:ReleaseHub.busy;
         trigger=>{ReleaseHub.request("read",root.item.id);}
         shortcut(e)=>{root.shortcut(e)}
     }
@@ -295,7 +295,7 @@ export component ReleasePage inherits Rectangle {
         }
     }
     if !ReleaseHub.books:Action {
-        x:tabs.x+tabs.width+8px;y:66px;width:98px;height:30px;
+        x:tabs.x+tabs.width+8px;y:65px;width:98px;height:Graphite.row-height;
         icon:"M3 2H13V14L8 11L3 14Z";label:"관심 "+ReleaseHub.wishes;checkable:true;active:ReleaseHub.wishlist;
         trigger=>{ReleaseHub.wishlist=!ReleaseHub.wishlist;root.update();root.focus-page();} shortcut(e)=>{root.key(e)}
     }
@@ -314,7 +314,7 @@ export component ReleasePage inherits Rectangle {
         }
     }
     if ReleaseHub.unread>0 || ReleaseHub.can-undo:Action {
-        x:parent.width - 244px;y:66px;width:182px;height:30px;
+        x:parent.width - 244px;y:65px;width:182px;height:Graphite.row-height;
         label:ReleaseHub.can-undo ? "읽음 처리 되돌리기" : (ReleaseHub.books ? "한국·일본 모두 읽음 " : "모두 읽음 ") + ReleaseHub.unread;
         busy:ReleaseHub.busy;trigger=>{ReleaseHub.request(ReleaseHub.can-undo ? "undo" : "all","");root.focus-page();}shortcut(e)=>{root.key(e)}
     }
@@ -420,13 +420,14 @@ export component ReleasePage inherits Rectangle {
                 IndexScroll {limit:parent.limit;offset:parent.scroll;move-to(y)=>{parent.scroll=y;}}
             }
             if !ReleaseHub.books:Action {
+                filled: true;
                 x:22px;y:parent.height - 54px;width:130px;height:32px;label:root.selected.wished ? "관심 해제" : "관심에 추가";
                 busy:ReleaseHub.busy;trigger=>{ReleaseHub.request("watch",root.selected.id);root.back();}shortcut(e)=>{root.key(e)}
             }
-            Action {x:parent.width - 214px;y:parent.height - 54px;width:90px;height:32px;label:"닫기";
+            Action {filled:true;x:parent.width - 214px;y:parent.height - 54px;width:90px;height:32px;label:"닫기";
                 trigger=>{root.back();}shortcut(e)=>{root.key(e)}}
             if root.selected.unread>0:Action {
-                x:parent.width - 114px;y:parent.height - 54px;width:92px;height:32px;label:"알림 확인";active:true;busy:ReleaseHub.busy;
+                x:parent.width - 114px;y:parent.height - 54px;width:92px;height:32px;label:"알림 확인";primary:true;busy:ReleaseHub.busy;
                 trigger=>{ReleaseHub.request("read",root.selected.id);root.back();}shortcut(e)=>{root.key(e)}
             }
         }

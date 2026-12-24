@@ -709,7 +709,7 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     .await;
     app.invoke_visit(5, "settings".into(), Default::default());
     delay(90).await;
-    super::desktop_check::click(app, 92., 246., slint::platform::PointerEventButton::Left);
+    super::desktop_check::click(app, 92., 212., slint::platform::PointerEventButton::Left);
     wait_for(app, "catalog interval", || manga.get_schedule_seconds() > 0).await;
     manga.invoke_schedule(false, 21600);
     wait_for(app, "disable automatic updates", || {

@@ -1,6 +1,6 @@
 import { BusyDelay } from "busy.slint";
-import { Graphite, Studio, SegmentTrack } from "graphite.slint";
-import { Action, ScrollRail, StudioSelect } from "controls.slint";
+import { Graphite, SegmentTrack } from "graphite.slint";
+import { Action, ScrollRail, StudioSelect, TextField, WindowActions } from "controls.slint";
 
 export struct AvRow { id:string, title:string, sub:string, info:string, art:image, marked:bool }
 export struct AvField { key:string, label:string, value:string, overridden:bool, reset:bool }
@@ -161,7 +161,7 @@ component Cards inherits Rectangle {
             if !root.films && item.marked: Rectangle {
                 x:parent.width - 50px; y:14px; width:34px; height:34px; border-radius:17px;
                 background:#121216b8; accessible-role:text; accessible-label:"즐겨찾기";
-                Text {text:"♥"; color:Studio.gold; font-size:17px; vertical-alignment:center; horizontal-alignment:center;}
+                Text {text:"♥"; color:Graphite.ochre; font-size:17px; vertical-alignment:center; horizontal-alignment:center;}
             }
             Caption { x:root.films ? 6px : 16px; y:root.line - (root.films ? 50px : 58px); color:root.films ? Graphite.muted : #dddddf; height:20px; width:parent.width - (root.films ? 12px : 32px);
                 text: parent.item.sub; horizontal-alignment:left; }
@@ -221,7 +221,8 @@ component PortraitCredit inherits Rectangle {
         text:Av.portrait-source;
     }
     if Av.portrait-link!="": Action {
-        x:parent.width - 70px;width:70px;height:30px;label:"원본";enabled:!Av.busy;
+        filled: true;
+        x:parent.width - 70px;width:70px;height:Graphite.row-height;label:"원본";enabled:!Av.busy;
         icon:"M9 2H14V7 M14 2L7 9 M6 3H2V14H13V10";
         trigger=>{Av.act("url",Av.portrait-link);}
     }
@@ -257,27 +258,31 @@ component SidePanel inherits Rectangle {
             if (root.writable && Av.editable) || Av.links: HorizontalLayout {
                 height:34px; spacing:6px;
                 if root.writable && Av.editable: Action {
+                    filled: true;
                     label:"프로필 편집";icon:"M3 11L11 3L13 5L5 13L2 14Z M9 5L11 7";
                     trigger=>{Av.act("edit","");}
                 }
                 if Av.links: Action {
+                    filled: true;
                     label:"관련 링크";icon:"M9 2H14V7 M14 2L7 9 M6 3H2V14H13V10";
                     trigger=>{Av.act("links","");}
                 }
             }
             if root.writable && Av.failed-merge!="": Action {
+                filled: true;
                 height:32px; label:"실패한 합치기 요청 버리기"; trigger=>{Av.act("discard-merge",Av.failed-merge);}
             }
             if root.writable && Av.conflict!="": HorizontalLayout {
                 height:32px;
-                Action {label:"서버 값 사용"; trigger=>{Av.act("resolve","0");}}
-                if Av.overwrite: Action {label:"내 변경 적용"; trigger=>{Av.act("resolve","1");}}
+                Action {filled:true;label:"서버 값 사용"; trigger=>{Av.act("resolve","0");}}
+                if Av.overwrite: Action {filled:true;label:"내 변경 적용"; trigger=>{Av.act("resolve","1");}}
             }
             ProfileRule {}
             Rectangle {
                 height:32px;
                 Name {x:0px; text:"메모";}
                 if root.writable: Action {
+                    filled: true;
                     x:parent.width - 52px; width:52px; label:Av.memo=="" ? "추가" : "수정";
                     trigger=>{Av.notice="";Av.draft=Av.memo;Av.modal="memo";}
                 }
@@ -302,8 +307,8 @@ component SidePanel inherits Rectangle {
             if root.writable: ProfileRule {}
             if root.writable: HorizontalLayout {
                 height:32px; spacing:4px;
-                Action {label:"StashDB";trigger=>{Av.act("provider","");}}
-                if Av.mergeable: Action {label:"배우 합치기";trigger=>{Av.act("merge-list","");}}
+                Action {filled:true;label:"StashDB";trigger=>{Av.act("provider","");}}
+                if Av.mergeable: Action {filled:true;label:"배우 합치기";trigger=>{Av.act("merge-list","");}}
             }
         }
     }
@@ -384,9 +389,9 @@ component Editor inherits Rectangle {
                     for f[i] in Av.fields: Rectangle {
                         y:i*42px; height:40px;
                         Caption {x:5px; width:112px;text:f.label;}
-                        Input { x:120px;width:parent.width - 212px;height:34px;hint:f.label; value:f.value;enabled:!f.reset;
-                            edit=>{f.value=self.value;}}
-                        if f.overridden: Action {x:parent.width - 88px;width:74px;height:32px;label:f.reset ? "취소" : "원본 복원";
+                        TextField { x:120px;width:parent.width - 212px;hint:f.label; text:f.value;enabled:!f.reset;
+                            edited=>{f.value=self.text;}}
+                        if f.overridden: Action {filled:true;x:parent.width - 88px;width:74px;height:32px;label:f.reset ? "취소" : "원본 복원";
                             trigger=>{f.reset=!f.reset;}}
                     }
                 }
@@ -415,14 +420,14 @@ component Editor inherits Rectangle {
             height:root.list || root.fields || Av.modal=="memo" ? 40px : 66px;wrap:char-wrap;vertical-alignment:center;
             text:Av.error!="" ? Av.error : progress.shown ? "처리 중…" : Av.notice; color:Av.error!="" ? Graphite.danger : Graphite.secondary; font-size:Graphite.label;
         }
-        Action {x:parent.width - (root.list && !root.removal ? 104px : 248px); y:parent.height - 50px; width:88px; height:34px;
+        Action {filled:true;x:parent.width - (root.list && !root.removal ? 104px : 248px); y:parent.height - 49px; width:88px; height:Graphite.row-height;
             label:root.list && !root.removal ? "닫기" : "취소";
             trigger=>{if root.removal {Av.modal=Av.modal=="unlink" ? "provider" : "photos";Av.notice="";}else{Av.back();}}}
         if !root.list || root.removal: Action {
-            x:parent.width - 152px; y:parent.height - 50px;width:136px;height:34px;
+            x:parent.width - 152px; y:parent.height - 49px;width:136px;height:Graphite.row-height;
             label:Av.modal=="merge" ? "배우 합치기" : Av.modal=="unlink" ? "StashDB 연결 해제" : Av.modal=="remove-photo" ? "지정 사진 삭제" : "저장";
             destructive:root.removal || Av.modal=="merge";
-            active:true; busy:Av.busy;
+            primary:true; busy:Av.busy;
             trigger=>{Av.act(Av.modal,Av.modal=="memo" ? Av.draft : Av.target);}
         }
     }
@@ -431,6 +436,8 @@ component Editor inherits Rectangle {
 export component PerformerView inherits FocusScope {
     progress := BusyDelay { active: Av.busy && Av.modal==""; }
     in property <bool> writable;
+    in property <bool> expanded;
+    callback minimize(); callback maximize(); callback quit();
     callback dismiss();
     callback privacy();
     key-pressed(e) => {
@@ -444,11 +451,16 @@ export component PerformerView inherits FocusScope {
     TouchArea {scroll-event(e)=>{return accept;}}
     private property <bool> single-line: self.width >= 720px;
     Rectangle {
-        y:0px; height:Studio.bar;
+        y:0px; height:Graphite.title-height;
         WindowMoveArea {}
-        if root.page: Action {x:12px; width:36px; height:32px; icon-only:true; label:"뒤로"; icon:"M10 3L5 8L10 13";trigger=>{root.dismiss();}}
-        Name {x:root.page ? 56px : 28px; width:56px; font-size:19px; text:"배우";}
-        if !root.page: Caption {x:74px; width:44px; text:Av.people.length;}
+        if root.page: Action {x:12px; width:28px; height:Graphite.tool-height; icon-only:true; label:"뒤로"; icon:"M7 2L1 8L7 14 M1 8H15";trigger=>{root.dismiss();}}
+        Name {x:root.page ? 48px : 20px; width:56px; font-size:Graphite.heading; font-weight:650; text:"배우";}
+        WindowActions {
+            x:parent.width - self.width; y:0px; expanded:root.expanded;
+            minimize=>{root.minimize();} maximize=>{root.maximize();} quit=>{root.quit();}
+            shortcut(e)=>{reject}
+        }
+        if !root.page: Caption {x:60px; width:44px; text:Av.people.length;}
     }
     if Av.grid: Rectangle {
         visible:!root.page;
@@ -456,29 +468,28 @@ export component PerformerView inherits FocusScope {
         private property <string> filter-text: Av.query;
         changed filter-text => { people.reset(); }
         Rectangle {
-            x:parent.width - 404px; y:root.single-line ? 12px : 58px; width:376px; height:36px;
-            Rectangle {
-                x:0px; width:106px; background:Studio.panel; border-radius:8px;
-                Action {x:4px; width:49px; height:28px; label:"선반"; trigger=>{root.dismiss();}}
-                Action {x:53px; width:49px; height:28px; label:"배우"; active:true; trigger=>{people.reset();}}
+            x:parent.width - self.width - 128px; y:root.single-line ? 12px : 54px; width:334px; height:Graphite.tool-height;
+            SegmentTrack {
+                x:0px; width:104px;
+                Action {x:3px; width:49px; height:Graphite.tool-height; label:"선반"; checkable:true; trigger=>{root.dismiss();}}
+                Action {x:52px; width:49px; height:Graphite.tool-height; label:"배우"; checkable:true; active:true; trigger=>{people.reset();}}
             }
             StudioSelect {
-                x:116px; width:100px; choices:["작품 수","이름순","나이순","키순","컵순","최근작"]; selected-index:Av.sort;
+                x:112px; width:90px; choices:["작품 수","이름순","나이순","키순","컵순","최근작"]; selected-index:Av.sort;
                 choose(i)=>{Av.sort=i;Av.ascending=i==1;Av.filter();people.reset();}
             }
             Action {
-                x:220px; width:36px; height:34px; icon-only:true; label:Av.ascending ? "오름차순" : "내림차순";
+                x:204px; width:28px; height:Graphite.tool-height; icon-only:true; label:Av.ascending ? "오름차순" : "내림차순";
                 icon:Av.ascending ? "M8 14V2 M3 7L8 2L13 7" : "M8 2V14 M3 9L8 14L13 9";
                 trigger=>{Av.ascending=!Av.ascending;Av.filter();people.reset();}
             }
             Action {
-                x:264px; width:112px; height:30px; border-radius:15px; label:"즐겨찾기"; active:Av.stars;
+                x:240px; width:94px; height:Graphite.tool-height; label:"즐겨찾기"; active:Av.stars; checkable:true;
                 icon:"M8 14L2 8C-1 4 4 0 8 4C12 0 17 4 14 8Z";
-                background:self.active ? Studio.current : self.highlighted ? Graphite.hover : Studio.panel;
                 trigger=>{Av.stars=!Av.stars;Av.filter();people.reset();}
             }
         }
-        people := Cards { y:root.single-line ? 60px : 106px; height:parent.height - self.y; items:Av.people;}
+        people := Cards { y:root.single-line ? Graphite.title-height : 96px; height:parent.height - self.y; items:Av.people;}
     }
     if root.page && Av.profile.id==Av.person: Rectangle {
         y:Graphite.title-height; height:parent.height - self.y;
@@ -498,7 +509,7 @@ export component PerformerView inherits FocusScope {
                     x:23px; y:66px; width:parent.width - 52px; height:22px; text:Av.profile.sub;
                 }
                 if root.writable || Av.profile.marked: Action {
-                    x:parent.width - 58px; y:22px; width:36px; height:36px;
+                    x:parent.width - 56px; y:24px; width:32px; height:Graphite.row-height;
                     label:Av.profile.marked ? "즐겨찾기 해제" : "즐겨찾기 추가"; icon-only:true;
                     enabled:root.writable; busy:Av.busy;
                     trigger=>{Av.act("favorite",Av.profile.marked ? "0" : "1");}
@@ -536,7 +547,7 @@ export component PerformerView inherits FocusScope {
                         icon:Av.oldest ? "M8 14V2 M3 7L8 2L13 7" : "M8 2V14 M3 9L8 14L13 9";
                         trigger=>{Av.oldest=!Av.oldest;Av.filter();films.reset();}}
                 }
-                for name[i] in ["−","+"]: Action {x:parent.width - 92px + i*36px;y:parent.button-y;height:34px;width:34px;label:name;
+                for name[i] in ["−","+"]: Action {x:parent.width - 92px + i*36px;y:parent.button-y + 1px;height:Graphite.row-height;width:34px;label:name;
                     trigger=>{root.density=clamp(root.density + (i==0 ? 1 : -1),5,12);}}
                 films := Cards {y:parent.button-y + 50px;height:parent.height - self.y;items:Av.films;films:true;density:root.density;}
                 if Av.films.length==0 && !Av.busy: Caption {x:22px;y:films.y + 22px;height:30px;text:"조건에 맞는 작품 없음";}

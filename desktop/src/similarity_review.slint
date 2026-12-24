@@ -99,7 +99,7 @@ export component SimilarityPanel inherits Rectangle {
     FocusScope {width:0px; key-pressed(e)=>{root.key(e)}}
     for title[i] in ["나란히","깜빡임","와이프"]: Action {
         visible:root.has-pair;
-        x:12px+i*64px; y:8px; width:62px; height:30px;
+        x:12px+i*64px; y:7px; width:62px; height:Graphite.row-height;
         label:title; active:i==root.mode; checkable:true;
         trigger=>{root.mode=i;} shortcut(e)=>{root.key(e)}
     }
@@ -118,11 +118,11 @@ export component SimilarityPanel inherits Rectangle {
                 color:Graphite.ink;horizontal-alignment:center;vertical-alignment:center;}}
     }
     if hold.visible: Action {
-        x:hold.x+hold.width+4px; y:8px;width:52px;height:30px; label:root.auto-swap ? "정지":"자동";
+        x:hold.x+hold.width+4px; y:7px;width:52px;height:Graphite.row-height; label:root.auto-swap ? "정지":"자동";
         active:root.auto-swap; trigger=>{root.phase=false;root.auto-swap=!root.auto-swap;} shortcut(e)=>{root.key(e)}
     }
     if root.has-pair && root.scale>1 && root.mode!=1: Action {
-        x:212px;y:8px;width:96px;height:30px;label:round(root.scale*100)+"% · 맞춤";
+        x:212px;y:7px;width:96px;height:Graphite.row-height;label:round(root.scale*100)+"% · 맞춤";
         trigger=>{root.reset();} shortcut(e)=>{root.key(e)}
     }
     tools := Rectangle {
@@ -133,8 +133,8 @@ export component SimilarityPanel inherits Rectangle {
             font-size:Graphite.label; overflow:elide; vertical-alignment:center; horizontal-alignment:root.has-pair ? right : left;
         }
         scan := Action {
-            x:parent.width - self.width; y:8px; width:Similarity.editable ? 124px : 0px; height:30px;
-            visible:Similarity.editable;active:true;enabled:!Similarity.busy && !Similarity.saving && Similarity.scan-label!="";
+            x:parent.width - self.width; y:7px; width:Similarity.editable ? 124px : 0px; height:Graphite.row-height;
+            visible:Similarity.editable;filled:true;enabled:!Similarity.busy && !Similarity.saving && Similarity.scan-label!="";
             label:Similarity.running ? "검사 중지" : Similarity.scan-label;
             trigger=>{Similarity.scan();} shortcut(e)=>{root.key(e)}
         }
@@ -146,7 +146,7 @@ export component SimilarityPanel inherits Rectangle {
         Text {y:parent.height/2 - 40px;height:30px; color:Graphite.secondary; font-size:Graphite.heading; horizontal-alignment:center;
             text:Similarity.problem!="" ? Similarity.problem : Similarity.busy ? "" : "검토할 유사 이미지 없음";}
         if Similarity.problem=="" && !Similarity.busy: Text {y:parent.height/2;height:26px;color:Graphite.muted;horizontal-alignment:center;text:"새 이미지 추가 시 여기에 표시";}
-        if Similarity.problem!="": Action {x:(parent.width - self.width)/2;y:parent.height/2;width:110px;height:34px;label:"다시 시도";active:true;
+        if Similarity.problem!="": Action {x:(parent.width - self.width)/2;y:parent.height/2 + 1px;width:110px;height:Graphite.row-height;label:"다시 시도";filled:true;
             trigger=>{Similarity.load();} shortcut(e)=>{root.key(e)}}
     }
     stage := Rectangle {
@@ -239,8 +239,7 @@ export component SimilarityPanel inherits Rectangle {
                 color:Graphite.muted; font-size:Graphite.meta;vertical-alignment:center;horizontal-alignment:center;
             }
             Action {
-                x:4px;y:54px;width:parent.width - 8px;height:34px;active:Similarity.recommended==i+1;
-                border-width:1px; border-color:Graphite.strong;
+                x:4px;y:55px;width:parent.width - 8px;height:Graphite.row-height;primary:Similarity.recommended==i+1;filled:true;
                 busy:Similarity.busy || Similarity.saving || Similarity.running;
                 label:i==2 ? "둘 다 보관" : i==0 ? (Similarity.historical ? "A 유지 · B 휴지통":"기존 이미지 유지")
                     : (Similarity.historical ? "B 유지 · A 휴지통":"새 이미지로 교체");

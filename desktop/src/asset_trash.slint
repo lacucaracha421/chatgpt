@@ -1,6 +1,6 @@
 import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
-import { Action, ContextPanel } from "controls.slint";
+import { Action, ContextPanel, TextField, Tick } from "controls.slint";
 
 export struct TrashItem {
     id:string, name:string, date:string, expiry:string, urgent:bool, checked:bool, cover:image
@@ -104,7 +104,7 @@ export component TrashPane inherits Rectangle {
             trigger=>{TrashHub.toggle(-1);} shortcut(e)=>{root.handle(e)}
         }
         if TrashHub.selected>0: TrashButton {
-            x:216px; y:0px; width:128px; active:true;
+            x:216px; y:0px; width:128px; filled:true;
             label:TrashHub.selected+"개 선택 복원"; trigger=>{TrashHub.restore(-1);}
             shortcut(e)=>{root.handle(e)}
         }
@@ -142,13 +142,7 @@ export component TrashPane inherits Rectangle {
                         commands:"M1 2H15V14H1Z M1 12L6 7L10 11L12 9L15 12 M10 5H12V7H10Z";
                         fill:transparent; stroke:Graphite.muted; stroke-width:1.2px;
                     }
-                    if TrashHub.editable: Rectangle {
-                        x:8px; y:8px; width:21px; height:21px; border-radius:Graphite.mark-radius;
-                        border-width:1px; border-color:item.checked ? Graphite.orange : Graphite.secondary;
-                        background:item.checked ? Graphite.orange : #00000090;
-                        if item.checked: Path {width:14px; height:14px; viewbox-width:16; viewbox-height:16;
-                            commands:"M2 8L6 12L14 4"; fill:transparent; stroke:Graphite.on-accent; stroke-width:2px;}
-                    }
+                    if TrashHub.editable: Tick {x:8px; y:8px; checked:item.checked; media:true;}
                     TouchArea {
                         enabled:TrashHub.editable && !TrashHub.busy && !TrashHub.loading; mouse-cursor:pointer;
                         accessible-role:button; accessible-label:item.name+" 선택"; accessible-checkable:true;
@@ -172,14 +166,14 @@ export component TrashPane inherits Rectangle {
                 }
                 TrashButton {
                     x:parent.width - 62px; y:root.tile + 22px; width:52px; label:"복원";
-                    active:true; enabled:TrashHub.editable; trigger=>{TrashHub.restore(idx);}
+                    filled:true; enabled:TrashHub.editable; trigger=>{TrashHub.restore(idx);}
                     shortcut(e)=>{root.handle(e)}
                 }
                 Rectangle {border-radius:Graphite.control-radius; border-width:item.checked ? 2px : 1px;
-                    border-color:item.checked ? Graphite.orange : root.cursor==idx && keys.has-focus ? Graphite.focus : Graphite.border;}
+                    border-color:item.checked ? Graphite.accent : root.cursor==idx && keys.has-focus ? Graphite.focus : Graphite.border;}
             }
             if TrashHub.has-more: TrashButton {
-                y:root.bottom - root.top; width:128px; active:true; label:progress.shown && TrashHub.loading ? "불러오는 중…" : "더 보기";
+                y:root.bottom - root.top; width:128px; filled:true; label:progress.shown && TrashHub.loading ? "불러오는 중…" : "더 보기";
                 trigger=>{TrashHub.more();} shortcut(e)=>{root.handle(e)}
             }
         }
@@ -195,7 +189,7 @@ export component TrashPane inherits Rectangle {
     if !root.private-mode && TrashHub.problem!="": Rectangle {
         height:82px;
         Text { y:0px; height:32px; text:TrashHub.problem; horizontal-alignment:center; color:Graphite.danger; }
-        TrashButton {y:42px; width:104px; label:"다시 시도"; active:true; trigger=>{TrashHub.open();} shortcut(e)=>{root.handle(e)}}
+        TrashButton {y:42px; width:104px; label:"다시 시도"; filled:true; trigger=>{TrashHub.open();} shortcut(e)=>{root.handle(e)}}
     }
     if !root.private-mode && TrashHub.message!="": Rectangle {
         y:parent.height - 56px; width:min(parent.width - 12px,notice.preferred-width + 28px); height:36px;
@@ -215,27 +209,23 @@ export component TrashPane inherits Rectangle {
             TouchArea {}
             TrashButton {
                 x:12px; y:12px; width:116px; active:TrashHub.retention>0; checkable:true;
-                label:"자동 삭제"; icon:TrashHub.retention>0 ? "M2 8L6 12L14 4" : "M2 2H14V14H2Z";
+                label:"자동 삭제"; icon:TrashHub.retention>0 ? "M2 2H14V14H2Z M5 8L7.5 10.5L11.5 5.5" : "M2 2H14V14H2Z";
                 trigger=>{TrashHub.save-policy(TrashHub.retention>0 ? "0" : "30");}
                 shortcut(e)=>{root.handle(e)}
             }
             if TrashHub.retention>0: Rectangle {
                 y:52px; x:16px; width:parent.width - 32px; height:90px;
                 Text {y:0px; height:32px; text:"보존 기간"; color:Graphite.secondary;}
-                Rectangle {
-                    x:78px; y:0px; height:32px; width:72px; border-width:1px; border-radius:Graphite.control-radius;
-                    border-color:days.has-focus ? Graphite.focus : Graphite.strong; background:Graphite.bg;
-                    days:=TextInput {
-                        text<=>TrashHub.draft; single-line:true; input-type:number; enabled:!TrashHub.busy;
-                        accessible-label:"보존 기간"; horizontal-alignment:center; vertical-alignment:center;
-                        color:Graphite.ink; selection-background-color:Graphite.accent; selection-foreground-color:Graphite.on-accent;
-                        key-pressed(e)=>{if e.text==Key.Return && root.valid {TrashHub.save-policy(TrashHub.draft);return accept;}return root.handle(e);}
-                    }
+                TextField {
+                    x:78px; y:0px; width:72px; centered:true; kind:InputType.number;
+                    name:"보존 기간"; text<=>TrashHub.draft; enabled:!TrashHub.busy;
+                    accepted=>{if root.valid {TrashHub.save-policy(TrashHub.draft);}}
+                    shortcut(e)=>{root.handle(e)}
                 }
                 Text {x:156px; y:0px; height:32px; text:"일"; color:Graphite.secondary; vertical-alignment:center;}
                 if !root.valid: Text {y:36px; text:"1–3,650일로 입력하십시오."; color:Graphite.danger; font-size:Graphite.meta;}
-                TrashButton {x:parent.width - 126px; y:54px; width:60px; label:"취소"; trigger=>{TrashHub.policy=false;} shortcut(e)=>{root.handle(e)}}
-                TrashButton {x:parent.width - 60px; y:54px; width:60px; label:"저장"; active:true; enabled:root.valid;
+                TrashButton {filled:true;x:parent.width - 126px; y:54px; width:60px; label:"취소"; trigger=>{TrashHub.policy=false;} shortcut(e)=>{root.handle(e)}}
+                TrashButton {x:parent.width - 60px; y:54px; width:60px; label:"저장"; primary:true; enabled:root.valid;
                     trigger=>{TrashHub.save-policy(TrashHub.draft);} shortcut(e)=>{root.handle(e)}}
             }
         }
@@ -247,7 +237,7 @@ export component TrashPane inherits Rectangle {
             Text {x:20px; y:58px; height:56px; width:parent.width - 40px; wrap:word-wrap;
                 text:"에셋 "+TrashHub.total+"개 ("+TrashHub.size+")를 영구 삭제합니다.\n이 작업은 되돌릴 수 없습니다.";
                 color:Graphite.secondary;}
-            TrashButton {x:parent.width - 210px; y:144px; width:84px; label:"취소"; enabled:!TrashHub.busy; trigger=>{TrashHub.confirm=false;} shortcut(e)=>{root.handle(e)}}
+            TrashButton {filled:true;x:parent.width - 210px; y:144px; width:84px; label:"취소"; enabled:!TrashHub.busy; trigger=>{TrashHub.confirm=false;} shortcut(e)=>{root.handle(e)}}
             Rectangle {
                 x:parent.width - 118px; y:144px; width:98px; height:32px;
                 border-radius:Graphite.control-radius;

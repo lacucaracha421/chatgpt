@@ -87,9 +87,9 @@ component Nudge inherits HorizontalLayout {
     in property <bool> ready;
     private property <int> current: right ? AvJacket.x2 : AvJacket.x1;
     spacing:2px;
-    Action {width:32px;label:"−";enabled:root.ready;trigger=>{AvJacket.move-guide(root.right,root.current - 1);}}
+    Action {filled:true;width:32px;label:"−";enabled:root.ready;trigger=>{AvJacket.move-guide(root.right,root.current - 1);}}
     Caption {width:98px;horizontal-alignment:center;font-size:Graphite.label;text:(root.right ? "오른쪽  " : "왼쪽  ")+root.current+" px";}
-    Action {width:32px;label:"+";enabled:root.ready;trigger=>{AvJacket.move-guide(root.right,root.current + 1);}}
+    Action {filled:true;width:32px;label:"+";enabled:root.ready;trigger=>{AvJacket.move-guide(root.right,root.current + 1);}}
 }
 
 export component JacketDialog inherits Rectangle {
@@ -100,9 +100,9 @@ export component JacketDialog inherits Rectangle {
     Caption {x:24px;y:14px;height:40px;width:parent.width - 330px;text:AvJacket.wrap ? "재킷 분할" : "앞표지 선택";font-size:Graphite.heading;font-weight:650;}
     if AvJacket.count>1: HorizontalLayout {
         x:parent.width - 288px;y:16px;width:264px;height:36px;spacing:4px;
-        Action {label:"이전";enabled:!root.busy && AvJacket.index>0;trigger=>{root.act("pick","prev-jacket");}}
+        Action {filled:true;label:"이전";enabled:!root.busy && AvJacket.index>0;trigger=>{root.act("pick","prev-jacket");}}
         Caption {horizontal-alignment:center;text:(AvJacket.index + 1)+" / "+AvJacket.count;}
-        Action {label:"다음";enabled:!root.busy && AvJacket.index + 1<AvJacket.count;trigger=>{root.act("pick","next-jacket");}}
+        Action {filled:true;label:"다음";enabled:!root.busy && AvJacket.index + 1<AvJacket.count;trigger=>{root.act("pick","next-jacket");}}
     }
     area := Rectangle {
         x:24px;y:72px;width:parent.width - 360px;height:parent.height - 212px;
@@ -148,7 +148,7 @@ export component JacketDialog inherits Rectangle {
         x:area.x;width:area.width;y:area.y + area.height + 14px;height:34px;spacing:8px;
         Nudge {right:false;ready:!root.busy;}
         Rectangle {}
-        Action {label:"초기화";width:74px;enabled:!root.busy;trigger=>{AvJacket.x1=AvJacket.first;AvJacket.x2=AvJacket.second;}}
+        Action {filled:true;label:"초기화";width:74px;enabled:!root.busy;trigger=>{AvJacket.x1=AvJacket.first;AvJacket.x2=AvJacket.second;}}
         Rectangle {}
         Nudge {right:true;ready:!root.busy;}
     }
@@ -174,6 +174,6 @@ export component JacketDialog inherits Rectangle {
             !AvJacket.spine-ok ? "책등을 사용하려면 두 선의 간격을 넓히십시오." :
             (AvJacket.x2 - AvJacket.x1)*100>AvJacket.pixels*12 ? "책등이 넓습니다. 경계를 확인하십시오." : "경계선 드래그  ·  − / + 로 1px씩 조절";
     }
-    Action {x:parent.width - 272px;y:parent.height - 58px;width:94px;height:36px;enabled:!root.busy;label:"취소";trigger=>{root.act("back","");}}
-    Action {x:parent.width - 168px;y:parent.height - 58px;width:144px;height:36px;active:true;enabled:!root.busy;label:"선택 완료";trigger=>{root.act("submit","");}}
+    Action {filled:true;x:parent.width - 272px;y:parent.height - 56px;width:94px;height:Graphite.row-height;enabled:!root.busy;label:"취소";trigger=>{root.act("back","");}}
+    Action {x:parent.width - 168px;y:parent.height - 56px;width:144px;height:Graphite.row-height;primary:true;enabled:!root.busy;label:"선택 완료";trigger=>{root.act("submit","");}}
 }

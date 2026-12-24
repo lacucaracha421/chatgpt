@@ -49,8 +49,8 @@ export component People inherits Rectangle {
     background:Graphite.bg;clip:true;
     keys:=FocusScope {width:0px;key-pressed(e)=>{root.key(e)}}
     TouchArea {scroll-event(e)=>{return accept;}}
-    Action {x:16px;y:6px;width:80px;height:30px;label:"그림 "+SeriesHub.number(root.pictures);trigger=>{root.close();}shortcut(e)=>{root.key(e)}}
-    Action {x:100px;y:6px;width:96px;height:30px;label:"인물 "+root.member-count+"명";active:true;shortcut(e)=>{root.key(e)}}
+    Action {x:16px;y:5px;width:80px;height:Graphite.row-height;label:"그림 "+SeriesHub.number(root.pictures);trigger=>{root.close();}shortcut(e)=>{root.key(e)}}
+    Action {x:100px;y:5px;width:96px;height:Graphite.row-height;label:"인물 "+root.member-count+"명";active:true;shortcut(e)=>{root.key(e)}}
     for label[i] in ["이름순","자주 보는 순","그림 많은 순"]: Action {
         x:16px + i*min(88px,(parent.width - 222px)/3); y:43px; width:min(86px,(parent.width - 228px)/3); height:28px;label:label;active:i==root.order;
         trigger=>{root.order=i;}shortcut(e)=>{root.key(e)}

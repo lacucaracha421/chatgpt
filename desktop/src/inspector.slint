@@ -1,6 +1,6 @@
 import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
-import { Action } from "controls.slint";
+import { Action, TextField } from "controls.slint";
 import { SeriesHub } from "series.slint";
 
 import { ViewerTranslationList } from "viewer_actions.slint";
@@ -201,43 +201,20 @@ component MetadataField inherits Rectangle {
         x: 0px; y: 0px; height: 18px; text: root.caption;
         color: Graphite.secondary; font-size: Graphite.meta; vertical-alignment: center;
     }
-    Rectangle {
-        x: 0px; y: 22px; width: root.width; height: Graphite.row-height;
-        background: Graphite.bg; border-width: 1px; border-radius: Graphite.control-radius;
-        border-color: edit.has-focus ? Graphite.focus : Graphite.strong;
-        TouchArea { mouse-cursor: text; clicked => { edit.focus(); } }
-        Rectangle {
-            x: 10px; width: parent.width - 20px; clip: true;
-            edit := TextInput {
-                accessible-label: root.caption;
-                single-line: true; text <=> root.value; enabled: root.tag || Metadata.editing;
-                read-only: root.tag ? Metadata.tag-busy : Metadata.saving;
-                color: Graphite.ink; font-size: Graphite.label; vertical-alignment: center;
-                selection-foreground-color: Graphite.on-accent; selection-background-color: Graphite.accent;
-                private property <length> shift;
-                width: max(parent.width - 2px, self.preferred-width);
-                x: clamp(shift, parent.width - self.width - 2px, 0px);
-                cursor-position-changed(pos) => {
-                    if pos.x + self.x < 0px { shift = -pos.x; }
-                    else if pos.x + self.x > parent.width - 2px { shift = parent.width - 2px - pos.x; }
-                }
-                edited => {
-                    if root.tag { Metadata.tag-action("search", ""); }
-                    else { Metadata.error = ""; }
-                }
-                accepted => {
-                    if self.preedit-text == "" {
-                        if root.tag {
-                            if Metadata.tag-results.length > 0 { Metadata.tag-action("add", Metadata.tag-results[0].key); }
-                        } else if !Metadata.saving { Metadata.save(); }
-                    }
-                }
-                key-pressed(e) => {
-                    if self.preedit-text != "" && (e.text == Key.Return || e.text == Key.Escape) { return accept; }
-                    return root.shortcut(e);
-                }
-            }
+    edit := TextField {
+        x: 0px; y: 22px; width: root.width;
+        name: root.caption; text <=> root.value; enabled: root.tag || Metadata.editing;
+        read-only: root.tag ? Metadata.tag-busy : Metadata.saving;
+        edited => {
+            if root.tag { Metadata.tag-action("search", ""); }
+            else { Metadata.error = ""; }
         }
+        accepted => {
+            if root.tag {
+                if Metadata.tag-results.length > 0 { Metadata.tag-action("add", Metadata.tag-results[0].key); }
+            } else if !Metadata.saving { Metadata.save(); }
+        }
+        shortcut(e) => { root.shortcut(e) }
     }
 }
 
@@ -283,6 +260,7 @@ component MetadataEditor inherits Rectangle {
         text: Metadata.error; wrap: word-wrap; color: Graphite.danger; font-size: Graphite.label;
     }
     cancel := Action {
+        filled:true;
         x: submit.x - self.width - 8px; y: submit.y; width: 60px; height: submit.height;
         label: "취소"; busy: !Metadata.editing || Metadata.saving;
         trigger => { Metadata.cancel(); }
@@ -439,6 +417,7 @@ export component Inspector inherits Rectangle {
         if root.path-label!="": DataRow {name:"위치";value:root.path-label;}
         if root.shelf && SeriesHub.current.description!="": DataRow {name:"별명";value:SeriesHub.current.description;}
         if root.shelf && SeriesHub.current.kind=="character" && SeriesHub.editable: Action {
+            filled: true;
             label:"캐릭터 편집";height:32px;trigger=>{SeriesHub.edit(SeriesHub.current);}
         }
     }
@@ -455,14 +434,14 @@ export component Inspector inherits Rectangle {
             Text {height:22px;text:"선택한 "+root.marked-indices.length+"장 모두 적용";color:Graphite.secondary;font-size:Graphite.meta;}
             Text {height:24px;text:InspectorData.common.length>0?"공통 인물":"공통 인물 없음";font-weight:600;color:Graphite.ink;}
             for common in InspectorData.common: Action {
-                height:30px;label:common.name+(common.estimates>0?" · 추정 "+common.estimates+"장":"")+" 변경";
+                height:Graphite.row-height;label:common.name+(common.estimates>0?" · 추정 "+common.estimates+"장":"")+" 변경";
                 busy:!root.class-editable;trigger=>{root.classify("character-correct",common.id);}
                 shortcut(e)=>{root.shortcut(e)}
             }
             HorizontalLayout {
                 height:32px;spacing:6px;
-                Action {label:"인물 추가";busy:!root.class-editable;trigger=>{root.classify("character","");}shortcut(e)=>{root.shortcut(e)}}
-                Action {label:"폴더 이동";busy:!root.class-editable;trigger=>{root.move-folder();}shortcut(e)=>{root.shortcut(e)}}
+                Action {filled:true;label:"인물 추가";busy:!root.class-editable;trigger=>{root.classify("character","");}shortcut(e)=>{root.shortcut(e)}}
+                Action {filled:true;label:"폴더 이동";busy:!root.class-editable;trigger=>{root.move-folder();}shortcut(e)=>{root.shortcut(e)}}
             }
         }
         edge := Rectangle { y: bulk.y + bulk.height + 4px; height: 1px; background: Graphite.border; }
@@ -564,12 +543,12 @@ export component Inspector inherits Rectangle {
                     }
                     if !root.viewing: HorizontalLayout {
                         height:32px;spacing:6px;
-                        if root.classification:Action {label:"폴더 이동";busy:!root.class-editable;trigger=>{root.move-folder();}shortcut(e)=>{root.shortcut(e)}}
-                        if !root.classification:Action {label:"감상";trigger=>{root.open();}shortcut(e)=>{root.shortcut(e)}}
+                        if root.classification:Action {filled:true;label:"폴더 이동";busy:!root.class-editable;trigger=>{root.move-folder();}shortcut(e)=>{root.shortcut(e)}}
+                        if !root.classification:Action {filled:true;label:"감상";trigger=>{root.open();}shortcut(e)=>{root.shortcut(e)}}
                         if root.classification: HorizontalLayout {
                             spacing:0px; preferred-width:130px;
                             for i in 5:Action {
-                                label:(i+1)+"점";icon-only:true;width:24px;height:30px;
+                                label:(i+1)+"점";icon-only:true;width:24px;height:Graphite.row-height;
                                 Text {text:i<InspectorData.stars(InspectorData.ratings,root.asset-key)?"★":"☆";
                                     color:i<InspectorData.stars(InspectorData.ratings,root.asset-key)?Graphite.ochre:Graphite.muted;
                                     font-size:17px;horizontal-alignment:center;vertical-alignment:center;}
@@ -639,14 +618,14 @@ export component Inspector inherits Rectangle {
                             activate => {root.open-source();}
                             shortcut(e) => {root.shortcut(e)}
                             reveal(y,h) => {root.reveal(y,h);}
-                            Text {text:"게시물"; color: root.has-source ? Graphite.accent : Graphite.muted; vertical-alignment:center; font-size:Graphite.label;}
+                            Text {x:0px; text:"게시물"; color: root.has-source ? Graphite.accent : Graphite.muted; vertical-alignment:center; font-size:Graphite.label;}
                             if root.has-source: Path {
-                                x:39px; y:10px; width:12px; height:12px; viewbox-width:12; viewbox-height:12;
+                                x:41px; y:10px; width:12px; height:12px; viewbox-width:12; viewbox-height:12;
                                 commands:"M5 2H1V11H10V7 M5 7L11 1 M6 1H11V6"; stroke:Graphite.accent; stroke-width:1.2px; fill:transparent;
                             }
                         }
                         url := Text {
-                            x: 60px; width: parent.width - self.x - (root.has-source ? 34px : 0px);
+                            x: 64px; width: parent.width - self.x - (root.has-source ? 34px : 0px);
                             text: root.has-source ? root.facts.source-label : root.pending ? "" : "—";
                             wrap: root.full-source ? TextWrap.char-wrap : TextWrap.no-wrap;
                             horizontal-alignment: right; vertical-alignment: center; overflow: elide; color: Graphite.ink; font-weight: 500;
@@ -730,7 +709,7 @@ export component Inspector inherits Rectangle {
                         }
                         if root.show-edit: HorizontalLayout {
                             height:32px; spacing:6px;
-                            Action {label:"작가로 지정"; active:true; busy:InspectorData.busy || Metadata.editing; trigger => {InspectorData.resolve(true);} shortcut(e) => {root.shortcut(e)}}
+                            Action {label:"작가로 지정"; filled:true; busy:InspectorData.busy || Metadata.editing; trigger => {InspectorData.resolve(true);} shortcut(e) => {root.shortcut(e)}}
                             Action {width:68px; label:"아님"; busy:InspectorData.busy || Metadata.editing; trigger => {InspectorData.resolve(false);} shortcut(e) => {root.shortcut(e)}}
                         }
                         if root.facts.runner != "": Text {height:22px; text:"다음 후보  "+root.facts.runner; color:Graphite.muted; font-size:Graphite.meta; overflow:elide;}
@@ -824,6 +803,7 @@ export component Inspector inherits Rectangle {
                                 font-size: Graphite.meta; color: Graphite.secondary; overflow: elide; vertical-alignment: center;
                             }
                             if Metadata.tag-undo: Action {
+                                filled: true;
                                 width: 76px; label: "되돌리기"; busy: Metadata.tag-busy;
                                 trigger => { Metadata.tag-action("undo", ""); }
                                 shortcut(e) => { root.shortcut(e) }
@@ -842,7 +822,7 @@ export component Inspector inherits Rectangle {
                     if root.ready && (root.facts.works.length > 0 || root.can-link-work): HorizontalLayout {
                         height:36px;
                         Text {text:"컬렉션"; color:Graphite.ink; font-size:Graphite.label; font-weight:640; vertical-alignment:center;}
-                        if root.can-link-work: Action { width:94px; height:32px; label:"작품 연결"; trigger=>{root.link-work();} }
+                        if root.can-link-work: Action { filled:true; width:94px; height:32px; label:"작품 연결"; trigger=>{root.link-work();} }
                     }
                     for work in root.facts.works: VerticalLayout {
                         spacing:4px; padding-bottom:14px;

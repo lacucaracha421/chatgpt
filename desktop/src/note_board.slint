@@ -510,7 +510,8 @@ component SectionPanel inherits Rectangle {
             font-size: Graphite.caption; vertical-alignment: center; overflow: elide;
         }
         NoteButton {
-            x: parent.width - 58px; y: 2px; width: 54px; height: 30px; label: "취소";
+            filled:true;
+            x: parent.width - 58px; y: 1px; width: 54px; height: Graphite.row-height; label: "취소";
             trigger => { NoteUI.move-line = -1; }
         }
     }
@@ -598,7 +599,7 @@ component SectionPanel inherits Rectangle {
                 font-size: Graphite.label;
             }
             if !item.heading && NoteUI.section-names.length > 1: NoteButton {
-                x: parent.width - 60px; y: 2px; width: 56px; height: 30px;
+                x: parent.width - 60px; y: 1px; width: 56px; height: Graphite.row-height;
                 label: "옮기기"; active: NoteUI.move-line == i;
                 trigger => { NoteUI.move-line = NoteUI.move-line == i ? -1 : i; }
             }
@@ -668,7 +669,7 @@ export component NoteBoard inherits Rectangle {
     }
     if NoteUI.editing && !NoteUI.current.deleted: NoteButton {
         x:parent.width - 188px; y:10px; width:68px; enabled:NoteUI.unlocked && Board.dirty;
-        active:Board.dirty; label:"저장"; trigger => {NoteUI.save();}
+        primary:Board.dirty; label:"저장"; trigger => {NoteUI.save();}
     }
     if root.status: Text {
         x:24px; y:Graphite.title-height; width:parent.width - (root.review ? 330px : 48px); height:34px; vertical-alignment:center;

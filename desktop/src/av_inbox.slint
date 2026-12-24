@@ -1,6 +1,6 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Graphite } from "graphite.slint";
-import { Action } from "controls.slint";
+import { Action, TextField, Tick } from "controls.slint";
 import { BusyDelay } from "busy.slint";
 import { AvJacket } from "av_jacket.slint";
 
@@ -70,44 +70,9 @@ export global AvInbox {
     callback act(string, string);
 }
 
-component PillBtn inherits Rectangle {
-    in property <string> label;
-    in property <bool> active;
-    in property <bool> primary;
-    in property <bool> destructive;
-    in property <bool> enabled: true;
-    callback clicked();
-    width: txt.preferred-width + 20px;
-    height: 28px;
-    border-radius: Graphite.control-radius;
-    border-width: 1px;
-    border-color: root.primary ? Graphite.accent
-        : root.destructive && root.active ? Graphite.danger.with-alpha(0.6)
-        : root.active ? Graphite.border-hover : Graphite.strong;
-    background: root.primary ? (hit.has-hover && root.enabled ? Graphite.accent-hover : Graphite.accent)
-        : root.destructive && root.active ? Graphite.danger.with-alpha(0.18)
-        : root.active ? Graphite.selected
-        : hit.has-hover && root.enabled ? Graphite.hover : Graphite.surface;
-    opacity: root.enabled ? 1 : 0.45;
-    txt := Text {
-        text: root.label;
-        font-size: Graphite.meta;
-        font-weight: root.primary || root.active ? 650 : 500;
-        color: root.primary ? Graphite.on-accent
-            : root.destructive && root.active ? Graphite.danger
-            : root.active ? Graphite.ink : Graphite.secondary;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-    hit := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: root.enabled ? pointer : default;
-        accessible-role: button;
-        accessible-label: root.label;
-        accessible-enabled: root.enabled;
-        accessible-action-default => { if root.enabled { root.clicked(); } }
-        clicked => { root.clicked(); }
-    }
+component PillBtn inherits Action {
+    filled: true; height: Graphite.row-height;
+    width: self.text-width;
 }
 
 component DiscardWarningBanner inherits Rectangle {
@@ -137,16 +102,17 @@ component DiscardWarningBanner inherits Rectangle {
             spacing: 8px;
             alignment: end;
             PillBtn {
+                filled:true;
                 label: "취소";
                 enabled: !root.busy;
-                clicked => { AvInbox.discard-open = false; }
+                trigger => { AvInbox.discard-open = false; }
             }
             PillBtn {
                 label: "버리기 확인";
                 destructive: true;
-                active: true;
+                primary: true;
                 enabled: !root.busy;
-                clicked => {
+                trigger => {
                     AvInbox.discard-open = false;
                     AvInbox.act("dismiss", "");
                 }
@@ -205,9 +171,9 @@ component MiniFaceCard inherits Rectangle {
     }
     HorizontalLayout {
         x: 78px; y: 68px; width: parent.width - 86px; height: 28px; spacing: 4px; alignment: LayoutAlignment.start;
-        PillBtn { label: root.present ? "유지" : "제외"; active: root.keep; enabled: root.ready; clicked => { root.mode = 0; } }
-        PillBtn { label: root.present ? "교체" : "사용"; active: root.take; enabled: root.ready && root.available; clicked => { root.mode = 1; } }
-        if root.present: PillBtn { label: "제거"; active: root.mode == 2; destructive: true; enabled: root.ready; clicked => { root.mode = 2; } }
+        PillBtn { label: root.present ? "유지" : "제외"; active: root.keep; enabled: root.ready; trigger => { root.mode = 0; } }
+        PillBtn { label: root.present ? "교체" : "사용"; active: root.take; enabled: root.ready && root.available; trigger => { root.mode = 1; } }
+        if root.present: PillBtn { label: "제거"; active: root.mode == 2; destructive: true; enabled: root.ready; trigger => { root.mode = 2; } }
     }
 }
 
@@ -364,23 +330,16 @@ export component AvInboxModal inherits Rectangle {
                     x: 20px; y: 18px; width: parent.width - 40px; spacing: 12px;
                     Text { text: AvInbox.detail-code + "  ·  " + AvInbox.detail-status; font-size: Graphite.heading; font-weight: 650; color: Graphite.ink; }
                     Text { text: "품번을 수정해 다시 검색하거나, 같은 품번으로 다시 시도하십시오."; font-size: Graphite.label; color: Graphite.muted; wrap: word-wrap; }
-                    Rectangle {
-                        height: 36px; border-radius: Graphite.control-radius;
-                        background: Graphite.bg; border-width: 1px;
-                        border-color: err-in.has-focus ? Graphite.focus : Graphite.strong;
-                        err-in := TextInput {
-                            x: 10px; width: parent.width - 20px; height: parent.height;
-                            text <=> AvInbox.detail-error-code; single-line: true;
-                            font-size: Graphite.body; color: Graphite.ink; vertical-alignment: center;
-                            enabled: !root.busy && !AvInbox.detail-locked;
-                            accepted => { AvInbox.act("fix", AvInbox.detail-error-code); }
-                        }
+                    TextField {
+                        name: "품번"; text <=> AvInbox.detail-error-code;
+                        enabled: !root.busy && !AvInbox.detail-locked;
+                        accepted => { AvInbox.act("fix", AvInbox.detail-error-code); }
                     }
                     HorizontalLayout {
                         height: 32px; spacing: 8px; alignment: start;
-                        PillBtn { label: "수정 후 다시 검색"; primary: true; enabled: !root.busy && !AvInbox.detail-locked && AvInbox.detail-error-code != ""; clicked => { AvInbox.act("fix", AvInbox.detail-error-code); } }
-                        if AvInbox.detail-can-retry: PillBtn { label: "다시 시도"; enabled: !root.busy && !AvInbox.detail-locked; clicked => { AvInbox.act("retry", ""); } }
-                        PillBtn { label: "버리기"; destructive: true; active: AvInbox.discard-open; enabled: !root.busy && !AvInbox.detail-locked; clicked => { AvInbox.discard-open = !AvInbox.discard-open; } }
+                        PillBtn { label: "수정 후 다시 검색"; primary: true; enabled: !root.busy && !AvInbox.detail-locked && AvInbox.detail-error-code != ""; trigger => { AvInbox.act("fix", AvInbox.detail-error-code); } }
+                        if AvInbox.detail-can-retry: PillBtn { filled: true; label: "다시 시도"; enabled: !root.busy && !AvInbox.detail-locked; trigger => { AvInbox.act("retry", ""); } }
+                        PillBtn { label: "버리기"; destructive: true; active: AvInbox.discard-open; enabled: !root.busy && !AvInbox.detail-locked; trigger => { AvInbox.discard-open = !AvInbox.discard-open; } }
                     }
                 }
             }
@@ -406,7 +365,7 @@ export component AvInboxModal inherits Rectangle {
                     }
                     if !AvInbox.detail-locked: HorizontalLayout {
                         height: 30px; spacing: 8px; alignment: start;
-                        PillBtn { label: "버리기"; destructive: true; active: AvInbox.discard-open; enabled: !root.busy; clicked => { AvInbox.discard-open = !AvInbox.discard-open; } }
+                        PillBtn { label: "버리기"; destructive: true; active: AvInbox.discard-open; enabled: !root.busy; trigger => { AvInbox.discard-open = !AvInbox.discard-open; } }
                     }
                 }
             }
@@ -435,11 +394,11 @@ export component AvInboxModal inherits Rectangle {
                     }
                     if AvInbox.detail-has-source: PillBtn {
                         label: "LibreDMM ↗"; enabled: !root.busy;
-                        clicked => { AvInbox.act("source", ""); }
+                        trigger => { AvInbox.act("source", ""); }
                     }
                     PillBtn {
                         label: "버리기"; destructive: true; active: AvInbox.discard-open; enabled: !root.busy;
-                        clicked => { AvInbox.discard-open = !AvInbox.discard-open; }
+                        trigger => { AvInbox.discard-open = !AvInbox.discard-open; }
                     }
                 }
                 if AvInbox.discard-open: DiscardWarningBanner { busy: root.busy; }
@@ -452,12 +411,12 @@ export component AvInboxModal inherits Rectangle {
                         Text { text: AvJacket.wrap ? "재킷 분할" : "앞표지 미리보기"; font-size: Graphite.label; font-weight: 650; color: Graphite.ink; vertical-alignment: center; horizontal-stretch: 1; }
                         if AvJacket.count > 1: HorizontalLayout {
                             spacing: 4px;
-                            PillBtn { label: "‹"; height: 24px; enabled: !root.busy && AvJacket.index > 0; clicked => { AvInbox.act("prev-jacket", ""); } }
+                            PillBtn { label: "‹"; height: 24px; enabled: !root.busy && AvJacket.index > 0; trigger => { AvInbox.act("prev-jacket", ""); } }
                             Text { text: (AvJacket.index + 1) + " / " + AvJacket.count; font-size: Graphite.meta; color: Graphite.muted; vertical-alignment: center; }
-                            PillBtn { label: "›"; height: 24px; enabled: !root.busy && AvJacket.index + 1 < AvJacket.count; clicked => { AvInbox.act("next-jacket", ""); } }
+                            PillBtn { label: "›"; height: 24px; enabled: !root.busy && AvJacket.index + 1 < AvJacket.count; trigger => { AvInbox.act("next-jacket", ""); } }
                         }
-                        if AvJacket.wrap: PillBtn { label: "기본 위치"; height: 24px; enabled: !root.busy; clicked => { AvJacket.x1 = AvJacket.first; AvJacket.x2 = AvJacket.second; } }
-                        PillBtn { label: "크게 보기"; height: 24px; enabled: !root.busy && AvJacket.photo.width > 0; clicked => { AvInbox.lightbox-open = true; } }
+                        if AvJacket.wrap: PillBtn { label: "기본 위치"; height: 24px; enabled: !root.busy; trigger => { AvJacket.x1 = AvJacket.first; AvJacket.x2 = AvJacket.second; } }
+                        PillBtn { label: "크게 보기"; height: 24px; enabled: !root.busy && AvJacket.photo.width > 0; trigger => { AvInbox.lightbox-open = true; } }
                     }
                     area := Rectangle {
                         height: 280px; border-radius: Graphite.control-radius;
@@ -519,37 +478,22 @@ export component AvInboxModal inherits Rectangle {
                     HorizontalLayout {
                         spacing: 8px; alignment: start;
                         Text { width: 72px; text: "반영 대상"; font-size: Graphite.label; font-weight: 650; color: Graphite.ink; vertical-alignment: center; }
-                        PillBtn { label: "새 작품으로 등록"; active: AvInbox.dest-new; enabled: !root.busy; clicked => { AvInbox.act("dest-mode", "new"); } }
-                        PillBtn { label: "기존 작품에 반영"; active: !AvInbox.dest-new; enabled: !root.busy; clicked => { AvInbox.act("dest-mode", "existing"); } }
+                        PillBtn { label: "새 작품으로 등록"; active: AvInbox.dest-new; enabled: !root.busy; trigger => { AvInbox.act("dest-mode", "new"); } }
+                        PillBtn { label: "기존 작품에 반영"; active: !AvInbox.dest-new; enabled: !root.busy; trigger => { AvInbox.act("dest-mode", "existing"); } }
                     }
-                    if AvInbox.dest-new: Rectangle {
-                        height: 36px; border-radius: Graphite.control-radius;
-                        background: Graphite.surface; border-width: 1px;
-                        border-color: nn-in.has-focus ? Graphite.focus : Graphite.strong;
-                        if AvInbox.dest-new-name == "": Text { x: 10px; text: "새 작품명 입력"; color: Graphite.faint; font-size: Graphite.label; vertical-alignment: center; }
-                        nn-in := TextInput {
-                            x: 10px; width: parent.width - 20px; height: parent.height;
-                            text <=> AvInbox.dest-new-name; single-line: true; font-size: Graphite.label;
-                            color: Graphite.ink; vertical-alignment: center; enabled: !root.busy;
-                        }
+                    if AvInbox.dest-new: TextField {
+                        hint: "새 작품명 입력"; text <=> AvInbox.dest-new-name; enabled: !root.busy;
                     }
                     if !AvInbox.dest-new: VerticalLayout {
                         spacing: 6px;
                         HorizontalLayout {
                             spacing: 6px;
-                            Rectangle {
-                                height: 32px; horizontal-stretch: 1; border-radius: Graphite.control-radius;
-                                background: Graphite.surface; border-width: 1px;
-                                border-color: dq-in.has-focus ? Graphite.focus : Graphite.strong;
-                                if AvInbox.dest-query == "": Text { x: 10px; text: "기존 작품명 또는 품번 검색"; color: Graphite.faint; font-size: Graphite.meta; vertical-alignment: center; }
-                                dq-in := TextInput {
-                                    x: 10px; width: parent.width - 20px; height: parent.height;
-                                    text <=> AvInbox.dest-query; single-line: true; font-size: Graphite.meta;
-                                    color: Graphite.ink; vertical-alignment: center; enabled: !root.busy;
-                                    accepted => { AvInbox.act("search-dest", AvInbox.dest-query); }
-                                }
+                            TextField {
+                                horizontal-stretch: 1; search: true; hint: "기존 작품명 또는 품번 검색";
+                                text <=> AvInbox.dest-query; enabled: !root.busy;
+                                accepted => { AvInbox.act("search-dest", AvInbox.dest-query); }
                             }
-                            PillBtn { label: "검색"; height: 32px; enabled: !root.busy; clicked => { AvInbox.act("search-dest", AvInbox.dest-query); } }
+                            PillBtn { label: "검색"; height: 32px; enabled: !root.busy; trigger => { AvInbox.act("search-dest", AvInbox.dest-query); } }
                         }
                         if AvInbox.dest-work-name != "": Text {
                             text: "선택됨: " + AvInbox.dest-work-name; font-size: Graphite.meta; color: Graphite.success;
@@ -577,15 +521,7 @@ export component AvInboxModal inherits Rectangle {
                         height: 34px; border-radius: Graphite.control-radius;
                         background: Graphite.surface; border-width: 1px;
                         border-color: f.marked ? Graphite.accent.with-alpha(0.5) : Graphite.border;
-                        if f.key != "": Rectangle {
-                            x: 10px; y: 9px; width: 16px; height: 16px; border-radius: 3px;
-                            background: f.marked ? Graphite.accent : Graphite.bg;
-                            border-width: 1px; border-color: f.marked ? Graphite.accent : Graphite.strong;
-                            if f.marked: Path {
-                                width: 12px; height: 12px; viewbox-width: 16; viewbox-height: 16;
-                                commands: "M2 8L6 12L14 4"; fill: transparent; stroke: Graphite.on-accent; stroke-width: 2px;
-                            }
-                        }
+                        if f.key != "": Tick { x: 10px; checked: f.marked; }
                         Text {
                             x: f.key != "" ? 34px : 12px; width: 68px;
                             text: f.label; font-size: Graphite.meta; font-weight: 600;
@@ -614,7 +550,7 @@ export component AvInboxModal inherits Rectangle {
                             label: (g.marked ? "✓ " : "") + g.label;
                             active: g.marked;
                             enabled: !root.busy && g.key != "";
-                            clicked => { AvInbox.act("toggle-genre", gi); }
+                            trigger => { AvInbox.act("toggle-genre", gi); }
                         }
                     }
                 }
@@ -628,15 +564,7 @@ export component AvInboxModal inherits Rectangle {
                         height: 40px; border-radius: Graphite.control-radius;
                         background: Graphite.surface; border-width: 1px;
                         border-color: a.marked ? Graphite.accent.with-alpha(0.5) : Graphite.border;
-                        if a.key != "": Rectangle {
-                            x: 10px; y: 12px; width: 16px; height: 16px; border-radius: 3px;
-                            background: a.marked ? Graphite.accent : Graphite.bg;
-                            border-width: 1px; border-color: a.marked ? Graphite.accent : Graphite.strong;
-                            if a.marked: Path {
-                                width: 12px; height: 12px; viewbox-width: 16; viewbox-height: 16;
-                                commands: "M2 8L6 12L14 4"; fill: transparent; stroke: Graphite.on-accent; stroke-width: 2px;
-                            }
-                        }
+                        if a.key != "": Tick { x: 10px; checked: a.marked; }
                         Text {
                             x: a.key != "" ? 34px : 12px; width: max(60px, parent.width - 260px);
                             text: a.label; font-size: Graphite.label; font-weight: 600;
@@ -650,7 +578,7 @@ export component AvInboxModal inherits Rectangle {
                         if a.key != "": PillBtn {
                             x: parent.width - 84px; y: 6px; height: 28px; label: "연결 변경";
                             enabled: !root.busy;
-                            clicked => { AvInbox.act("open-actor", ai); }
+                            trigger => { AvInbox.act("open-actor", ai); }
                         }
                         if a.key != "": TouchArea {
                             x: 0px; width: parent.width - 90px; enabled: !root.busy; mouse-cursor: pointer;
@@ -685,9 +613,9 @@ export component AvInboxModal inherits Rectangle {
             }
             HorizontalLayout {
                 x: parent.width - 304px; y: 12px; width: 286px; height: 32px; spacing: 6px; alignment: end;
-                PillBtn { label: "이전"; height: 32px; enabled: !root.busy && AvInbox.has-prev; clicked => { AvInbox.act("prev", ""); } }
-                PillBtn { label: "다음"; height: 32px; enabled: !root.busy && AvInbox.has-next; clicked => { AvInbox.act("next", ""); } }
-                PillBtn { label: "선택 항목 반영"; primary: true; height: 32px; enabled: !root.busy; clicked => { AvInbox.act("prepare-confirm", ""); } }
+                PillBtn { label: "이전"; height: 32px; enabled: !root.busy && AvInbox.has-prev; trigger => { AvInbox.act("prev", ""); } }
+                PillBtn { label: "다음"; height: 32px; enabled: !root.busy && AvInbox.has-next; trigger => { AvInbox.act("next", ""); } }
+                PillBtn { label: "선택 항목 반영"; primary: true; height: 32px; enabled: !root.busy; trigger => { AvInbox.act("prepare-confirm", ""); } }
             }
         }
     }
@@ -706,27 +634,20 @@ export component AvInboxModal inherits Rectangle {
                 text: "출연자 연결  ·  " + AvInbox.actor-original;
                 font-size: Graphite.body; font-weight: 650; color: Graphite.ink; overflow: elide; vertical-alignment: center;
             }
-            Action { x: parent.width - 44px; y: 12px; width: 30px; height: 30px; icon-only: true; icon: "M3 3L13 13 M13 3L3 13"; label: "닫기"; trigger => { AvInbox.editing-actor = -1; } }
+            Action { x: parent.width - 45px; y: 11px; width: 32px; height: Graphite.row-height; icon-only: true; icon: "M3 3L13 13 M13 3L3 13"; label: "닫기"; trigger => { AvInbox.editing-actor = -1; } }
             HorizontalLayout {
                 x: 18px; y: 52px; width: parent.width - 36px; height: 34px; spacing: 6px;
-                Rectangle {
-                    horizontal-stretch: 1; border-radius: Graphite.control-radius;
-                    background: Graphite.bg; border-width: 1px;
-                    border-color: aq-in.has-focus ? Graphite.focus : Graphite.strong;
-                    aq-in := TextInput {
-                        x: 10px; width: parent.width - 20px; height: parent.height;
-                        text <=> AvInbox.actor-query; single-line: true; color: Graphite.ink;
-                        font-size: Graphite.label; vertical-alignment: center;
-                        accepted => { AvInbox.act("search-actor", AvInbox.actor-query); }
-                    }
+                TextField {
+                    horizontal-stretch: 1; search: true; name: "배우 검색"; text <=> AvInbox.actor-query;
+                    accepted => { AvInbox.act("search-actor", AvInbox.actor-query); }
                 }
-                PillBtn { label: "검색"; height: 34px; enabled: !root.busy; clicked => { AvInbox.act("search-actor", AvInbox.actor-query); } }
+                PillBtn { label: "검색"; height: Graphite.row-height; enabled: !root.busy; trigger => { AvInbox.act("search-actor", AvInbox.actor-query); } }
             }
             PillBtn {
                 x: 18px; y: 94px; width: parent.width - 36px; height: 32px;
                 label: "‘" + AvInbox.actor-query + "’ 새 인물로 추가";
                 enabled: !root.busy && AvInbox.actor-query != "";
-                clicked => { AvInbox.act("create-actor", AvInbox.actor-query); }
+                trigger => { AvInbox.act("create-actor", AvInbox.actor-query); }
             }
             ListView {
                 x: 18px; y: 136px; width: parent.width - 36px; height: parent.height - 152px;
@@ -763,7 +684,7 @@ export component AvInboxModal inherits Rectangle {
                     color: Graphite.ink; vertical-alignment: center;
                 }
                 Action {
-                    x: parent.width - 42px; y: 11px; width: 30px; height: 30px;
+                    x: parent.width - 43px; y: 10px; width: 32px; height: Graphite.row-height;
                     icon-only: true; icon: "M3 3L13 13 M13 3L3 13"; label: "닫기";
                     trigger => { AvInbox.confirm-open = false; }
                 }
@@ -842,8 +763,8 @@ export component AvInboxModal inherits Rectangle {
                 }
                 HorizontalLayout {
                     x: parent.width - 168px; y: 11px; width: 148px; height: 34px; spacing: 8px; alignment: end;
-                    PillBtn { label: "취소"; height: 34px; clicked => { AvInbox.confirm-open = false; } }
-                    PillBtn { label: "반영하기"; primary: true; height: 34px; enabled: !root.busy; clicked => { AvInbox.confirm-open = false; AvInbox.act("apply", ""); } }
+                    PillBtn { filled: true; label: "취소"; height: Graphite.row-height; trigger => { AvInbox.confirm-open = false; } }
+                    PillBtn { label: "반영하기"; primary: true; height: Graphite.row-height; enabled: !root.busy; trigger => { AvInbox.confirm-open = false; AvInbox.act("apply", ""); } }
                 }
             }
         }
@@ -857,7 +778,7 @@ export component AvInboxModal inherits Rectangle {
             width: parent.width - 64px; height: parent.height - 84px;
             x: 32px; y: 52px; source: AvJacket.photo; image-fit: contain;
         }
-        Action { x: parent.width - 48px; y: 12px; width: 36px; height: 36px; icon-only: true; icon: "M3 3L13 13 M13 3L3 13"; label: "닫기"; background: Graphite.panel; trigger => { AvInbox.lightbox-open = false; } }
+        Action { x: parent.width - 46px; y: 14px; width: 32px; height: Graphite.row-height; icon-only: true; icon: "M3 3L13 13 M13 3L3 13"; label: "닫기"; background: Graphite.panel; trigger => { AvInbox.lightbox-open = false; } }
     }
 
     wait := BusyDelay { active: root.busy; label: "처리 중…"; }

@@ -1,7 +1,7 @@
 import { BusyDelay } from "busy.slint";
 import { Av } from "performers.slint";
 import { BookRun, VolumeTile, MangaRows } from "book_shelf.slint";
-import { Studio, Graphite, SegmentTrack } from "graphite.slint";
+import { Graphite, SegmentTrack } from "graphite.slint";
 import { ContextPanel, ContextCommand, Action, ScrollRail, WindowActions, StudioSelect } from "controls.slint";
 
 export struct WorkTile { id:string, score:float, title: string, kind: string, subtitle: string, cover: image, spine: image, projected: image, straight: image }
@@ -259,7 +259,7 @@ export component WorkShelf inherits Rectangle {
 
     clip: true;
     background: Graphite.bg;
-    private property <length> inset: spines ? 42px : Studio.pad;
+    private property <length> inset: spines ? 42px : 20px;
     private property <int> status-index;
     private property <[string]> status-labels: category == 2 ? ["모든 상태","하는 중","다 함","안 함","미입력"]
         : category == 1 ? ["모든 상태","모으는 중","다 모음","미입력"]
@@ -268,11 +268,14 @@ export component WorkShelf inherits Rectangle {
         : category == 1 ? ["","collecting","complete","none"][status-index]
         : category == 4 ? ["","watched","unwatched","none"][status-index] : ["","watching","watched","unwatched","none"][status-index];
     public function clear-filter() { query = ""; status-index = 0; }
-    out property <bool> wide: !compact && self.width >= (category == 4 ? 1060px : 904px);
+    // Mode names fit beside the title. Sort and status stay in the bar until it runs out of room.
+    out property <bool> wide: !compact && self.width >= (category == 4 ? 900px : 800px);
+    private property <bool> inline-sort: self.width >= (category == 4 && Av.available ? 780px : 700px) && !compact;
     private property <bool> can-group: (category==2 && physical) || category==3 || (category==4 && !spines);
-    private property <length> selectors: !wide ? 0px : can-group ? 354px : 272px;
-    out property <length> switch-left: self.width - (wide ? 201px : 216px) - selectors - modes-width;
-    private property <length> other-room: (editable ? 40px : 0px) + (category == 4 && Av.available ? 74px : 0px);
+    private property <length> selectors: inline-sort ? 220px : 0px;
+    out property <length> switch-left: self.width - (filtered ? 228px : 198px) - selectors - modes-width;
+    private property <bool> filtered: query != "" || status-index != 0 || order.rating != 0;
+    private property <length> other-room: (editable ? 34px : 0px) + (category == 4 && Av.available ? 74px : 0px);
     function clear-status() { status-index = 0; apply-query(); }
     private property <length> gap: spines ? 1px : 22px;
     private property <length> available: max(1px, self.width - 2 * inset + gap);
@@ -449,13 +452,13 @@ export component WorkShelf inherits Rectangle {
     }
 
     Rectangle {
-        y: 0px; height: Studio.bar;
+        y: 0px; height: Graphite.title-height;
         WindowMoveArea { x: 0px; width: parent.width - 260px - root.modes-width; height: 100%; }
         if !root.compact: Rectangle {
-            x: Studio.pad; width: 150px;
+            x: 20px; width: 150px;
             heading := Text {
                 x: 0px; width: self.preferred-width; text: root.names[root.category] + (root.showcase ? " 쇼케이스" : "");
-                vertical-alignment: center; color: Graphite.ink; font-size: 19px; font-weight: 700;
+                vertical-alignment: center; color: Graphite.ink; font-size: Graphite.heading; font-weight: 650;
             }
             if root.ready: Text {
                 x: heading.width + 8px; text: root.total; vertical-alignment: center;
@@ -474,77 +477,69 @@ export component WorkShelf inherits Rectangle {
             }
         }
         if root.editable && !root.showcase: Action {
-            x: root.switch-left - root.other-room; width: 34px; height: Studio.tool; icon-only: true;
+            x: root.switch-left - root.other-room; width: 28px; height: Graphite.tool-height; icon-only: true;
             label: "추가"; enabled: !root.loading && !root.failed;
             icon: "M8 2V14 M2 8H14";
             trigger => { root.close-menu(); root.add(); }
         }
         if root.category == 4 && Av.available && !root.showcase: Action {
-            x: root.switch-left - 74px; width: 68px; height: Studio.tool;
+            x: root.switch-left - 74px; width: 68px; height: Graphite.tool-height;
             label: "배우"; enabled: root.ready;
             icon: "M11 5 A3 3 0 1 1 5 5 A3 3 0 1 1 11 5 M2 14 C2 8 14 8 14 14";
             trigger => { root.close-menu(); Av.browse(); }
             shortcut(e) => {root.shortcut(e)}
         }
         if root.showcase: Action {
-            x:root.width - 268px;width:120px;height:Graphite.tool-height;label:"목록으로";icon:"M9 2L3 8L9 14";
+            x:root.width - 268px;width:120px;height:Graphite.tool-height;label:"목록으로";icon:"M7 2L1 8L7 14 M1 8H15";
             trigger=>{root.exhibit();}shortcut(e)=>{root.shortcut(e)}
         }
-        if !root.showcase: SegmentTrack {
-            x:root.switch-left; y:12px; width:root.modes-width; height:Studio.tool;
-            background:Studio.panel; border-radius:8px; border-width:0px;
-        }
+        if !root.showcase: SegmentTrack { x:root.switch-left; width:root.modes-width; }
         for name[i] in ["책장","평면","모델링"]: Action {
             visible: !root.showcase && (root.category != 3 || i != 2);
             private property <ShelfMode> mode: i == 0 ? (root.category == 1 ? ShelfMode.books : ShelfMode.spines)
                 : i == 1 ? ShelfMode.flat : ShelfMode.model;
             x: root.switch-left + 3px + i * (root.wide ? 46px : 30px);
-            width:root.wide ? (i==2 ? 44px : 46px) : 28px; height:30px;
-            label: i == 1 ? "표지" : name; icon-only: !root.wide || i==2; active: root.view.mode == mode; checkable: true;
-            icon: root.wide && i!=2 ? "" : i==0 ? "M2 2H5V14H2Z M7 2H10V14H7Z M11 3L14 14" : i == 1 ? "M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 9H14V14H9Z" :
+            width:root.wide ? (i==2 ? 44px : 46px) : 28px; height:Graphite.tool-height;
+            label: i == 1 ? "표지" : i == 2 ? "모델" : name; icon-only: !root.wide; active: root.view.mode == mode; checkable: true;
+            icon: root.wide ? "" : i==0 ? "M2 2H5V14H2Z M7 2H10V14H7Z M11 3L14 14" : i == 1 ? "M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 9H14V14H9Z" :
                 "M8 1L14 4.5V11.5L8 15L2 11.5V4.5Z M2 4.5L8 8L14 4.5 M8 8V15";
             trigger => {
                 if !self.active { root.set-view(mode, root.view.density); }
             }
             shortcut(e) => {root.shortcut(e)}
         }
-        if root.wide && !root.showcase: Rectangle {
-            x: root.switch-left + root.modes-width + 10px; width:root.selectors - 10px; height:Studio.tool;
-            if root.can-group: StudioSelect {
-                x:0px; width:74px;
-                choices: root.category==2 ? ["안 묶음","기기별","연도별"] : root.category==3 ? ["안 묶음","연대별","감독별"] : ["안 묶음","배우별"];
-                selected-index:root.grouping == 0 ? 0 : root.category==3 ? root.grouping - 2 : root.category==4 ? 1 : root.grouping;
-                choose(i)=>{root.group-by(i == 0 ? 0 : root.category==3 ? i+2 : root.category==4 ? 5 : i);}
+        if root.inline-sort && !root.showcase: Rectangle {
+            x: root.switch-left + root.modes-width + 8px; width:root.selectors - 8px; height:Graphite.tool-height;
+            StudioSelect {
+                x:0px; width:90px;
+                choices:["수정일순",root.category==3 ? "개봉일순" : "발매일순","추가일순","제목순","평점순"];
+                selected-index:root.order.sort;
+                choose(i)=>{if root.order.sort!=i {root.arrange(i,i<3 && root.order.sort<3 ? root.order.reversed : false,root.order.rating);}}
+            }
+            Action {
+                x:92px; width:28px; height:Graphite.tool-height; icon-only:true; busy:root.loading;
+                label:root.order.reversed == (root.order.sort == 3) ? "내림차순" : "오름차순";
+                icon:root.order.reversed == (root.order.sort == 3) ? "M8 2V14 M3 9L8 14L13 9" : "M8 14V2 M3 7L8 2L13 7";
+                trigger=>{root.arrange(root.order.sort,!root.order.reversed,root.order.rating);}
+                shortcut(e)=>{root.shortcut(e)}
             }
             StudioSelect {
-                x:parent.width - 262px; width:76px;
-                choices:["최신순","발매순","추가순","제목순","오래된순","평점순"];
-                selected-index:root.order.sort==4 ? 5 : root.order.sort==0 && root.order.reversed ? 4 : root.order.sort;
-                choose(i)=>{root.arrange(i==4 ? 0 : i==5 ? 4 : i,i==4,root.order.rating);}
-            }
-            StudioSelect {
-                x:parent.width - 180px; width:87px;
-                choices:["모든 별점","★ 0.5","★ 1","★ 1.5","★ 2","★ 2.5","★ 3","★ 3.5","★ 4","★ 4.5","★ 5","미평가"];
-                selected-index:root.order.rating < 0 ? 11 : root.order.rating;
-                choose(i)=>{root.rate(i==11 ? -1 : i);}
-            }
-            StudioSelect {
-                x:parent.width - 87px; width:87px; choices:root.status-labels;
-                selected-index:root.status-index;
+                x:124px; width:88px; choices:root.status-labels;
+                selected-index:root.status-index; active:root.status-index!=0;
                 choose(i)=>{root.status-index=i; root.apply-query();}
             }
         }
         Action {
-            x: root.width - (root.wide ? 195px : 208px); width: root.wide ? 46px : 60px; height: Graphite.tool-height; icon-only:root.wide;
+            x: root.width - 190px; width: 62px; height: Graphite.tool-height;
             icon: "M2 4H14 M2 8H14 M2 12H14 M6 2V6 M11 6V10 M5 10V14";
             visible: !root.showcase;label: "보기"; active: root.menu-open;
             trigger => { root.menu-open = !root.menu-open; }
             shortcut(e) => { root.shortcut(e) }
         }
-        if !root.showcase && (root.query != "" || (!root.wide && root.status-index != 0)): Action {
-            x:root.width - 144px; width:28px; height:Graphite.tool-height;
+        if !root.showcase && root.filtered: Action {
+            x:root.width - 220px; width:28px; height:Graphite.tool-height;
             label:"필터 초기화"; icon-only:true; icon:"M4 4L12 12M12 4L4 12";
-            trigger => { root.clear-filter(); root.apply-query(); }
+            trigger => { root.clear-filter(); root.rate(0); root.apply-query(); }
             shortcut(e) => { root.shortcut(e) }
         }
         Rectangle { x: root.width - 118px; width: 1px; height: 16px; background: Graphite.border; }
@@ -557,7 +552,7 @@ export component WorkShelf inherits Rectangle {
 
     // Only build the visible row of section shortcuts, even for a large cast.
     private property <bool> navigator: ready && !showcase && !bookcase && grouped && sections.length > 1
-        && (spines || extent + 16px > self.height - Studio.bar);
+        && (spines || extent + 16px > self.height - Graphite.title-height);
     private property <int> section-index: cursor >= first && cursor < last && cursor < slots.length
         ? slots[cursor].section : first < slots.length ? slots[first].section : 0;
     private property <int> chip-count: max(1, floor((self.width - 106px) / 137px));
@@ -572,38 +567,38 @@ export component WorkShelf inherits Rectangle {
         request();
     }
     if root.navigator: Rectangle {
-        y: Studio.bar; height: 40px;
+        y: Graphite.title-height; height: 40px;
         private property <bool> pages: root.sections.length > root.chip-count;
-        private property <length> inset: pages ? 52px : Studio.pad;
+        private property <length> inset: pages ? 52px : 20px;
         private property <length> step: min(116px, (self.width - 2 * inset) / min(root.chip-count, root.sections.length));
         for i in min(root.chip-count, root.sections.length): Action {
             private property <int> index: root.chip-start + i;
             private property <WorkSection> section: root.sections[index];
             x: parent.inset + i * parent.step; width: parent.step - 6px; height: 28px; y:2px;
             label: section.label + "  " + section.count; active: index == root.section-index;
-            checkable: true; border-radius: 15px;
-            background: self.active ? Studio.current : self.highlighted ? Graphite.hover : Studio.up;
+            checkable: true;
             trigger => { root.jump-section(self.index); }
             shortcut(e) => { root.shortcut(e) }
         }
         if self.pages: Action {
-            x: 14px; width: 30px; height: 30px; icon-only: true; label: "이전 묶음";
+            x: 13px; width: 32px; height: Graphite.row-height; icon-only: true; label: "이전 묶음";
             enabled: root.chip-start > 0; icon: "M10 3L5 8L10 13";
             trigger => { root.jump-section(max(0, root.chip-start - root.chip-count + 1)); }
         }
         if self.pages: Action {
-            x: parent.width - 44px; width: 30px; height: 30px; icon-only: true; label: "다음 묶음";
+            x: parent.width - 45px; width: 32px; height: Graphite.row-height; icon-only: true; label: "다음 묶음";
             enabled: root.chip-start + root.chip-count < root.sections.length; icon: "M6 3L11 8L6 13";
             trigger => { root.jump-section(root.chip-start + root.chip-count); }
         }
     }
     viewport := Rectangle {
-        x: 0px; y: Studio.bar + (root.navigator ? 40px : 0px); width: parent.width; height: parent.height - self.y; clip: true; background: Graphite.bg;
+        x: 0px; y: Graphite.title-height + (root.navigator ? 40px : 0px); width: parent.width; height: parent.height - self.y; clip: true; background: Graphite.bg;
         if !root.ready && (!root.loading || progress.shown): Text {
             text: root.loading ? "컬렉션 불러오는 중" : root.failed ? "컬렉션 불러오기 실패" : root.showcase ? "쇼케이스에 추가한 작품 없음" : "표시할 작품 없음";
             horizontal-alignment: center; vertical-alignment: center; color: Graphite.muted; font-size: Graphite.body;
         }
         if root.failed && !root.loading: Action {
+            filled:true;
             y: parent.height / 2 + 24px; width: 100px; height: 32px; label: "다시 시도";
             trigger => { root.retry(); } shortcut(e) => { root.shortcut(e) }
         }
@@ -702,13 +697,13 @@ export component WorkShelf inherits Rectangle {
                         }
                     }
                     Rectangle {
-                        y: root.cover-height + 44px; height: 48px; background: Studio.panel;
+                        y: root.cover-height + 44px; height: 48px; background: Graphite.surface;
                         group := Text {
                             x: 14px; width: min(self.preferred-width, parent.width * 0.22);
-                            text: shelf-row.section; overflow: elide; color: Studio.low;
+                            text: shelf-row.section; overflow: elide; color: Graphite.muted;
                             font-size: Graphite.meta; vertical-alignment: center;
                         }
-                        if group.width > 0px: Rectangle {x:group.x + group.width + 13px; width:1px; height:18px; background:Studio.current;}
+                        if group.width > 0px: Rectangle {x:group.x + group.width + 13px; width:1px; height:18px; background:Graphite.strong;}
                         title := Text {
                             x: group.x + group.width + (group.width > 0px ? 28px : 0px);
                             width: min(self.preferred-width, max(0px,parent.width - self.x - 220px));
@@ -728,13 +723,13 @@ export component WorkShelf inherits Rectangle {
                                 Text {text:"★"; font-size:18px; color:#5b5b64; vertical-alignment:center;}
                                 Rectangle {
                                     x:0px; width:parent.width * clamp(shelf-row.featured.score - star,0,1); clip:true;
-                                    Text {x:0px; width:19px; text:"★"; font-size:18px; color:Studio.gold; vertical-alignment:center;}
+                                    Text {x:0px; width:19px; text:"★"; font-size:18px; color:Graphite.ochre; vertical-alignment:center;}
                                 }
                             }
                         }
                         Action {
-                            x: parent.width - 68px; width: 54px; height: 30px;
-                            label: "감상"; background: self.highlighted ? Graphite.control-hover : Studio.current;
+                            x: parent.width - 68px; width: 54px; height: Graphite.row-height;
+                            label: "감상"; filled: true;
                             trigger => { root.pick(shelf-row.selected); }
                         }
                     }
@@ -752,8 +747,8 @@ export component WorkShelf inherits Rectangle {
                     }
                     Rectangle {x:0px;width:1px;background:#ffffff25;}
                     Rectangle {x:parent.width - 2px;width:2px;background:#00000044;}
-                    if hit.has-hover || root.cursor==parent.index: Rectangle {
-                        y:parent.height+3px;height:2px;background:Graphite.ink;
+                    if root.cursor==parent.index: Rectangle {
+                        border-width:1px;border-color:Graphite.ink;border-radius:parent.border-radius;
                     }
                 }
                 if root.physical && !root.spines: CaseFront {
@@ -767,9 +762,6 @@ export component WorkShelf inherits Rectangle {
                     color: hit.has-hover || root.cursor == parent.index ? Graphite.ink : Graphite.muted;
                     font-weight: hit.has-hover || root.cursor == parent.index ? 600 : 400;
                     wrap: char-wrap; horizontal-alignment: center; vertical-alignment: TextVerticalAlignment.top; overflow: elide;
-                }
-                if root.physical && !root.spines && root.cursor == index: Rectangle {
-                    y: root.cover-height + 54px; width: 16px; height: 2px; background: Graphite.accent;
                 }
                 if !root.physical: ShelfCover {
                     x: 0px; y: 0px; width: parent.width; height: root.cover-height;
@@ -850,13 +842,14 @@ export component WorkShelf inherits Rectangle {
             function set-level(value: int) {
                 root.set-view(root.view.mode,root.bookcase ? 17 - value : value);
             }
-            x: root.width - self.width - 148px; y: 44px; width: 300px;
-            private property <length> sort-y: self.grouping ? 150px : 82px;
-            height: self.sort-y + (root.compact ? 258px : 218px);
+            x: root.width - self.width - 128px; y: 46px; width: 320px;
+            private property <length> rate-y: self.grouping ? 150px : 82px;
+            private property <length> sort-y: self.rate-y + 98px;
+            height: root.inline-sort ? self.rate-y + 106px : self.sort-y + (root.compact ? 214px : 174px);
             background: Graphite.raised; border-radius: Graphite.dialog-radius;
             border-width: 1px; border-color: Graphite.strong;
             TouchArea { scroll-event(_) => { return accept; } }
-            if root.compact:Action {x:20px;y:parent.height - 46px;width:260px;height:32px;label:"쇼케이스";trigger=>{root.exhibit();}}
+            if root.compact:Action {filled:true;x:20px;y:parent.height - 46px;width:parent.width - 40px;height:32px;label:"쇼케이스";trigger=>{root.exhibit();}}
             Text { x: 20px; y: 16px; height: 20px; text: "배치"; font-size: Graphite.meta; color: Graphite.muted; vertical-alignment: center; }
             if root.spines: Rectangle {
                 x:20px;y:40px;width:260px;height:34px;
@@ -900,7 +893,7 @@ export component WorkShelf inherits Rectangle {
                     horizontal-alignment: right; vertical-alignment: center; font-size: Graphite.label; color: Graphite.ink; }
             }
             if self.grouping: Rectangle {
-                x:20px; y:82px; width:260px; height:60px;
+                x:20px; y:82px; width:280px; height:60px;
                 Text {x:0px;y:0px;height:20px;text:"묶기";color:Graphite.muted;font-size:Graphite.meta;vertical-alignment:center;}
                 SegmentTrack {
                     y:26px; framed:true;
@@ -908,7 +901,7 @@ export component WorkShelf inherits Rectangle {
                         root.category==3 ? ["안 묶음","연대","감독"] : ["안 묶음","배우"];
                     for name[i] in choices: Action {
                         private property <int> mode:i==0 ? 0 : root.category==2 ? i : root.category==3 ? i+2 : 5;
-                        width:254px / parent.choices.length;x:3px + i*self.width;y:3px;height:Graphite.tool-height;
+                        width:274px / parent.choices.length;x:3px + i*self.width;y:3px;height:Graphite.tool-height;
                         checkable:true;active:root.grouping==mode;label:name;busy:root.loading;
                         trigger=>{if !self.active {root.group-by(mode);}}
                         shortcut(e)=>{root.shortcut(e)}
@@ -916,31 +909,9 @@ export component WorkShelf inherits Rectangle {
                 }
             }
             Rectangle {
-                x:20px;y:options.sort-y;width:260px;height:100px;
-                Text {x:0px;y:0px;height:20px;text:"정렬";color:Graphite.muted;font-size:Graphite.meta;vertical-alignment:center;}
-                SegmentTrack {
-                    y:26px;framed:true;
-                    for name[i] in ["수정일",root.category==3 ? "개봉일" : "발매일","추가일","제목"]: Action {
-                        x:3px + i*63.5px;y:3px;width:63.5px;height:Graphite.tool-height;
-                        label:name;checkable:true;active:root.order.sort==i;busy:root.loading;
-                        trigger=>{if !self.active {root.arrange(i,i==3 || root.order.sort==3 ? false : root.order.reversed,root.order.rating);}}
-                        shortcut(e)=>{root.shortcut(e)}
-                    }
-                }
-                SegmentTrack {
-                    y:64px;framed:true;
-                    for name[i] in (root.order.sort==3 ? ["가나다순","역순"] : ["최신순","오래된순"]): Action {
-                        x:3px + i*127px;y:3px;width:127px;height:Graphite.tool-height;
-                        label:name;checkable:true;active:root.order.reversed==(i==1);busy:root.loading;
-                        trigger=>{if !self.active {root.arrange(root.order.sort,i==1,root.order.rating);}}
-                        shortcut(e)=>{root.shortcut(e)}
-                    }
-                }
-            }
-            Rectangle {
-                x:20px;y:options.sort-y + 110px;width:260px;height:90px;
+                x:20px;y:options.rate-y;width:260px;height:90px;
                 Text {x:0px;y:0px;height:28px;text:"내 별점";font-size:Graphite.meta;color:Graphite.muted;vertical-alignment:center;}
-                Text {x:62px;y:0px;height:28px;text:root.rating-label;font-size:Graphite.label;color:Graphite.ink;vertical-alignment:center;}
+                Text {x:62px;y:0px;height:28px;text:root.order.rating>0 ? root.rating-label : "";font-size:Graphite.label;color:Graphite.ink;vertical-alignment:center;}
                 Action {x:141px;width:57px;height:28px;y:0px;label:"전체";active:root.order.rating==0;checkable:true;
                     trigger=>{root.rate(0);}shortcut(e)=>{root.shortcut(e)}}
                 Action {x:200px;width:60px;height:28px;y:0px;label:"미평가";active:root.order.rating<0;checkable:true;
@@ -967,6 +938,38 @@ export component WorkShelf inherits Rectangle {
                         function adjust() {root.rate(clamp(round((self.mouse-x - 7px)/24.6px),0,10));}
                         pointer-event(e)=>{if e.kind==PointerEventKind.down && e.button==PointerEventButton.left {adjust();}}
                         moved=>{if self.pressed {adjust();}}
+                    }
+                }
+            }
+            if !root.inline-sort: Rectangle {
+                x:20px;y:options.sort-y;width:parent.width - 40px;height:158px;
+                Text {x:0px;y:0px;height:20px;text:"정렬";color:Graphite.muted;font-size:Graphite.meta;vertical-alignment:center;}
+                SegmentTrack {
+                    y:26px;framed:true;
+                    for name[i] in ["수정일",root.category==3 ? "개봉일" : "발매일","추가일","제목","평점"]: Action {
+                        x:3px + i*54.8px;y:3px;width:54.8px;height:Graphite.tool-height;
+                        label:name;checkable:true;active:root.order.sort==i;busy:root.loading;
+                        trigger=>{if !self.active {root.arrange(i,i>=3 || root.order.sort>=3 ? false : root.order.reversed,root.order.rating);}}
+                        shortcut(e)=>{root.shortcut(e)}
+                    }
+                }
+                SegmentTrack {
+                    y:64px;framed:true;
+                    for name[i] in (root.order.sort==3 ? ["가나다순","역순"] : root.order.sort==4 ? ["높은 순","낮은 순"] : ["최신순","오래된순"]): Action {
+                        x:3px + i*137px;y:3px;width:137px;height:Graphite.tool-height;
+                        label:name;checkable:true;active:root.order.reversed==(i==1);busy:root.loading;
+                        trigger=>{if !self.active {root.arrange(root.order.sort,i==1,root.order.rating);}}
+                        shortcut(e)=>{root.shortcut(e)}
+                    }
+                }
+                Text {x:0px;y:102px;height:20px;text:"상태";color:Graphite.muted;font-size:Graphite.meta;vertical-alignment:center;}
+                SegmentTrack {
+                    y:124px;framed:true;
+                    for name[i] in root.status-labels: Action {
+                        x:3px + i*self.width;y:3px;width:274px / root.status-labels.length;height:Graphite.tool-height;
+                        label:i==0 ? "전체" : name;checkable:true;active:root.status-index==i;busy:root.loading;
+                        trigger=>{root.status-index=i; root.apply-query();}
+                        shortcut(e)=>{root.shortcut(e)}
                     }
                 }
             }

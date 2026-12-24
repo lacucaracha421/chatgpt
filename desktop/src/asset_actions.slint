@@ -2,7 +2,7 @@ import { Palette, MatchRow } from "palette.slint";
 import { BusyDelay } from "busy.slint";
 import { SeriesHub } from "series.slint";
 import { Graphite } from "graphite.slint";
-import { ContextPanel, Action } from "controls.slint";
+import { ContextPanel, Action, TextField, Tick } from "controls.slint";
 
 export global AssetActions {
     in-out property <bool> busy;
@@ -59,28 +59,29 @@ export component AssetBar inherits Rectangle {
     height: 44px;
     TouchArea {}
     HorizontalLayout {
-        padding: 6px; spacing: 2px;
+        padding: 6px; spacing: 2px; alignment: center;
         Text {
             private property <bool> loaded: root.more && root.count == root.total;
             width: root.width < 470px ? 74px : 88px;
-            text: (loaded ? "불러온 항목\n" : "") + root.count + "개 선택"; color: Graphite.orange;
+            text: (loaded ? "불러온 항목\n" : "") + root.count + "개 선택"; color: Graphite.ink;
             accessible-label: (loaded ? "불러온 항목 " : "") + root.count + "개 선택";
             font-size: Graphite.label; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
         Rectangle {width: 1px; height: 18px; background: Graphite.border-hover;}
         for item in [
-            {key:"album-add",name:"앨범 추가",icon:"M2 6H14V14H2Z M3 4H13 M5 2H11"},
-            {key:"classify",name:"분류 관리",icon:"M5 5A3 3 0 1 1 11 5A3 3 0 1 1 5 5 M2 14Q3 8 8 9Q13 8 14 14"},
-            {key:"folder-move",name:"폴더 이동",icon:"M1 4V2H6L8 4H15V14H1Z M8 6V12 M5 9L8 12L11 9"},
-            {key:"view",name:"선택 감상",icon:"M1 8Q8 -2 15 8Q8 18 1 8Z M6 8A2 2 0 1 0 10 8A2 2 0 1 0 6 8"},
-            {key:"trash",name:"휴지통으로",icon:"M2 4H14 M6 2H10 M4 4L5 14H11L12 4 M7 6V12 M9 6V12"},
-            {key:"all",name:root.more ? "불러온 항목 선택" : "전체 선택",icon:"M2 2H14V14H2Z M4 8L7 11L12 5"},
-            {key:"clear",name:"선택 해제",icon:"M3 3L13 13 M3 13L13 3"}
+            {key:"album-add",name:"앨범 추가",short:"앨범",icon:"M2 6H14V14H2Z M3 4H13 M5 2H11"},
+            {key:"classify",name:"분류 관리",short:"분류",icon:"M5 5A3 3 0 1 1 11 5A3 3 0 1 1 5 5 M2 14Q3 8 8 9Q13 8 14 14"},
+            {key:"folder-move",name:"폴더 이동",short:"이동",icon:"M1 4V2H6L8 4H15V14H1Z M8 6V12 M5 9L8 12L11 9"},
+            {key:"view",name:"선택 감상",short:"감상",icon:"M1 8Q8 -2 15 8Q8 18 1 8Z M6 8A2 2 0 1 0 10 8A2 2 0 1 0 6 8"},
+            {key:"trash",name:"휴지통으로",short:"",icon:"M2 4H14 M6 2H10 M4 4L5 14H11L12 4 M7 6V12 M9 6V12"},
+            {key:"all",name:root.more ? "불러온 항목 선택" : "전체 선택",short:"",icon:"M2 2H14V14H2Z M4 8L7 11L12 5"},
+            {key:"clear",name:"선택 해제",short:"해제",icon:"M3 3L13 13 M3 13L13 3"}
         ]: Action {
             enabled: item.key=="view" || item.key=="all" || item.key=="clear" || (root.editable && (item.key!="classify" || root.count<=200));
-            min-width: 28px;
-            max-width: self.icon-only ? 36px : item.key=="album-add" ? 108px : 94px;
-            icon-only: root.width<464px || item.key=="trash" || item.key=="all";
-            label: item.name; icon: item.icon; destructive: item.key=="trash"; active: item.key=="all" && root.count==root.total;
+            // Whole labels, then text without icons, then icons. A label is never cut.
+            width: self.icon-only ? 34px : self.text-width;
+            icon-only: root.width < 440px || item.short == "";
+            accessible-label: item.name;
+            label: root.width < 660px ? item.short : item.name; icon: self.icon-only || root.width >= 560px ? item.icon : ""; destructive: item.key=="trash"; active: item.key=="all" && root.count==root.total;
             trigger => {
                 if item.key == "album-add" {
                     AssetActions.anchor-x = self.absolute-position.x;
@@ -265,43 +266,11 @@ component QuickAlbumMenu inherits Rectangle {
             trigger => { root.dismiss-menu(); }
             shortcut(e) => { root.handle(e) }
         }
-        Rectangle {
-            x: 10px; y: 36px; height: 32px; width: parent.width - 20px;
-            background: Graphite.surface; border-radius: Graphite.control-radius;
-            border-color: query.has-focus ? Graphite.focus : Graphite.border; border-width: 1px;
-            Path {
-                x: 9px; width: 13px; height: 13px; viewbox-width: 16; viewbox-height: 16;
-                stroke: Graphite.muted; stroke-width: 1.4px; fill: transparent;
-                commands: "M11 6.5 A4.5 4.5 0 1 0 2 6.5 A4.5 4.5 0 1 0 11 6.5 M10 10L14.5 14.5";
-            }
-            if query.text == "": Text {
-                x: 28px; width: parent.width - 36px; text: "앨범 검색 또는 새 앨범";
-                color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
-            }
-            query := TextInput {
-                x: 28px; width: parent.width - 54px; single-line: true; enabled: !AssetActions.saving;
-                accessible-label: "앨범 검색 또는 새 앨범";
-                text <=> AssetActions.query; color: Graphite.ink; font-size: Graphite.label; vertical-alignment: center;
-                selection-foreground-color: Graphite.on-accent; selection-background-color: Graphite.accent;
-                edited => { root.scroll = 0px; root.cursor = -1; AssetActions.filter(self.text); }
-                key-pressed(e) => {
-                    if self.preedit-text != "" && (e.text == Key.Return || e.text == Key.Escape) { return accept; }
-                    return root.handle(e);
-                }
-            }
-            if query.text != "": Action {
-                x: parent.width - 25px; y: 4px; width: 22px; height: 22px;
-                icon-only: true; label: "검색 지우기"; icon: "M4 4L12 12M12 4L4 12";
-                enabled: !AssetActions.saving;
-                trigger => {
-                    AssetActions.query = "";
-                    root.scroll = 0px;
-                    root.cursor = -1;
-                    AssetActions.filter("");
-                    query.focus();
-                }
-                shortcut(e) => { root.handle(e) }
-            }
+        query := TextField {
+            x: 10px; y: 36px; width: parent.width - 20px; search: true; enabled: !AssetActions.saving;
+            hint: "앨범 검색 또는 새 앨범"; text <=> AssetActions.query;
+            edited => { root.scroll = 0px; root.cursor = -1; AssetActions.filter(self.text); }
+            shortcut(e) => { root.handle(e) }
         }
         list := Rectangle {
             x: 6px; y: 74px; width: parent.width - 12px; height: root.list-h; clip: true;
@@ -410,23 +379,12 @@ component AssetModal inherits Rectangle {
                 AssetActions.op=="trash" ? "를 휴지통으로 옮깁니다." :
                 AssetActions.op=="album-remove" ? "를 이 앨범에서 뺍니다. 원본은 유지됩니다." : "");
         }
-        Rectangle {
-            visible:AssetActions.picking;
-            x:20px; y:80px; height:36px; width:parent.width - 40px;
-            background:Graphite.bg; border-radius:Graphite.control-radius;
-            border-color:query.has-focus ? Graphite.border-hover : Graphite.strong; border-width:1px;
-            Text {visible:query.text==""; x:12px; text:"검색"; color:Graphite.muted; vertical-alignment:center;}
-            query := TextInput {
-                x:12px; width:parent.width - 24px; single-line:true; enabled:AssetActions.picking && !AssetActions.saving;
-                accessible-label:AssetActions.heading + " 검색";
-                text <=> AssetActions.query; color:Graphite.ink; vertical-alignment:center;
-                selection-foreground-color:Graphite.on-accent; selection-background-color:Graphite.accent;
-                edited => {root.scroll=0px; AssetActions.filter(self.text); root.cursor=-1;}
-                key-pressed(e) => {
-                    if self.preedit-text!="" && (e.text==Key.Return || e.text==Key.Escape) {return accept;}
-                    return root.handle(e);
-                }
-            }
+        query := TextField {
+            visible:AssetActions.picking; search:true;
+            x:20px; y:82px; width:parent.width - 40px; enabled:AssetActions.picking && !AssetActions.saving;
+            hint:"검색"; name:AssetActions.heading + " 검색"; text <=> AssetActions.query;
+            edited => {root.scroll=0px; AssetActions.filter(self.text); root.cursor=-1;}
+            shortcut(e) => {root.handle(e)}
         }
         list := Rectangle {
             visible:AssetActions.picking; clip:true;
@@ -453,7 +411,7 @@ component AssetModal inherits Rectangle {
                     text:parent.new-entry ? "+  새 작가로 지정 · " + AssetActions.query : parent.idx<AssetActions.names.length ? AssetActions.names[parent.idx] : "";
                 }
                 if checked: Path {x:parent.width - 24px; width:14px; height:14px; viewbox-width:16; viewbox-height:16;
-                    commands:"M2 8L6 12L14 4"; stroke:Graphite.orange; stroke-width:1.6px; fill:transparent;}
+                    commands:"M2 8L6 12L14 4"; stroke:Graphite.ink; stroke-width:1.6px; fill:transparent;}
                 hit := TouchArea {
                     enabled:!AssetActions.busy; mouse-cursor:pointer;
                     clicked => {root.cursor = -1; query.focus(); AssetActions.choose(parent.idx);}
@@ -470,10 +428,10 @@ component AssetModal inherits Rectangle {
             color:AssetActions.problem != "" ? Graphite.danger : Graphite.secondary;
             vertical-alignment:center; font-size:Graphite.label; overflow:elide;
         }
-        Action {x:parent.width - 198px; y:parent.height - 52px; width:58px; height:34px;
+        Action {filled:true;x:parent.width - 198px; y:parent.height - 51px; width:58px; height:Graphite.row-height;
             label:"취소"; enabled:!AssetActions.saving; trigger => {AssetActions.cancel();} shortcut(e) => {root.handle(e)}}
-        Action {x:parent.width - 134px; y:parent.height - 52px; width:118px; height:34px;
-            label:save-progress.shown && AssetActions.saving ? "저장 중…" : AssetActions.heading; active:true; enabled:root.can-save;
+        Action {x:parent.width - 134px; y:parent.height - 51px; width:118px; height:Graphite.row-height;
+            label:save-progress.shown && AssetActions.saving ? "저장 중…" : AssetActions.heading; primary:true; enabled:root.can-save;
             trigger => {AssetActions.submit();} shortcut(e) => {root.handle(e)}}
     }
     if AssetActions.op=="folder-move": Palette {

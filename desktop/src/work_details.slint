@@ -336,7 +336,7 @@ export component WorkDetails inherits Rectangle {
             y: 0px; height: root.bar-height;
             WindowMoveArea { x: 0px; y: 0px; width: parent.width - (root.book ? 508px : 448px); height: parent.height; }
             Action {
-                x: 16px; width: 36px; height: 36px;
+                x: 18px; width: 32px; height: Graphite.row-height;
                 label: root.info.kind=="AV" ? "뒤로" : "목록으로"; icon-only: true; icon: "M8 2L2 8L8 14M2 8H15";
                 trigger => {root.dismiss();} shortcut(e) => {root.key(e.text)}
             }
@@ -365,7 +365,7 @@ export component WorkDetails inherits Rectangle {
                 trigger => {root.front();} shortcut(e) => {root.key(e.text)}
             }
             Action {
-                x: parent.width - 296px; width: 36px; height: 36px;
+                x: parent.width - 294px; width: 32px; height: Graphite.row-height;
                 enabled: root.has-cover || root.loading; busy: !root.has-cover;
                 label: "표지 확대"; icon-only: true; icon: "M11.5 6.5A5 5 0 1 0 1.5 6.5A5 5 0 1 0 11.5 6.5M10 10L15 15M4 6.5H9M6.5 4V9";
                 trigger => {root.enlarge();} shortcut(e) => {root.key(e.text)}
@@ -380,12 +380,12 @@ export component WorkDetails inherits Rectangle {
                 trigger => {root.studio = i == 0;} shortcut(e) => {root.key(e.text)}
             }
             Action {
-                x: parent.width - 92px; width: 36px; height: 36px;
+                x: parent.width - 90px; width: 32px; height: Graphite.row-height;
                 label: "집중 감상"; icon-only: true; icon: "M2 6V2H6 M10 2H14V6 M14 10V14H10 M6 14H2V10";
                 trigger => {root.focused = true;} shortcut(e) => {root.key(e.text)}
             }
             Action {
-                x: parent.width - 52px; width: 36px; height: 36px;
+                x: parent.width - 50px; width: 32px; height: Graphite.row-height;
                 label: "작품 정보"; icon-only: true; checkable: true; active: root.info-open;
                 icon: "M15 8A7 7 0 1 0 1 8A7 7 0 1 0 15 8M8 4V5 M7 7H8V12";
                 trigger => {root.info-open = !root.info-open;} shortcut(e) => {root.key(e.text)}
@@ -534,7 +534,7 @@ export component WorkDetails inherits Rectangle {
                 shortcut(e) => {root.key(e.text)}
             }
             if root.focused: Action {
-                x: parent.width - 48px; y: 12px; width: 36px; height: 36px; background: Graphite.panel;
+                x: parent.width - 46px; y: 14px; width: 32px; height: Graphite.row-height; background: Graphite.panel;
                 label: "집중 감상 종료"; icon-only: true; icon: "M1 5H5V1 M11 1V5H15 M15 11H11V15 M5 15V11H1";
                 trigger => {root.focused = false;} shortcut(e) => {root.key(e.text)}
             }
@@ -593,7 +593,7 @@ export component WorkDetails inherits Rectangle {
             Rectangle {x: 0px; width: 1px; background: Graphite.border;}
             Rectangle {y: 0px; height: 1px; background: Graphite.border;}
             Action {
-                x: root.volume-bar ? parent.width - 200px : 10px; y: 7px; width: root.volume-bar ? 184px : parent.width - 20px; height: 30px;
+                x: root.volume-bar ? parent.width - 200px : 10px; y: 6px; width: root.volume-bar ? 184px : parent.width - 20px; height: Graphite.row-height;
                 label: root.book ? root.shelf-open ? "권별 선반 숨기기" : "권별 선반 보기" : root.shelf-open ? "작품 선반 숨기기" : "작품 선반 보기";
                 icon: "M2 2H6V14H2Z M6 2H10V14H6 M11 3L14 2L16 13L13 14Z";
                 checkable: true; active: root.shelf-open;
@@ -682,7 +682,7 @@ export component WorkDetails inherits Rectangle {
                                 horizontal-alignment: center; vertical-alignment: center;
                             }
                             for name[i] in ["이전 권", "다음 권"]: Action {
-                                x: i == 0 ? 4px : parent.width - 34px; y: 4px; width: 30px; height: 30px;
+                                x: (i == 0 ? 4px : parent.width - 34px) - 1px; y: 3px; width: 32px; height: Graphite.row-height;
                                 label: name; icon-only: true;
                                 icon: i == 0 ? "M11 3L6 8L11 13" : "M5 3L10 8L5 13";
                                 enabled: !root.loading && (i == 0 ? root.info.volume-index > root.begin : root.info.volume-index + 1 < root.end);
@@ -835,7 +835,7 @@ export component WorkDetails inherits Rectangle {
                         }
                         for i in (root.more ? root.info.dates.length : min(3, root.info.dates.length)): Action {
                             private property <ReleaseRow> entry: root.info.dates[i];
-                            height: 30px; label: entry.date + " " + entry.detail + " 발매일로 이동"; icon-only: true;
+                            height: Graphite.row-height; label: entry.date + " " + entry.detail + " 발매일로 이동"; icon-only: true;
                             trigger => { root.choose(entry.date); } shortcut(e) => { root.key(e.text) }
                             Text { x: 6px; width: 82px; text: parent.entry.date; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; }
                             Text {
@@ -895,7 +895,8 @@ export component WorkDetails inherits Rectangle {
                     if root.info.kind == "AV" && Av.work != "": VerticalLayout {
                         spacing: 4px;
                         Action {
-                            height: 36px; label: Av.related-open ? "관련 작품 접기" : "관련 작품";
+                            filled: true;
+                            height: Graphite.row-height; label: Av.related-open ? "관련 작품 접기" : "관련 작품";
                             icon: Av.related-open ? "M3 10L8 5L13 10" : "M3 6L8 11L13 6";
                             trigger => { Av.related-open = !Av.related-open; if Av.related-open && !Av.related-ready && !Av.related-loading { Av.load-links(); } }
                             shortcut(e) => { root.key(e.text) }
@@ -1005,7 +1006,7 @@ export component WorkDetails inherits Rectangle {
             clicked => { if root.zoom == 1 {root.close-cover();} }
         }
         Action {
-            x: parent.width - 58px; y: 18px; width: 40px; height: 40px;
+            x: parent.width - 54px; y: 22px; width: 32px; height: Graphite.row-height;
             label: "표지 닫기"; icon-only: true; icon: root.close-icon;
             background: Graphite.panel; trigger => {root.close-cover();} shortcut(e) => {root.key(e.text)}
         }

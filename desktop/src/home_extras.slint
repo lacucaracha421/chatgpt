@@ -26,7 +26,7 @@ export component TaskPanel inherits Rectangle {
         }
         Action {
             x: parent.width - 86px; y: parent.height - 52px; height: 32px; width: 64px;
-            label: "닫기"; active: true; trigger => {root.dismiss();}
+            label: "닫기"; filled: true; trigger => {root.dismiss();}
             shortcut(e) => {
                 if e.text == Key.Escape {root.dismiss();return accept;}
                 if e.text == Key.F8 {root.privacy();return accept;}
@@ -166,14 +166,14 @@ export component PickPanel inherits Rectangle {
                         text: card.detail; color: Graphite.muted; font-size: Graphite.label; overflow: elide; }
                 }
                 if card.pages>0: Action {
-                    x:0px;y:parent.height - 36px;height:34px;width:parent.width*0.46;
-                    label:card.last-page>0?card.last-page+"쪽부터":"바로 읽기";busy:root.loading;active:true;
+                    x:0px;y:parent.height - 35px;height:Graphite.row-height;width:parent.width*0.46;
+                    label:card.last-page>0?card.last-page+"쪽부터":"바로 읽기";busy:root.loading;filled:true;
                     trigger=>{root.read-book(card.id);} shortcut(e)=>{root.key(e)}
                 }
                 for caption[j] in ["다시 뽑기","추천 제외"]: Action {
                     x:card.pages>0?parent.width*(j==0?0.46:0.80):j==0?0px:parent.width*0.44;
                     width:card.pages>0?parent.width*(j==0?0.34:0.20):j==0?parent.width*0.44:parent.width*0.56;
-                    y:parent.height - 36px;height:34px;label:caption;busy:root.loading;
+                    y:parent.height - 35px;height:Graphite.row-height;label:caption;busy:root.loading;
                     accessible-label:j==1?"추천에서 영구 제외":caption;
                     trigger=>{root.swap(i,j==1);} shortcut(e)=>{root.key(e)}
                 }
@@ -196,7 +196,7 @@ export component PickPanel inherits Rectangle {
                 Text { y: name.y + name.height + 20px; width: parent.width; height: 24px; text: root.current.detail;
                     color: Graphite.secondary; font-size: Graphite.body; overflow: elide; }
                 if root.current.pages>0: Action {
-                    x:0px;y:parent.height - 44px;width:168px;height:40px;active:true;
+                    x:0px;y:parent.height - 40px;width:168px;height:Graphite.row-height;primary:true;
                     label:root.current.last-page>0?root.current.last-page+"쪽부터 계속 읽기":"바로 읽기   Enter";
                     trigger=>{root.read-book(root.current.id);}shortcut(e)=>{root.key(e)}
                 }
@@ -232,14 +232,14 @@ export component PickPanel inherits Rectangle {
             }
         }
         if root.playing: Action {
-            x: parent.width - 232px; width: 96px; height: 34px;
+            x: parent.width - 232px; width: 96px; height: Graphite.row-height;
             label: root.paused ? "재생" : "일시 정지"; trigger => {root.paused = !root.paused;} shortcut(e) => {root.key(e)}
         }
         if root.playing && root.has-sound: Action {
-            x: parent.width - 336px; width: 96px; height: 34px;
+            x: parent.width - 336px; width: 96px; height: Graphite.row-height;
             label: root.sound ? "소리 끄기" : "소리 켜기"; trigger => {root.sound = !root.sound;} shortcut(e) => {root.key(e)}
         }
-        Action { x: parent.width - 128px; width: 108px; height: 34px; active: true; busy: root.loading;
+        Action { x: parent.width - 128px; width: 108px; height: Graphite.row-height; primary: true; busy: root.loading;
             label: root.mode == 0 ? "다시 뽑기   →" : "다음 픽   →"; trigger => {root.reset-detail();root.draw(root.threshold);} shortcut(e) => {root.key(e)} }
     }
 }

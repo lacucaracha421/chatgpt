@@ -1,4 +1,4 @@
-import { Action } from "controls.slint";
+import { Action, TextField } from "controls.slint";
 import { Graphite, SegmentTrack } from "graphite.slint";
 import { Board } from "board_state.slint";
 
@@ -46,10 +46,10 @@ export component LinkShelf inherits Rectangle {
     background:Graphite.bg;
     clip:true;
     WindowMoveArea { x:0px;y:0px;width:root.width - 108px;height:Graphite.title-height; }
-    Button {x:12px;y:10px;width:56px;label:"뒤로";trigger=>{Board.back();}}
+    Button {x:12px;y:12px;width:28px;height:Graphite.tool-height;label:"뒤로";icon-only:true;icon:"M7 2L1 8L7 14 M1 8H15";trigger=>{Board.back();}}
     Text {
-        x:84px;y:0px;height:Graphite.title-height;text:"링크 보관";
-        font-size:Graphite.heading;font-weight:600;color:Graphite.ink;vertical-alignment:center;
+        x:48px;y:0px;height:Graphite.title-height;text:"링크 보관";
+        font-size:Graphite.heading;font-weight:650;color:Graphite.ink;vertical-alignment:center;
     }
     if LinkVault.editable: Caption {
         x:180px; y:8px; width:164px; height:36px;
@@ -65,25 +65,16 @@ export component LinkShelf inherits Rectangle {
         y:Graphite.title-height + 16px;
         width:min(960px,root.width - 44px);
         height:root.height - self.y - 8px;
-        address := Rectangle {
-            x:0px;y:0px;width:parent.width - 166px;height:36px;
-            border-width:1px;border-color:field.has-focus ? Graphite.border-hover : Graphite.border;
-            border-radius:Graphite.control-radius;background:Graphite.surface;
-            if LinkVault.draft=="" && !field.has-focus: Caption {
-                x:12px;text:"웹 주소 입력 또는 붙여넣기";font-size:Graphite.label;
-            }
-            field := TextInput {
-                x:12px;width:parent.width - 24px;single-line:true;text <=> LinkVault.draft;
-                read-only:!LinkVault.editable || Board.busy;
-                color:Graphite.ink;font-size:Graphite.body;vertical-alignment:center;
-                accessible-label:"웹 주소";
-                key-pressed(e)=>{LinkVault.key(e)}
-                accepted=>{LinkVault.act("add",self.text);}
-            }
+        address := TextField {
+            x:0px;y:2px;width:parent.width - 166px;
+            hint:"웹 주소 입력 또는 붙여넣기";name:"웹 주소";text <=> LinkVault.draft;
+            read-only:!LinkVault.editable || Board.busy;
+            shortcut(e)=>{LinkVault.key(e)}
+            accepted=>{LinkVault.act("add",self.text);}
         }
         Button {x:address.width + 6px;y:2px;width:88px;label:"붙여넣기";enabled:LinkVault.editable;
             trigger=>{LinkVault.act("paste","");}}
-        Button {x:parent.width - 66px;y:2px;width:66px;label:"저장";active:true;
+        Button {x:parent.width - 66px;y:2px;width:66px;label:"저장";primary:true;
             enabled:LinkVault.editable && LinkVault.draft!="";trigger=>{LinkVault.act("add",LinkVault.draft);}}
         SegmentTrack {
             x: 0px; y: 49px; width: 222px; height: 34px; framed: true;

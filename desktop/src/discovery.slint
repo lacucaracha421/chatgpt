@@ -1,6 +1,6 @@
 import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
-import { Action } from "controls.slint";
+import { Action, TextField, Tick } from "controls.slint";
 import { ListView } from "std-widgets.slint";
 
 export struct DiscoveryTile { index:int, title:string, caption:string, photo:image, selected:bool, disabled:bool }
@@ -77,7 +77,7 @@ component Shot inherits Rectangle {
     in property <bool> peer;
     border-radius:Graphite.control-radius;clip:true;
     border-width:2px;
-    border-color:item.selected?Graphite.ochre:hit.has-hover?Graphite.secondary:Graphite.border;
+    border-color:item.selected?Graphite.accent:hit.has-hover?Graphite.secondary:Graphite.border;
     background:Graphite.bg;
     opacity:item.disabled?0.5:1;
     Image {x:3px;y:3px;width:parent.width - 6px;height:parent.height - 6px;source:root.item.photo;image-fit:contain;opacity:root.peer || root.item.selected ? 1 : 0.35;}
@@ -85,10 +85,7 @@ component Shot inherits Rectangle {
         x:3px;y:parent.height - 26px;height:23px;width:parent.width - 6px;background:Graphite.overlay(#131315dc);
         Copy {text:root.item.caption;horizontal-alignment:center;color:Graphite.ink;}
     }
-    if root.item.selected:Rectangle {
-        x:8px;y:8px;width:22px;height:22px;border-radius:Graphite.control-radius;background:Graphite.ochre;
-        Path {width:16px;height:16px;viewbox-width:16;viewbox-height:16;stroke:Graphite.bg;stroke-width:2px;fill:transparent;commands:"M2 8L6 12L14 4";}
-    }
+    if root.item.selected:Tick {x:8px;y:8px;checked:true;media:true;}
     hit:=TouchArea {enabled:!root.item.disabled && !Discovery.saving;mouse-cursor:pointer;clicked=>{Discovery.run(root.peer?"peers":"photo",root.item.index);}}
     if !peer:Tool {x:parent.width - 40px;y:8px;width:32px;label:"이미지 확대";icon-only:true;icon:"M10 10L15 15 M1 6A5 5 0 1 1 11 6A5 5 0 1 1 1 6 M3 6H9 M6 3V9";active:true;op:"zoom";pos:root.item.index;}
 }
@@ -143,14 +140,11 @@ export component DiscoveryBody inherits Rectangle {
         Rectangle {y:parent.height - 46px;height:1px;background:Graphite.border;}
         HorizontalLayout {height:36px;y:parent.height - 38px;spacing:12px;
             Tool {label:Discovery.target;op:"targets";active:Discovery.existing;}
-            if !Discovery.existing:Rectangle {height:32px;background:Graphite.bg;border-radius:Graphite.control-radius;
-                border-width:1px;border-color:name-input.has-focus ? Graphite.focus : Graphite.strong;
-                name-input:=TextInput {x:8px;width:parent.width - 16px;text<=>Discovery.name;single-line:true;enabled:!Discovery.saving;color:Graphite.ink;
-                    edited=>{Discovery.run("edit",0);}accessible-label:"캐릭터 이름";vertical-alignment:center;key-pressed(e)=>{root.shortcut(e)}}
-                if Discovery.name=="":Copy {x:8px;text:"이름 입력";color:Graphite.muted;}
+            if !Discovery.existing:TextField {hint:"캐릭터 이름";text<=>Discovery.name;enabled:!Discovery.saving;
+                edited=>{Discovery.run("edit",0);}shortcut(e)=>{root.shortcut(e)}
             }
             if !Discovery.existing:Tool {label:Discovery.folder;op:"folders";}
-            Tool {active:true;label:save-progress.shown && Discovery.saving?"등록 중…":Discovery.count+(Discovery.existing?"장 추가":"장으로 등록");op:"register";enabled:Discovery.valid&&(Discovery.existing||Discovery.name!="");}
+            Tool {primary:true;label:save-progress.shown && Discovery.saving?"등록 중…":Discovery.count+(Discovery.existing?"장 추가":"장으로 등록");op:"register";enabled:Discovery.valid&&(Discovery.existing||Discovery.name!="");}
         }
     }
 }
@@ -164,7 +158,7 @@ export component DiscoveryOverlay inherits Rectangle {
             width:min(parent.width - 64px,480px);height:min(parent.height - 104px,540px);background:Graphite.panel;border-radius:Graphite.dialog-radius;
             TouchArea {}
             Copy {x:16px;y:4px;height:48px;text:Discovery.picker=="folders"?"그룹":"등록 대상";font-weight:600;}
-            Tool {x:parent.width - 78px;y:12px;width:64px;label:"닫기";op:"back";}
+            Tool {filled:true;x:parent.width - 78px;y:12px;width:64px;label:"닫기";op:"back";}
             ListView {x:12px;y:54px;width:parent.width - 24px;height:parent.height - 68px;
                 for v[i] in Discovery.options:Tool {width:parent.width;label:v;pos:i;op:"pick";}
             }

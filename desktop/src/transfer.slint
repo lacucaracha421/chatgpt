@@ -143,12 +143,14 @@ component TransferDialog inherits Rectangle {
             wrap: word-wrap; font-size: root.importing ? Graphite.label : Graphite.meta; color: Graphite.danger;
         }
         preview := Action {
+            filled: true;
             visible: root.can-preview; enabled: root.can-preview; busy: root.busy;
             x: 16px; y: submit.y; width: 90px; height: submit.height;
             label: "미리보기"; trigger => { Transfer.preview(); }
             shortcut(e) => { root.handle(e, 0) }
         }
         cancel := Action {
+            filled:true;
             busy: Transfer.saving;
             x: submit.x - (root.importing ? 76px : 66px); y: submit.y;
             width: root.importing ? 68px : 60px; height: submit.height;
@@ -156,7 +158,7 @@ component TransferDialog inherits Rectangle {
             shortcut(e) => { root.handle(e, 1) }
         }
         submit := Action {
-            busy: root.busy; active: true;
+            busy: root.busy; primary: true;
             x: parent.width - self.width - (root.importing ? 18px : 12px);
             y: parent.height - (root.importing ? 50px : 42px);
             width: root.importing ? 96px : 72px;
@@ -211,6 +213,7 @@ component ImportResults inherits Rectangle {
                     color: parent.failed ? Graphite.danger : Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
                 }
                 Action {
+                    filled: true;
                     x: parent.width - self.width; y: 14px; width: 124px; height: Graphite.row-height;
                     label: parent.failed ? "다시 시도" : "기존 에셋 열기"; busy: Transfer.saving;
                     trigger => {
@@ -226,18 +229,20 @@ component ImportResults inherits Rectangle {
             text: Transfer.problem; font-size: Graphite.meta; vertical-alignment: center; overflow: elide;
         }
         if Transfer.failures.length > 1: Action {
+            filled: true;
             x: 14px; y: parent.height - 50px; width: 156px; height: Graphite.row-height; busy: Transfer.saving;
             label: "실패 " + Transfer.failures.length + "개 다시 시도"; trigger => { Transfer.retry(-1); }
             shortcut(e) => { root.key(e) }
         }
         if Transfer.review-count > 0: Action {
+            filled: true;
             x: Transfer.failures.length > 1 ? 176px : 14px; y: parent.height - 50px; width: 128px; height: Graphite.row-height;
             label: "검토 대기 열기"; busy: Transfer.saving; trigger => { Transfer.result-action(-1); }
             shortcut(e) => { root.key(e) }
         }
         close := Action {
             x: parent.width - self.width - 18px; y: parent.height - 50px; width: 84px; height: Graphite.row-height;
-            busy: Transfer.saving; active: true; label: "닫기"; trigger => { Transfer.cancel(); }
+            busy: Transfer.saving; filled: true; label: "닫기"; trigger => { Transfer.cancel(); }
             shortcut(e) => { root.key(e) }
         }
     }

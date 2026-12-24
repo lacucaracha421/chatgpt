@@ -287,7 +287,7 @@ export component MangaReader inherits TouchArea {
     }
     for failed[i] in [Comics.page-failed,Comics.second-failed]: Action {
         visible:failed; x:(i == 0 ? one.x + one.width/2 : two.x + two.width/2) - 54px; y:parent.height/2 + 8px;
-        width:108px; height:32px; label:"다시 시도"; active:true; busy:Comics.reading; trigger=>{Comics.read(Comics.page);}
+        width:108px; height:32px; label:"다시 시도"; filled:true; busy:Comics.reading; trigger=>{Comics.read(Comics.page);}
     }
     if Comics.notice != "": Text {y:parent.height - 106px; height:30px; text:Comics.notice; color:Graphite.ink; horizontal-alignment:center;}
 

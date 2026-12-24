@@ -251,7 +251,7 @@ the resume card above the grid or the page number in the popup to continue.
 The grid shows up to four recent editions present on the current results
 page. These shortcuts clear when leaving Manga or entering privacy mode.
 Escape, the close button or a click outside returns to the same position.
-Choose 중복 후보 검토 in an editable catalog to compare two editions,
+Choose 보기 → 중복 후보 검토 in an editable catalog to compare two editions,
 confirm a link, exclude a false match or separate a confirmed pair.
 This view includes hidden titles and shows prior decisions. Saving a
 decision revalidates the displayed evidence and updates the catalog grid.
@@ -282,8 +282,8 @@ In an interactive library with `--edit-manga`, the PC checks the installed
 catalog's automatic update schedule at startup and once a minute. In
 설정 → 망가, toggle 자동 갱신 and choose a 1, 6 or 24 hour interval.
 Both languages use the same setting as the Tauri app. The updater uses
-the configured server and saved credentials. **한·일 갱신** beside catalog
-search requests both Korean and Japanese immediately, regardless of the
+the configured server and saved credentials. **한·일 갱신** in the title
+bar requests both Korean and Japanese immediately, regardless of the
 selected language or automatic schedule. Hover over the button to see the
 last result in this session. Reading continues while updates run.
 
@@ -295,20 +295,20 @@ These controls require `--edit-manga`.
 
 In 설정 → 망가 → 숨김 관리, hide categories or block individual tags by
 namespace and value. Right-click a detail tag to toggle its block.
-숨김 포함 also lists hidden editions for this visit. Leaving the manga
+보기 holds the catalog language and 숨김 포함, which also lists hidden editions for this visit. Leaving the manga
 workspace or entering privacy mode resets this temporary view.
 
 With `--edit-manga`, choose this PC's 망가 폴더 under 설정 → 라이브러리.
 A path from a different machine is informational. The folder selection and
 the scan are separate actions. In 망가 → 로컬 use 폴더 스캔 to index folders,
-썸네일 갱신 to refresh all covers, or the refresh icon on one cover to
+보기 → 썸네일 갱신 to refresh all covers, or the refresh icon on one cover to
 update only that title. A failed refresh can be retried from its status row.
-폴더 정리 checks for missing folders. Select the entries to remove and
+보기 → 폴더 정리 checks for missing folders. Select the entries to remove and
 choose 백업 후 정리. The service rechecks the folder identity and missing
 entries and takes a verified snapshot before removing local metadata.
 It preserves files and catalog bookmarks.
 
-Under 로컬 → 북마크 복구, compare local titles with the installed catalog.
+Under 로컬 → 보기 → 북마크 복구, compare local titles with the installed catalog.
 Register exact matches in one confirmed batch, including titles that are
 already bookmarked. Choose a historical successor or a suggested work
 individually. Linked entries leave the local list and stay out on rescan.
@@ -582,7 +582,7 @@ Use two to eight columns.
 The PC saves these three preferences separately from the asset grid.
 With multiple connected folders, 전체 서고 opens a combined listing.
 Folder cards show up to five previews and separate image and video counts
-including subfolders. Use 컴팩트 to reduce the space taken by folders or
+including subfolders. Under 보기, use 컴팩트 to reduce the space taken by folders or
 접기 to hide the cards. Popular tag shortcuts below the cards include
 library-wide counts. Use 태그 for the full list and 모든 태그 to clear the filter.
 
@@ -640,14 +640,15 @@ session. In 보기, adjust the row size from 5 to 12, group
 games by device or year, films by decade or director, and AV by performer.
 Use the group shortcuts above the shelf to jump to the first work in a
 group. Press Ctrl+Q, Ctrl+F or / to filter the current category in the
-search palette. Use 보기 for sorting.
+search palette. Sort, its direction and status are in the title bar. A narrow
+window moves them into 보기.
 In the viewer, use the face buttons below a rotatable cover to
 see the front, spine or back, or drag the cover to turn it freely.
 Opening manga from the shelf shows the volume strip by default. Use
 권별 선반 숨기기 to give the cover more room.
 When several performers share a work, it appears under each name but counts
-once in the total. Sort by edit time, release date, date added or title.
-Choose either direction. Missing release dates sort last. Drag 내 별점 to
+once in the total. Sort by edit time, release date, date added, title or rating.
+Choose either direction. Missing release dates sort last. Drag 보기 → 내 별점 to
 match a half-star score exactly, select 미평가 for unrated works, or choose
 전체 to clear the filter. The view settings stay with each type for the session. Films use flat posters. AV has a
 separate shelf and stays out of Home and general search.
@@ -898,7 +899,7 @@ Use an album arrow to fold its children. The overview and search still show
 matching children. The pilot stores them under the user's configuration
 directory in `com.lakomics.desktop/native-asset-view-v1.json`. Choose
 라이트 모드 or 다크 모드 under 설정 → 화면. The default theme is dark.
-Enable 다음 실행에도 모드 유지 under 자주 쓰는 것 to restore the privacy
+Enable 다음 실행에도 모드 유지 under 설정 → 시스템 to restore the privacy
 and rating filters before the first library frame. Turning it off omits
 both flags from the next save. Search text stays local to the session.
 
@@ -960,9 +961,9 @@ original desktop app can publish its own locally stored order again.
 - Small date groups share a row when they fit in either layout. Each
   date keeps its own heading. The footer centers the total matching the
   current view across all batches. F5 refreshes the loaded range and counts.
-- 보기 switches between masonry and equal-height rows and offers date,
-  likes and random order, aspect and video duration filters, date headings,
-  privacy, the general rating filter and favorites. Choose a duration to
+- 필터 offers date, likes and random order, aspect and video duration
+  filters, privacy, the general rating filter and favorites. 설정 → 화면
+  holds masonry or equal-height rows, the column count and date headings. Choose a duration to
   show only matching videos. The image tab suspends that condition.
   The filter chip clears both aspect and duration.
   Likes and random order suppress date breaks. A session keeps its random
@@ -1342,7 +1343,7 @@ creator fields changed while the form was open, reopen it before saving.
   미리보기 for per-character counts. 적용 adds those recommendations to
   확인 only if the preview is still current.
   Favorite covers are excluded. All ratings are visible on startup.
-  Enable NSFW 필터 in 보기 to limit Assets to general-rated images. This
+  Enable NSFW 필터 in 필터 to limit Assets to general-rated images. This
   excludes unrated media and videos. Home calendar dates still open images.
 - On Windows, hover over a video for 160 ms for muted playback in the
   tile. Moving away, scrolling or pressing Escape ends the preview.

@@ -161,7 +161,7 @@ export component AlbumPanel inherits Rectangle {
             font-size: Graphite.body; horizontal-alignment: center; vertical-alignment: center;
         }
         if root.origin != "" && !root.loading: Action {
-            y: 136px; width: 148px; height: 36px; active: true;
+            y: 138px; width: 148px; height: Graphite.row-height; filled: true;
             label: root.error != "" ? "다시 시도" : root.connected ? "새로고침" : Packs.wanted ? "카드팩 확인" : "앨범 불러오기";
             trigger => {
                 if !root.connected && Packs.wanted { Packs.act("list",""); }
@@ -216,7 +216,7 @@ export component AlbumPanel inherits Rectangle {
             Info {x:0px;y:130px;height:24px;text:"보유 " + face.item.count + "장    ·    Lv." + face.item.level + "    " + face.item.serial;}
             Info {x:0px;y:156px;height:24px;text:"첫 획득    " + (face.item.first!="" ? face.item.first:"기록 없음");}
             for name[i] in [CardIndex.face==1?"앞면":"뒤집기","원화 보기","원본 열기","캐릭터 폴더"]: Action {
-                x:mod(i,2)*176px;y:202px + floor(i/2)*42px;width:168px;height:36px;label:name;
+                x:mod(i,2)*176px;y:204px + floor(i/2)*38px;width:168px;height:Graphite.row-height;filled:true;label:name;
                 active:i==1;enabled:!root.loading && (i!=2 || face.item.day!="") && !CardIndex.art-loading;
                 trigger=>{
                     if i==0 {CardIndex.face=CardIndex.face==1?0:1;}
@@ -227,7 +227,7 @@ export component AlbumPanel inherits Rectangle {
             Rectangle {y:294px;height:1px;background:Graphite.border;}
             Info {x:0px;y:304px;width:parent.width;height:28px;
                 text:CardIndex.status!=""?CardIndex.status:root.editable?"같은 등급 보유분 전체":"읽기 전용";color:Graphite.muted;}
-            Action {x:0px;y:342px;width:238px;height:34px;
+            Action {x:0px;y:343px;width:238px;height:Graphite.row-height;
                 label:face.item.tier + " 등급 " + face.item.count + (CardIndex.trashed ? "장 앨범에 복원" : "장 휴지통 이동");
                 enabled:root.editable && !root.loading;destructive:!CardIndex.trashed;
                 trigger=>{CardIndex.act("move","");}shortcut(e)=>{root.key(e)}}
@@ -270,7 +270,7 @@ export component AlbumPanel inherits Rectangle {
     if root.detail && CardIndex.face==2: Rectangle {
         background:Graphite.bg;Image {source:CardIndex.original;image-fit:contain;}
         TouchArea {clicked=>{CardIndex.face=0;}}
-        Action {x:parent.width - 122px;y:16px;width:106px;height:34px;active:true;label:"닫기   Esc";
+        Action {x:parent.width - 122px;y:17px;width:106px;height:Graphite.row-height;filled:true;label:"닫기   Esc";
             trigger=>{CardIndex.face=0;}shortcut(e)=>{root.key(e)}}
     }
     if Packs.opened: PackPanel {

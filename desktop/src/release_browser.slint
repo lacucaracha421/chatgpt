@@ -192,6 +192,7 @@ export component ReleaseBrowser inherits Rectangle {
                 color: Graphite.muted; font-size: Graphite.body; vertical-alignment: center; horizontal-alignment: center;
             }
             if root.failed: Action {
+                filled:true;
                 y: parent.height / 2 + 24px; width: 100px; height: 32px; label: "다시 시도";
                 trigger => {root.retry();} shortcut(e) => {root.key(e.text)}
             }

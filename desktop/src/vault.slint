@@ -1,5 +1,5 @@
 import { Graphite } from "graphite.slint";
-import { Action } from "controls.slint";
+import { Action, TextField } from "controls.slint";
 import { Board } from "board_state.slint";
 
 export global Vault {
@@ -22,28 +22,13 @@ export global Vault {
     }
 }
 
-export component VaultInput inherits Rectangle {
-    in property <string> label;
-    in property <bool> masked:true;
-    in property <bool> locked;
-    callback edit();
-    in-out property <string> value;
-    height:42px;border-radius:Graphite.control-radius;background:Graphite.bg;
-    border-width:1px;border-color:field.has-focus?Graphite.focus:Graphite.border;
-    Text {x:12px;width:parent.width - 24px;text:!field.has-focus && root.value==""?root.label:"";vertical-alignment:center;font-size:Graphite.body;color:Graphite.muted;overflow:elide;}
-    field := TextInput {
-        x:12px;width:parent.width - 24px;
-        enabled:!Vault.busy;read-only:root.locked;single-line:true;edited=>{root.edit();}text<=>root.value;accessible-label:root.label;
-        input-type:root.masked?password:text;
-        font-size:Graphite.body;color:Graphite.ink;
-        selection-background-color:Graphite.accent;selection-foreground-color:Graphite.on-accent;
-        key-pressed(e)=>{Vault.key(e)}
-    }
-    forward-focus: field;
+export component VaultInput inherits TextField {
+    enabled:!Vault.busy;kind:InputType.password;
+    shortcut(e)=>{Vault.key(e)}
 }
 
 export component VaultButton inherits Action {
-    height:Graphite.row-height;busy:Vault.busy;
+    filled:true;height:Graphite.row-height;busy:Vault.busy;
     shortcut(e)=>{Vault.key(e)}
 }
 export component VaultText inherits Text {
@@ -81,7 +66,7 @@ export component VaultPanel inherits Rectangle {
         if root.docked: Rectangle { x: 0px; y: 51px; width: parent.width; height: 1px; background: Graphite.border; }
         if root.docked && !card.manage: VaultButton {
             x: 10px; y: 10px; width: 32px; height: 32px; icon-only: true;
-            icon: "M10 3L5 8L10 13"; label: "뒤로"; trigger => { Vault.action("back"); }
+            icon: "M7 2L1 8L7 14 M1 8H15"; label: "뒤로"; trigger => { Vault.action("back"); }
         }
         VaultText {
             x: root.docked ? (card.manage ? 20px : 46px) : 26px;
@@ -97,8 +82,8 @@ export component VaultPanel inherits Rectangle {
         if card.setup: Rectangle {
             x: 26px; y: 66px; width: parent.width - 52px;
             VaultText { y: 0px; height: 42px; text: "다른 기기에서 쓰던 메모는 같은 복구키로 열 수 있습니다."; }
-            VaultInput { x: 0px; y: 56px; label: "64자리 복구키"; value <=> Vault.recovery; }
-            VaultButton { x: 0px; y: 112px; width: 160px; label: "기존 복구키로 열기"; enabled: Vault.recovery != ""; active: true; trigger => { Vault.action("submit"); } }
+            VaultInput { x: 0px; y: 56px; hint: "64자리 복구키"; text <=> Vault.recovery; }
+            VaultButton { x: 0px; y: 112px; width: 160px; label: "기존 복구키로 열기"; enabled: Vault.recovery != ""; primary: true; trigger => { Vault.action("submit"); } }
             VaultButton { x: 170px; y: 112px; width: 170px; label: "기기 저장 키로 열기"; trigger => { Vault.action("device"); } }
             Rectangle { y: 172px; height: 1px; background: Graphite.border; }
             VaultButton { x: 0px; y: 194px; width: 204px; label: "처음 사용 · 복구키 만들기"; trigger => { Vault.action("new"); } }
@@ -160,8 +145,8 @@ export component VaultPanel inherits Rectangle {
         if card.gate: VerticalLayout {
             x: 20px; y: 68px; width: parent.width - 40px; spacing: 12px; alignment: start;
             VaultText { text: "이 PC의 암호 메모 PIN을 입력해야 복구키를 볼 수 있습니다."; font-size: Graphite.label; }
-            VaultInput { label: "숫자 4–8자리"; value <=> Vault.pin; }
-            VaultButton { height: 34px; active: true; label: "확인 후 복구키 보기"; trigger => { Vault.action("submit"); } }
+            VaultInput { hint: "숫자 4–8자리"; text <=> Vault.pin; }
+            VaultButton { height: Graphite.row-height; primary: true; label: "확인 후 복구키 보기"; trigger => { Vault.action("submit"); } }
         }
         if card.show-key && root.docked: Flickable {
             x: 20px; y: 66px; width: parent.width - 40px; height: max(0px, parent.height - 126px);
@@ -190,7 +175,7 @@ export component VaultPanel inherits Rectangle {
                     text: "모바일 메모 복구키 입력 화면에서 QR 스캔 · 다른 사람과 공유 금지";
                     font-size: Graphite.label; color: Graphite.muted; horizontal-alignment: center;
                 }
-                VaultButton { height: 34px; active: true; label: "복구키 복사"; trigger => { Vault.action("copy"); } }
+                VaultButton { height: Graphite.row-height; filled: true; label: "복구키 복사"; trigger => { Vault.action("copy"); } }
             }
         }
         if card.generated: Rectangle {
@@ -234,7 +219,7 @@ export component VaultPanel inherits Rectangle {
                 }
             }
             VaultButton { x: 0px; y: 322px; width: 122px; label: "복구키 복사"; trigger => { Vault.action("copy"); } }
-            VaultButton { x: parent.width - 156px; y: 322px; width: 156px; label: "등록 후 메모 열기"; enabled: Vault.confirmed; active: true; trigger => { Vault.action("submit"); } }
+            VaultButton { x: parent.width - 156px; y: 322px; width: 156px; label: "등록 후 메모 열기"; enabled: Vault.confirmed; primary: true; trigger => { Vault.action("submit"); } }
         }
         if root.docked: Rectangle { x: 0px; y: parent.height - 52px; width: parent.width; height: 1px; background: Graphite.border; }
         VaultText {

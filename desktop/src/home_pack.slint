@@ -165,7 +165,7 @@ component OpeningStage inherits Rectangle {
         horizontal-alignment: center; text: Packs.note;
     }
     if root.dealing: Action {
-        y: parent.height - 70px; width: 156px; height: 38px;
+        y: parent.height - 67px; width: 156px; height: Graphite.row-height;
         label: "연출 건너뛰기"; trigger => { root.finish(); Packs.act("skip",""); }
         shortcut(e) => {
             if e.text == Key.F8 { root.privacy(); return accept; }
@@ -236,7 +236,7 @@ export component PackPanel inherits Rectangle {
                     color:Graphite.ink;font-size:Graphite.heading;font-weight:600;}
                 Title {x:88px;y:54px;height:24px;width:parent.width - 222px;color:Graphite.muted;
                     text:choice.op=="open" ? "카드 5장" : choice.expiry!="" ? "미정리  ·  " + choice.expiry : "이 PC에서 최근에 확인한 팩";}
-                Action {x:parent.width - 124px;width:120px;height:36px;label:choice.op=="open" && !root.editable ? "읽기 전용":choice.caption;enabled:choice.op!="open" || root.editable;busy:Packs.busy;active:true;
+                Action {x:parent.width - 124px;width:120px;height:Graphite.row-height;label:choice.op=="open" && !root.editable ? "읽기 전용":choice.caption;enabled:choice.op!="open" || root.editable;busy:Packs.busy;filled:true;
                     trigger=>{Packs.act(choice.op,choice.id);}shortcut(e)=>{root.key(e)}}
             }
         }
@@ -283,7 +283,7 @@ export component PackPanel inherits Rectangle {
         }
         if root.turning: Rectangle {
             y:parent.height - 64px;width:300px;height:38px;
-            if Packs.revealed<4: Action {x:0px;width:138px;label:"모두 공개";active:true;
+            if Packs.revealed<4: Action {x:0px;width:138px;label:"모두 공개";primary:true;
                 trigger=>{Packs.act("best","");}shortcut(e)=>{root.key(e)}}
             Action {x:150px;width:150px;label:"연출 건너뛰기";trigger=>{Packs.act("skip","");}shortcut(e)=>{root.key(e)}}
         }
@@ -305,13 +305,13 @@ export component PackPanel inherits Rectangle {
         }
         if Packs.can-choose: Rectangle {
             y:parent.height - 64px;width:min(520px, parent.width - 40px);height:38px;
-            Action {x:0px;width:118px;busy:Packs.busy;label:Packs.confirm ? "취소":"나중에";
+            Action {filled:true;x:0px;width:118px;busy:Packs.busy;label:Packs.confirm ? "취소":"나중에";
                 trigger=>{if Packs.confirm {Packs.confirm=false;}else{root.back();}}shortcut(e)=>{root.key(e)}}
-            if !Packs.confirm: Action {x:126px;width:136px;busy:Packs.busy;label:Packs.selected==5?"선택 해제":"전체 선택";
+            if !Packs.confirm: Action {filled:true;x:126px;width:136px;busy:Packs.busy;label:Packs.selected==5?"선택 해제":"전체 선택";
                 trigger=>{Packs.act("all","");}shortcut(e)=>{root.key(e)}}
             Action {
                 x:270px;width:max(140px, parent.width - 270px);
-                enabled:root.editable;busy:Packs.busy;active:true;
+                enabled:root.editable;busy:Packs.busy;primary:true;
                 destructive:Packs.selected==0;
                 label:!root.editable ? "읽기 전용"
                     : Packs.selected == 5 ? "5장 보관"

@@ -1,6 +1,6 @@
 import { Board } from "board_state.slint";
 import { Graphite, SegmentTrack } from "graphite.slint";
-import { Action } from "controls.slint";
+import { Action, TextField } from "controls.slint";
 
 export struct FinanceRow {
     id: string, date: string, title: string, detail: string, amount: string, hint: string
@@ -77,7 +77,7 @@ export global Finance {
 }
 
 component Tool inherits Action {
-    height: Graphite.row-height;
+    filled: true; height: Graphite.row-height;
     busy: Board.busy;
     shortcut(e) => {Finance.shortcut(e)}
 }
@@ -88,25 +88,15 @@ component Field inherits Rectangle {
     in property <string> caption;
     in-out property <string> value;
     callback update();
-    height: 56px;
+    height: 54px;
     forward-focus: edit;
     Label {x: 0px; y: 0px; height: 18px; text: root.caption;}
-    Rectangle {
-        x: 0px; y: 22px; height: 34px; width: root.width;
-        background: Graphite.bg; border-radius: Graphite.control-radius;
-        border-width: 1px; border-color: edit.has-focus ? Graphite.accent : Graphite.strong;
-        TouchArea { mouse-cursor: text; clicked => {edit.focus();} }
-        edit := TextInput {
-            x: 10px; width: parent.width - 20px; height: parent.height;
-            accessible-label: root.caption;
-            text <=> root.value; read-only: Board.busy;
-            single-line: true; color: Graphite.ink; font-size: Graphite.body;
-            vertical-alignment: center; selection-background-color: Graphite.accent;
-            selection-foreground-color: Graphite.on-accent;
-            edited => {Finance.touch();root.update();}
-            accepted => {if !Board.busy {Finance.save();}}
-            key-pressed(e) => {Finance.shortcut(e)}
-        }
+    edit := TextField {
+        x: 0px; y: 22px; width: root.width;
+        name: root.caption; text <=> root.value; read-only: Board.busy;
+        edited => {Finance.touch();root.update();}
+        accepted => {if !Board.busy {Finance.save();}}
+        shortcut(e) => {Finance.shortcut(e)}
     }
 }
 component SubscriptionFields inherits VerticalLayout {
@@ -150,22 +140,12 @@ component SubscriptionFields inherits VerticalLayout {
                 }
             }
         }
-        Rectangle {
-            x: period-track.width + 10px; y: 22px; width: 58px; height: 34px;
-            background: Graphite.bg; border-radius: Graphite.control-radius;
-            border-width: 1px; border-color: every-input.has-focus ? Graphite.accent : Graphite.strong;
-            TouchArea { mouse-cursor: text; clicked => { every-input.focus(); } }
-            every-input := TextInput {
-                x: 8px; width: parent.width - 16px; height: parent.height;
-                accessible-label: "주기 간격";
-                text <=> Finance.every; read-only: Board.busy;
-                single-line: true; color: Graphite.ink; font-size: Graphite.body;
-                horizontal-alignment: center; vertical-alignment: center;
-                selection-background-color: Graphite.accent; selection-foreground-color: Graphite.on-accent;
-                edited => { Finance.touch(); }
-                accepted => { if !Board.busy { Finance.save(); } }
-                key-pressed(e) => { Finance.shortcut(e) }
-            }
+        TextField {
+            x: period-track.width + 10px; y: 23px; width: 58px;
+            name: "주기 간격"; centered: true; text <=> Finance.every; read-only: Board.busy;
+            edited => { Finance.touch(); }
+            accepted => { if !Board.busy { Finance.save(); } }
+            shortcut(e) => { Finance.shortcut(e) }
         }
         Label {
             x: period-track.width + 74px; y: 22px; width: 50px; height: 34px;
@@ -201,7 +181,7 @@ component SubscriptionFields inherits VerticalLayout {
     // Cancellation collapsed by default unless an end date is set
     Rectangle { height: 1px; background: Graphite.border; }
     Tool {
-        height: 30px; icon-only: true;
+        height: Graphite.row-height; icon-only: true;
         label: (root.show-cancel ? "해지 설정 접기" : "해지 설정 펼치기") + (Finance.until != "" ? ", " + Finance.until + "부터 결제 없음" : "");
         accessible-expandable: true; accessible-expanded: root.show-cancel;
         trigger => { root.cancel-open = !root.show-cancel; }
@@ -299,11 +279,12 @@ component EditBox inherits Rectangle {
             trigger => { Finance.confirm-keep = false; Finance.confirm-remove = true; }
         }
         if root.warning: Tool {
+            filled:true;
             x: parent.width - 208px; y: parent.height - 50px; width: 76px; label: "취소";
             trigger => { Finance.confirm-remove = false; Finance.confirm-keep = false; }
         }
         if root.warning: Tool {
-            x: parent.width - 124px; y: parent.height - 50px; width: 100px; active: true; destructive: true;
+            x: parent.width - 124px; y: parent.height - 50px; width: 100px; primary: true; destructive: true;
             label: Finance.confirm-keep ? "남기기 확인" : "삭제 확인";
             trigger => {
                 // Keep confirm-keep set so Rust finance.rs takes the keepOnly branch.
@@ -315,8 +296,8 @@ component EditBox inherits Rectangle {
                 }
             }
         }
-        if !root.warning: Tool { x: parent.width - 174px; y: parent.height - 50px; width: 68px; label: "닫기"; trigger => {Board.back();} }
-        if !root.warning: Tool { x: parent.width - 98px; y: parent.height - 50px; width: 76px; label: "저장"; active: true; trigger => {Finance.save();} }
+        if !root.warning: Tool { filled: true; x: parent.width - 174px; y: parent.height - 50px; width: 68px; label: "닫기"; trigger => {Board.back();} }
+        if !root.warning: Tool { x: parent.width - 98px; y: parent.height - 50px; width: 76px; label: "저장"; primary: true; trigger => {Finance.save();} }
     }
 }
 
@@ -331,6 +312,7 @@ component Summary inherits Rectangle {
         color: Graphite.ink; font-size: parent.width < 190px ? 16px : 20px; font-weight: 600; }
 }
 component Line inherits Tool {
+    filled: false;
     in property <FinanceRow> item;
     in property <bool> event;
     height: event ? 76px : 62px;
@@ -411,7 +393,7 @@ export component FinanceView inherits Rectangle {
             trigger => {Finance.show(3,"","");}
         }
         Tool {
-            x: page.width - 86px; y: 12px; width: 86px; active:true; enabled:Board.writable && !root.inline-add;
+            x: page.width - 86px; y: 12px; width: 86px; primary:true; enabled:Board.writable && !root.inline-add;
             label: Finance.records ? "내역 추가" : "구독 추가";
             trigger => {Finance.show(Finance.records ? 1 : 2,"","");}
         }
@@ -468,8 +450,8 @@ export component FinanceView inherits Rectangle {
                             }
                             HorizontalLayout {
                                 height: 34px; spacing: 8px; alignment: end;
-                                Tool { width: 72px; label: "취소"; trigger => { Board.back(); } }
-                                Tool { width: 86px; label: "저장"; active: true; trigger => { Finance.save(); } }
+                                Tool { filled: true; width: 72px; label: "취소"; trigger => { Board.back(); } }
+                                Tool { width: 86px; label: "저장"; primary: true; trigger => { Finance.save(); } }
                             }
                         }
                     }

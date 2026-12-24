@@ -135,6 +135,7 @@ export component CardAlbum inherits Rectangle {
             color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
         }
         close := Action {
+            filled:true;
             x: parent.width - 74px; y: 14px; width: 58px; height: Graphite.row-height;
             label: "닫기"; trigger => { root.dismiss(); } shortcut(e) => { root.shortcut(e, false) }
         }
@@ -155,9 +156,9 @@ export component CardAlbum inherits Rectangle {
             }
         }
         next := Action {
-            y: parent.height - 58px; width: 144px; height: 36px;
+            y: parent.height - 56px; width: 144px; height: Graphite.row-height;
             label: root.sealed ? "예시 팩 뜯기" : !root.pack || root.shown == 5 ? "완료" : "한 장 뒤집기";
-            active: true; trigger => { root.advance(); } shortcut(e) => { root.shortcut(e, true) }
+            primary: true; trigger => { root.advance(); } shortcut(e) => { root.shortcut(e, true) }
         }
     }
 }

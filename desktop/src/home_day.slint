@@ -283,7 +283,7 @@ export component HomeDay inherits Rectangle {
                             }
                         }
                         Action {
-                            x: parent.width - 34px; width: 34px; height: 34px;
+                            x: parent.width - 33px; width: 32px; height: Graphite.row-height;
                             label: entry.title + " 발매 일정"; icon-only: true;
                             icon: "M2 3H14V14H2Z M2 6H14 M5 1V5 M11 1V5 M5 9H7 M9 9H11";
                             trigger => {root.release(i);} shortcut(e) => {root.shortcut(e)}
@@ -339,7 +339,8 @@ export component HomeDay inherits Rectangle {
                     text: root.failed ? "저장한 이미지 확인 불가" : "이미지 불러오는 중…";
                 }
                 if root.failed: Action {
-                    x: root.inset - 6px; y: root.release-height + (root.count > 0 ? 84px : 38px); width: 76px; height: 30px;
+                    filled:true;
+                    x: root.inset - 6px; y: (root.release-height + (root.count > 0 ? 84px : 38px)) - 1px; width: 76px; height: Graphite.row-height;
                     label: "다시 시도"; enabled: !root.loading;
                     trigger => { root.retry(); }
                     shortcut(e) => { root.shortcut(e) }

@@ -1,6 +1,6 @@
 import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
-import { Action } from "controls.slint";
+import { Action, Tick } from "controls.slint";
 import { Folder, IndexScroll, IndexTree } from "folder_index.slint";
 
 export component PickSources inherits Rectangle {
@@ -104,16 +104,7 @@ export component PickSources inherits Rectangle {
                     background: hit.pressed ? Graphite.pressed : hit.has-hover ? Graphite.hover : transparent;
                     accessible-role: checkbox; accessible-label: folder.name; accessible-checked: checked;
                     accessible-action-default => {root.toggle(folder.id);}
-                    box := Rectangle {
-                        x: Graphite.row-inset; width: 16px; height: 16px;
-                        border-radius: Graphite.tile-radius; border-width: 1px;
-                        border-color: checked ? Graphite.accent : Graphite.muted;
-                        background: checked ? Graphite.accent : transparent;
-                        if checked: Path {
-                            width: 14px; height: 14px; viewbox-width: 16; viewbox-height: 16;
-                            commands: "M3 8L6.5 11.5L13 4.5"; stroke: Graphite.on-accent; stroke-width: 2px;
-                        }
-                    }
+                    box := Tick { x: Graphite.row-inset; checked: parent.checked; }
                     Text {
                         x: box.x + box.width + 8px; width: parent.width - self.x - Graphite.row-inset;
                         text: folder.name; color: checked ? Graphite.ink : Graphite.secondary;
@@ -135,12 +126,13 @@ export component PickSources inherits Rectangle {
             color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
         }
         close := Action {
+            filled:true;
             x: parent.width - 198px; y: parent.height - 48px; width: 86px; height: Graphite.row-height;
             label: "취소"; trigger => {root.cancel();} shortcut(e) => {root.shortcut(e, 2)}
         }
         save := Action {
             x: parent.width - 106px; y: parent.height - 48px; width: 86px; height: Graphite.row-height;
-            label: "적용"; enabled: root.ready && root.chosen.length > 0; active: self.enabled;
+            label: "적용"; enabled: root.ready && root.chosen.length > 0; primary: true;
             trigger => {root.apply();} shortcut(e) => {root.shortcut(e, 3)}
         }
     }
