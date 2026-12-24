@@ -17,7 +17,6 @@ export struct AlbumCard {
 export component AlbumFace inherits Rectangle {
     in property <AlbumCard> card;
     in property <bool> large;
-    in property <bool> copies;
     in property <bool> still;
     // Light and parallax follow the pointer, both from 0 to 1.
     in property <bool> lit;
@@ -40,9 +39,14 @@ export component AlbumFace inherits Rectangle {
     private property <length> foot: name-size * 1.2 + series-size * 1.3 + 3.2 * cq;
     private property <bool> numbered: gold && card.serial != "" && self.width >= 300px;
 
+    if root.card.art.width == 0 && root.card.plate.width == 0: Rectangle {
+        border-radius: 3.6 * root.cq; background: #202127;
+    }
     if !(root.large && root.card.plate.width > 0): Image {
         x: 0px; y: -52 * root.px; width: root.width; height: 932 * root.px;
         source: root.card.art; image-fit: fill;
+        opacity: root.card.art.width > 0 ? 1 : 0;
+        animate opacity { duration: root.still ? 0ms : 180ms; easing: ease-out; }
     }
     if root.large && root.card.plate.width > 0: Rectangle {
         Image { width: 100%; height: 100%; source: root.card.plate; image-fit: fill; }
@@ -141,14 +145,6 @@ export component AlbumFace inherits Rectangle {
             width: 1.6 * root.cq; height: self.width;
             background: @radial-gradient(circle, white, #ffe6a0 38%, transparent 70%);
             opacity: self.t < 0.18 ? self.t * 4.8 : 0.88 * (1 - self.t) / 0.82;
-        }
-    }
-    if root.copies && root.card.count > 1: Rectangle {
-        x: parent.width - self.width - 5px; y: 5px; width: amount.preferred-width + 12px; height: 20px;
-        border-radius: Graphite.mark-radius; background: #111116d9;
-        amount := Text {
-            text: "×" + root.card.count; color: #f5f5f7; font-size: Graphite.meta;
-            horizontal-alignment: center; vertical-alignment: center;
         }
     }
 }

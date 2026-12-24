@@ -18,8 +18,8 @@ import {Finance, FinanceRow} from "finance.slint";
 export {Board, NoteTitle, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow}
 import {Packs,PackChoice} from "home_pack.slint";
 export {Packs,PackChoice}
-import { AlbumPanel, AlbumCard, CardIndex, CardSeries } from "home_album.slint";
-export { AlbumCard, CardIndex, CardSeries }
+import { AlbumPanel, AlbumCard, AlbumLine, CardIndex, CardSeries } from "home_album.slint";
+export { AlbumCard, AlbumLine, CardIndex, CardSeries }
 import { CardAlbum } from "home_cards.slint";
 import { Clips, ClipTile } from "home_clips.slint";
 export {Clips,ClipTile}
@@ -466,8 +466,6 @@ export component Trial inherits Window {
     out property <bool> album-open;
     in property <string> album-origin;
     in property <[AlbumCard]> album-rows;
-    in property <int> album-page;
-    in property <bool> album-more;
     in property <bool> album-loading;
     in property <string> album-error;
     in property <bool> album-connected;
@@ -2905,7 +2903,7 @@ export component Trial inherits Window {
         editable:root.allow-asset-edit;
         reduced-motion:root.reduced-motion;
         visible: root.album-open && !root.private-mode;
-        rows: root.album-rows; page: root.album-page; more: root.album-more;
+        rows: root.album-rows;
         loading: root.album-loading; error: root.album-error; connected: root.album-connected;
         origin: root.album-origin; request(i) => {root.album-request(i);keys.focus();}
         dismiss => {root.close-album();} privacy => {root.toggle-privacy();}

@@ -1,6 +1,6 @@
 import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
-import { Action } from "controls.slint";
+import { Action, ScrollRail } from "controls.slint";
 
 import {AlbumFace, AlbumCard} from "album_face.slint";
 import {Packs, PackPanel} from "home_pack.slint";
@@ -8,12 +8,18 @@ import { CardBack } from "pack_wrapper.slint";
 export {AlbumCard}
 
 export struct CardSeries {name:string,count:int}
+// One series: its first card and the number of tile rows above it.
+export struct AlbumLine {title:string,count:int,first:int,above:int}
 export global CardIndex {
     in-out property <int> index:-1;
     in-out property <int> face;
     in property <bool> can-undo;
     in property <bool> trashed;
-    in property <bool> extra;
+    in property <string> summary;
+    in property <[AlbumLine]> lines;
+    in property <int> tile-rows;
+    // Tiles in a row, set by the visible panel. It outlives a replaced session.
+    in-out property <int> columns: 1;
     in property <string> tier;
     in property <string> series;
     in property <[CardSeries]> names;
@@ -28,12 +34,9 @@ component Info inherits Text {
 export component AlbumPanel inherits Rectangle {
     in property <bool> editable;
     in property <bool> masked;
-    private property <bool> choosing;
     progress := BusyDelay { active: root.loading; }
     in property <bool> reduced-motion;
     in property <[AlbumCard]> rows;
-    in property <int> page;
-    in property <bool> more;
     in property <bool> loading;
     in property <string> error;
     in property <string> origin;
@@ -44,12 +47,23 @@ export component AlbumPanel inherits Rectangle {
 
     private property <int> selected <=> CardIndex.index;
     changed selected=>{CardIndex.face=0;if selected>=0 {CardIndex.act("sharp","");}}
-    private property <int> requested;
     private property <bool> ready: connected && error == "" && rows.length > 0;
     private property <bool> detail: ready && selected >= 0 && selected < rows.length;
-    private property <length> tile: min(224px, (self.width - 108px) / 6, (self.height - 218px) / 2.8);
-    changed visible => { choosing=false; selected = -1; requested = page; }
-    changed page => { selected = -1; }
+    private property <length> side: 232px;
+    // Tiles include 8px around the card and one caption line below it.
+    private property <int> columns: max(1, floor((self.width - side - 40px) / 176px));
+    private property <length> tile: (self.width - side - 40px) / columns;
+    private property <length> step: (tile - 16px) * 1.397 + 50px;
+    private property <length> heading: 52px;
+    function arrange() { CardIndex.columns = columns; CardIndex.act("columns", ""); }
+    init => { arrange(); }
+    changed columns => { arrange(); }
+    changed visible => { selected = -1; arrange(); }
+    private property <string> scope: CardIndex.tier + "/" + CardIndex.series + "/" + (CardIndex.trashed ? "1" : "");
+    changed scope => { list.content-y = 0px; }
+    function scroll(to: length) {
+        list.content-y = -clamp(to, 0px, max(0px, list.content-height - list.height));
+    }
     public function back() {
         if Packs.opened {
             if Packs.cutin >= 0 {Packs.cutin = -1;return;}
@@ -60,31 +74,29 @@ export component AlbumPanel inherits Rectangle {
             }
             if Packs.confirm {Packs.confirm=false;return;}
             if Packs.cards.length>0 { Packs.act("list",""); }
-            else { Packs.reset(); if connected {CardIndex.act("refresh","");} else {fetch(0);} }
+            else { Packs.reset(); if connected {CardIndex.act("refresh","");} else {fetch();} }
         }
-        else if choosing {choosing=false;}
         else if CardIndex.face!=0 {CardIndex.face=0;}
         else if detail { selected = -1; }
         else { dismiss(); }
     }
-    function fetch(index: int) {
-        if !loading && origin != "" && index >= 0 {
-            requested = index;
-            request(index);
-        }
+    function fetch() {
+        if !loading && origin != "" { request(0); }
     }
     function move-by(delta: int) {
         if loading || !ready { return; }
-        if detail {
-            selected = clamp(selected + delta, 0, min(12, rows.length) - 1);
-        } else if (delta < 0 && page > 0) || (delta > 0 && more) {
-            fetch(page + delta);
-        }
+        if detail { selected = clamp(selected + delta, 0, rows.length - 1); }
+        else { scroll(-list.content-y + delta * list.height * 0.85); }
     }
     public function key(e: KeyEvent) -> EventResult {
         if e.text == Key.Escape { back(); }
         else if e.text == Key.F8 { privacy(); }
-        else if Packs.opened || root.choosing {return accept;}
+        else if Packs.opened {return accept;}
+        else if !detail && (e.text == Key.LeftArrow || e.text == Key.RightArrow) {return accept;}
+        else if !detail && e.text == Key.UpArrow { scroll(-list.content-y - step / 2); }
+        else if !detail && e.text == Key.DownArrow { scroll(-list.content-y + step / 2); }
+        else if !detail && e.text == Key.Home { scroll(0px); }
+        else if !detail && e.text == Key.End { scroll(list.content-height); }
         else if e.text == Key.PageUp || e.text == Key.LeftArrow { move-by(-1); }
         else if e.text == Key.PageDown || e.text == Key.RightArrow { move-by(1); }
         else { return reject; }
@@ -102,7 +114,7 @@ export component AlbumPanel inherits Rectangle {
         }
         if root.connected: Text {
             x: 122px; width: parent.width - 470px;
-            text: progress.shown && root.ready && root.error == "" ? "불러오는 중…" : root.origin; color: Graphite.muted;
+            text: progress.shown && root.ready && root.error == "" ? "불러오는 중…" : CardIndex.summary; color: Graphite.muted;
             font-size: Graphite.meta; vertical-alignment: center; overflow: elide;
         }
         if root.connected && !root.detail: Action {
@@ -124,30 +136,46 @@ export component AlbumPanel inherits Rectangle {
     }
 
     if root.connected && !root.detail: Rectangle {
-        y:Graphite.title-height + 12px;x:20px;width:parent.width - 40px;height:70px;
+        x:0px;y:Graphite.title-height;width:root.side;height:parent.height - self.y;background:Graphite.sidebar;
+        Text {x:20px;y:16px;height:20px;text:"시리즈";font-size:Graphite.caption;font-weight:600;color:Graphite.muted;vertical-alignment:center;}
+        names := Flickable {
+            y:40px;height:parent.height - 48px;content-width:self.width;
+            content-height:max(self.height,(CardIndex.names.length + 1)*Graphite.row-step);
+            for i in CardIndex.names.length + 1: Action {
+                private property <CardSeries> item:CardIndex.names[i - 1];
+                x:8px;y:i*Graphite.row-step;width:root.side - 16px;height:Graphite.row-height;
+                icon-only:true;label:i==0?"모든 시리즈":self.item.name;active:CardIndex.series==(i==0?"":self.item.name);
+                trigger=>{CardIndex.act("series",i==0?"":self.item.name);}shortcut(e)=>{root.key(e)}
+                Info {x:Graphite.row-inset;width:parent.width - 64px;text:parent.label;color:Graphite.ink;font-weight:parent.active?600:400;}
+                if i>0: Info {x:parent.width - 52px;width:40px;text:parent.item.count;font-size:Graphite.meta;
+                    color:Graphite.muted;horizontal-alignment:right;}
+            }
+        }
+        ScrollRail {
+            x:parent.width - self.width;y:names.y;height:names.height;visible:names.content-height>names.height;
+            reduced-motion:root.reduced-motion;offset:-names.content-y;limit:names.content-height - names.height;
+            jump(v)=>{names.content-y=-v;}
+            wheel(d)=>{names.content-y=clamp(names.content-y - d,names.height - names.content-height,0px);}
+        }
+    }
+    if root.connected && !root.detail: Rectangle {
+        x:root.side + 20px;y:Graphite.title-height + 12px;width:parent.width - self.x - 20px;height:32px;
         for tier[i] in ["","N","R","SR","SSR","UR","LR"]: Action {
             x:i*54px;y:0px;width:52px;height:32px;label:i==0?"전체":tier;
             active:CardIndex.tier==tier;enabled:!root.loading;
             trigger=>{CardIndex.act("tier",tier);} shortcut(e)=>{root.key(e)}
         }
-        Action {
-            x:394px;y:0px;width:min(256px,parent.width - 640px);height:32px;active:root.choosing;
-            label:(CardIndex.series==""?"모든 시리즈":CardIndex.series) + "  ▾";enabled:!root.loading;
-            trigger=>{root.choosing=!root.choosing;}shortcut(e)=>{root.key(e)}
-        }
-        if CardIndex.extra: Action {x:parent.width - 218px;y:0px;width:106px;height:32px;
-            label:"더 불러오기";busy:root.loading;
-            trigger=>{CardIndex.act("more","");}shortcut(e)=>{root.key(e)}}
-        Action {x:parent.width - 104px;y:0px;width:104px;height:32px;label:"새로고침";busy:root.loading;
-            trigger=>{CardIndex.act("refresh","");}shortcut(e)=>{root.key(e)}}
-        Info {x:4px;y:39px;height:20px;width:parent.width - 104px;text:CardIndex.status;color:Graphite.muted;}
-        if CardIndex.can-undo: Action {x:parent.width - 94px;y:35px;width:94px;height:26px;label:"되돌리기";enabled:root.editable && !root.loading;
+        Info {x:392px;width:max(0px,parent.width - 600px);height:32px;text:CardIndex.status;color:Graphite.muted;horizontal-alignment:right;}
+        if CardIndex.can-undo: Action {x:parent.width - 196px;y:0px;width:94px;height:32px;label:"되돌리기";enabled:root.editable && !root.loading;
             trigger=>{CardIndex.act("undo","");}shortcut(e)=>{root.key(e)}}
+        Action {x:parent.width - 92px;y:0px;width:92px;height:32px;label:"새로고침";busy:root.loading;
+            trigger=>{CardIndex.act("refresh","");}shortcut(e)=>{root.key(e)}}
     }
     if !root.ready: Rectangle {
-        width: min(parent.width - 48px, 560px); height: 204px;
-        Text {
-            y: 0px; height: 32px; text: root.origin == "" ? "연결된 서버 없음" : root.origin;
+        x: (root.connected ? root.side : 0px) + (parent.width - (root.connected ? root.side : 0px) - self.width) / 2;
+        width: min(parent.width - root.side - 48px, 560px); height: 204px;
+        if root.origin == "": Text {
+            y: 0px; height: 32px; text: "연결된 서버 없음";
             color: Graphite.ink; font-size: Graphite.heading; font-weight: 600;
             horizontal-alignment: center; vertical-alignment: center; overflow: elide;
         }
@@ -168,30 +196,62 @@ export component AlbumPanel inherits Rectangle {
             trigger => {
                 if !root.connected && Packs.wanted { Packs.act("list",""); }
                 else if root.connected {CardIndex.act("refresh","");}
-                else { root.fetch(root.error != "" ? root.requested : 0); }
+                else { root.fetch(); }
             }
             shortcut(e) => {root.key(e)}
         }
     }
-    if root.ready && !root.detail: Rectangle {
-        y:Graphite.title-height + 76px;
-        width: root.tile * 6 + 60px; height: root.tile * 2.8 + 12px;
-        for i in min(12, root.rows.length): Action {
-            x: mod(i, 6) * (root.tile + 12px);
-            y: floor(i / 6) * (root.tile * 1.4 + 12px);
-            width: root.tile; height: root.tile * 1.4;
-            icon-only: true; busy: root.loading;
-            label: root.rows[i].name + " · " + root.rows[i].tier;
-            trigger => {root.selected = i;} shortcut(e) => {root.key(e)}
-            AlbumFace {
-                width: parent.width - 4px; height: self.width * 1.397; card: root.rows[i]; copies: true;
-                still: root.reduced-motion; lit: parent.highlighted; light-x: parent.highlighted ? 0.74 : 0.2;
+    // Keep the list while a card is open, so its place is not lost.
+    list := Flickable {
+        x:root.side + 20px;y:Graphite.title-height + 56px;width:parent.width - root.side - 40px;height:parent.height - self.y;
+        visible:root.ready && !root.detail;interactive:false;
+        content-width:self.width;
+        content-height:max(self.height,CardIndex.lines.length*root.heading + CardIndex.tile-rows*root.step + 16px);
+        TouchArea {scroll-event(e)=>{root.scroll(-list.content-y - e.delta-y);return accept;}}
+        for line[n] in CardIndex.lines: Rectangle {
+            private property <length> top:n*root.heading + line.above*root.step;
+            private property <length> above:-list.content-y - self.top - root.heading;
+            x:0px;y:self.top;width:list.width;height:root.heading + ceil(line.count/root.columns)*root.step;
+            Info {x:8px;y:16px;height:24px;width:min(self.preferred-width,parent.width - 80px);text:line.title;font-size:Graphite.body;font-weight:600;color:Graphite.ink;}
+            Info {x:16px + min(series-name.preferred-width,parent.width - 80px);y:16px;height:24px;text:line.count + "명";font-size:Graphite.meta;color:Graphite.muted;}
+            series-name := Info {visible:false;width:0px;text:line.title;font-size:Graphite.body;font-weight:600;}
+            for i in line.count: Rectangle {
+                private property <length> down:floor(i/root.columns)*root.step;
+                x:mod(i,root.columns)*root.tile;y:root.heading + self.down;width:root.tile;height:root.step - 4px;
+                // Build tiles within half a screen of the view.
+                if self.down + root.step + list.height*0.5>parent.above && self.down<parent.above + list.height*1.5: Action {
+                    private property <AlbumCard> card:root.rows[line.first + i];
+                    private property <string> bare:self.card.art.width==0 ? self.card.character + self.card.tier : "";
+                    changed bare=>{if self.bare!="" {CardIndex.act("face","" + (line.first + i));}}
+                    init=>{if self.bare!="" {CardIndex.act("face","" + (line.first + i));}}
+                    width:100%;height:100%;icon-only:true;busy:root.loading;
+                    label:self.card.name + " · " + self.card.tier;
+                    trigger=>{root.selected=line.first + i;} shortcut(e)=>{root.key(e)}
+                    AlbumFace {
+                        x:8px;y:10px;width:parent.width - 16px;height:self.width*1.397;card:parent.card;
+                        still:root.reduced-motion;lit:parent.highlighted;light-x:parent.highlighted ? 0.74 : 0.2;
+                    }
+                    Info {
+                        x:12px;y:parent.height - 30px;height:22px;width:parent.width - 24px;font-size:Graphite.meta;color:Graphite.muted;
+                        text:"×" + parent.card.count + "  ·  Lv." + parent.card.level;
+                    }
+                }
             }
         }
+    }
+    ScrollRail {
+        x:parent.width - self.width;y:list.y;height:list.height;
+        visible:list.visible && list.content-height>list.height;reduced-motion:root.reduced-motion;
+        offset:-list.content-y;limit:list.content-height - list.height;
+        jump(v)=>{root.scroll(v);} wheel(d)=>{root.scroll(-list.content-y + d);}
     }
     if root.detail: Rectangle {
         private property <AlbumCard> card:root.rows[root.selected];
         width:min(parent.width - 48px,self.height/1.4 + 396px);height:parent.height - 148px;
+        private property <float> entered;
+        init=>{self.entered=1;}
+        opacity:self.entered;
+        animate entered {duration:root.reduced-motion ? 0ms:180ms;easing:ease-out;}
         face := Rectangle {
             x:0px;width:parent.width - 380px;
             private property <float> turn:CardIndex.face==1 ? 1:0;
@@ -234,16 +294,16 @@ export component AlbumPanel inherits Rectangle {
             Rectangle {y:294px;height:1px;background:Graphite.border;}
             Info {x:0px;y:304px;width:parent.width;height:28px;
                 text:CardIndex.status!=""?CardIndex.status:root.editable?"같은 등급 보유분 전체":"읽기 전용";color:Graphite.muted;}
-            Action {x:0px;y:343px;width:238px;height:Graphite.row-height;
+            Action {x:-12px;y:343px;width:238px;height:Graphite.row-height;leading:true;
                 label:face.item.tier + " 등급 " + face.item.count + (CardIndex.trashed ? "장 앨범에 복원" : "장 휴지통 이동");
                 enabled:root.editable && !root.loading;destructive:!CardIndex.trashed;
                 trigger=>{CardIndex.act("move","");}shortcut(e)=>{root.key(e)}}
         }
     }
-    if root.ready: Rectangle {
+    if root.detail: Rectangle {
         y: parent.height - 58px; width: 320px; height: Graphite.row-height;
         Text {
-            text: root.detail ? (root.selected + 1) + " / " + min(12,root.rows.length) : (root.page + 1) + "페이지";
+            text: (root.selected + 1) + " / " + root.rows.length;
             color: Graphite.secondary; font-size: Graphite.label;
             horizontal-alignment: center; vertical-alignment: center;
         }
@@ -251,27 +311,8 @@ export component AlbumPanel inherits Rectangle {
             x: i * 226px; width: 94px; label: name;
             icon: i == 0 ? "M10 3L5 8L10 13" : "M6 3L11 8L6 13";
             busy: root.loading;
-            enabled: root.detail ? (i == 0 ? root.selected > 0 : root.selected + 1 < min(12,root.rows.length))
-                : root.origin != "" && (i == 0 ? root.page > 0 : root.more);
+            enabled: i == 0 ? root.selected > 0 : root.selected + 1 < root.rows.length;
             trigger => {root.move-by(i == 0 ? -1 : 1);} shortcut(e) => {root.key(e)}
-        }
-    }
-    if root.choosing: Rectangle {
-        TouchArea {clicked=>{root.choosing=false;}}
-        Rectangle {
-            x:414px;y:Graphite.title-height + 50px;width:300px;
-            height:min(parent.height - self.y - 28px, (CardIndex.names.length + 1)*34px + 16px);
-            background:Graphite.raised;border-radius:Graphite.control-radius;clip:true;
-            Flickable {
-                x:8px;y:8px;width:parent.width - 16px;height:parent.height - 16px;
-                content-width:self.width;content-height:max(self.height,(CardIndex.names.length + 1)*34px);
-                for i in CardIndex.names.length + 1: Action {
-                    y:i*34px;height:32px;private property <string> series:i==0?"":CardIndex.names[i - 1].name;
-                    label:i==0?"모든 시리즈":self.series + "  ·  " + CardIndex.names[i - 1].count + "명";
-                    active:CardIndex.series==self.series;trigger=>{root.choosing=false;CardIndex.act("series",self.series);}
-                    shortcut(e)=>{root.key(e)}
-                }
-            }
         }
     }
     if root.detail && CardIndex.face==2: Rectangle {

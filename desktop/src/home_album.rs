@@ -13,8 +13,6 @@ use std::path::PathBuf;
 fn clear(app: &Trial) {
     app.set_album_origin(Default::default());
     app.set_album_rows(Default::default());
-    app.set_album_page(0);
-    app.set_album_more(false);
     app.set_album_loading(false);
     app.set_album_error(Default::default());
     app.set_album_connected(false);
@@ -36,14 +34,14 @@ pub use account::attach;
 #[cfg(feature = "home-account")]
 mod account {
     use super::{clear, face, PathBuf, Trial};
-    use std::collections::{BTreeMap, HashSet};
-    use crate::{library, works, AlbumCard, CardIndex, CardSeries};
+    use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+    use crate::{library, works, AlbumCard, AlbumLine, CardIndex, CardSeries};
     use app_lib::library::home;
     use serde_json::Value;
     use rayon::prelude::*;
     use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
     use std::{
-        cell::RefCell,
+        cell::{Cell, RefCell},
         rc::Rc,
         sync::{
             atomic::{AtomicUsize, Ordering},
@@ -112,19 +110,35 @@ mod account {
         }
     }
 
+    /// The text of a card. Its pictures are made off the UI thread.
+    fn describe(value: &Value) -> Option<AlbumCard> {
+        let tier = value["tier"].as_str()?;
+        if !matches!(tier, "n" | "r" | "sr" | "ssr" | "ur" | "lr") {
+            return None;
+        }
+        Some(AlbumCard {
+            character: value["characterId"].as_str()?.into(),
+            asset: value["artAssetId"].as_str()?.into(),
+            first: value["firstDrawnAt"]
+                .as_str()
+                .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
+                .map(|d| d.with_timezone(&chrono::Local).format("%Y.%m.%d").to_string())
+                .unwrap_or_default()
+                .into(),
+            name: value["characterName"].as_str()?.into(),
+            series: value["seriesName"].as_str()?.into(),
+            tier: tier.to_ascii_uppercase().into(),
+            level: value["level"].as_u64()?.try_into().ok()?,
+            count: value["count"].as_u64()?.try_into().ok()?,
+            serial: value["serial"].as_str().unwrap_or_default().into(),
+            fresh: value["isNew"] == true,
+            ..Default::default()
+        })
+    }
+
     pub(super) struct Card {
-        character: String,
-        asset: String,
+        value: Value,
         day: String,
-        first: String,
-        tiers: Vec<String>,
-        name: String,
-        series: String,
-        tier: String,
-        level: i32,
-        count: i32,
-        serial: String,
-        fresh: bool,
         blank: &'static str,
         face: face::Face,
         sharp: bool,
@@ -133,32 +147,11 @@ mod account {
     impl Card {
         /// `sharp` also keeps the full-size layers of the opened card.
         pub(super) fn read(source: &Source, value: &Value, sharp: bool) -> Option<Self> {
-            let tier = value["tier"].as_str()?;
-            if !matches!(tier, "n" | "r" | "sr" | "ssr" | "ur" | "lr") {
-                return None;
-            }
+            describe(value)?;
             let (face, shown, day) = source.face(value, sharp)?;
             Some(Self {
-                character: value["characterId"].as_str()?.to_owned(),
-                asset: value["artAssetId"].as_str()?.to_owned(),
-                first: value["firstDrawnAt"]
-                    .as_str()
-                    .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
-                    .map(|d| {
-                        d.with_timezone(&chrono::Local)
-                            .format("%Y.%m.%d")
-                            .to_string()
-                    })
-                    .unwrap_or_default(),
+                value: value.clone(),
                 day,
-                tiers: vec![],
-                name: value["characterName"].as_str()?.to_owned(),
-                series: value["seriesName"].as_str()?.to_owned(),
-                tier: tier.to_ascii_uppercase(),
-                level: value["level"].as_u64()?.try_into().ok()?,
-                count: value["count"].as_u64()?.try_into().ok()?,
-                serial: value["serial"].as_str().unwrap_or_default().to_owned(),
-                fresh: value["isNew"] == true,
                 blank: match (shown, source.masked) {
                     (true, _) => "",
                     (_, true) => "이미지 숨김",
@@ -171,34 +164,17 @@ mod account {
 
         pub(super) fn into_row(self) -> AlbumCard {
             let image = Image::from_rgba8_premultiplied;
-            let (mut plate, mut subject, mut front) = Default::default();
+            let mut row = describe(&self.value).unwrap_or_default();
             if self.sharp {
-                plate = image(self.face.plate);
+                row.plate = image(self.face.plate);
                 if let Some((figure, print)) = self.face.layers {
-                    (subject, front) = (image(figure), image(print));
+                    (row.subject, row.front) = (image(figure), image(print));
                 }
             }
-            AlbumCard {
-                plate,
-                subject,
-                front,
-                fresh: self.fresh,
-                blank: self.blank.into(),
-                character: self.character.into(),
-                asset: self.asset.into(),
-                day: self.day.into(),
-                first: self.first.into(),
-                tiers: ModelRc::new(VecModel::from(
-                    self.tiers.into_iter().map(Into::into).collect::<Vec<_>>(),
-                )),
-                name: self.name.into(),
-                series: self.series.into(),
-                tier: self.tier.into(),
-                level: self.level,
-                count: self.count,
-                serial: self.serial.into(),
-                art: image(self.face.flat),
-            }
+            row.art = image(self.face.flat);
+            row.blank = self.blank.into();
+            row.day = self.day.into();
+            row
         }
     }
 
@@ -236,6 +212,11 @@ mod account {
             .unwrap_or(6)
     }
 
+    /// Identifies one picture across filters and refreshes.
+    fn key(row: &AlbumCard) -> String {
+        format!("{}:{}:{}", row.character, row.tier, row.asset)
+    }
+
     impl Catalog {
         fn append(&mut self, value: &Value) -> Result<(), &'static str> {
             let revision = value["revision"].as_u64().ok_or(CONNECTION)?;
@@ -271,42 +252,60 @@ mod account {
             self.cursor = cursor;
             Ok(())
         }
-        fn load(&mut self, call: &Service, more: bool) -> Result<(), &'static str> {
-            if !more {
+        /// Read every page of one album revision.
+        fn load(&mut self, call: &Service) -> Result<(), &'static str> {
+            let mut result = Err(MOVED);
+            for _ in 0..2 {
                 self.revision = None;
                 self.cursor = None;
                 self.rows.clear();
+                result = self.read(call);
+                if result != Err(MOVED) {
+                    break;
+                }
             }
-            let next = call(AlbumRequest::Page {
-                cursor: self.cursor.as_deref(),
-                trashed: self.trash,
-            })
-            .ok_or(CONNECTION)?;
-            self.append(&next)
+            result
         }
-        fn page(
-            &self,
-            source: &Source,
-            page: usize,
-        ) -> Result<Page, &'static str> {
+        fn read(&mut self, call: &Service) -> Result<(), &'static str> {
+            loop {
+                let next = call(AlbumRequest::Page {
+                    cursor: self.cursor.as_deref(),
+                    trashed: self.trash,
+                })
+                .ok_or(CONNECTION)?;
+                self.append(&next)?;
+                if self.cursor.is_none() {
+                    return Ok(());
+                }
+            }
+        }
+        /// Every character once, at the best matching tier, grouped by series.
+        fn view(&mut self) -> Result<View, &'static str> {
+            if self.rows.iter().any(|r| describe(r).is_none()) {
+                return Err(CONNECTION);
+            }
+            let fits = |r: &Value, tier: &str| tier.is_empty() || text(r, "tier") == tier;
+            // A tier or refresh can empty the chosen series.
+            if !self.rows.iter().any(|r| series(r) == self.series && fits(r, &self.tier)) {
+                self.series.clear();
+            }
             let mut groups: BTreeMap<(&str, &str), Vec<&Value>> = BTreeMap::new();
-            let mut counts: BTreeMap<&str, i32> = BTreeMap::new();
             for row in &self.rows {
                 groups
                     .entry((series(row), text(row, "characterId")))
                     .or_default()
                     .push(row);
             }
-            let mut visible = vec![];
+            let mut view = View::default();
             for ((name, id), mut group) in groups {
                 group.sort_by_key(|r| rank(r));
-                let Some(best) = group
-                    .iter()
-                    .find(|r| self.tier.is_empty() || text(r, "tier") == self.tier)
-                else {
+                let Some(best) = group.iter().find(|r| fits(r, &self.tier)) else {
                     continue;
                 };
-                *counts.entry(name).or_default() += 1;
+                match view.series.last_mut() {
+                    Some((last, count)) if last == name => *count += 1,
+                    _ => view.series.push((name.to_owned(), 1)),
+                }
                 if !self.series.is_empty() && self.series != name {
                     continue;
                 }
@@ -316,37 +315,25 @@ mod account {
                     .filter(|(c, _)| c == id)
                     .and_then(|(_, tier)| group.iter().find(|r| text(r, "tier") == tier))
                     .unwrap_or(best);
-                visible.push((
-                    *selected,
-                    group
-                        .iter()
-                        .map(|r| text(r, "tier").to_ascii_uppercase())
-                        .collect::<Vec<_>>(),
-                ));
+                match view.groups.last_mut() {
+                    Some((last, count)) if last == name => *count += 1,
+                    _ => view.groups.push((name.to_owned(), 1)),
+                }
+                let tiers = group.iter().map(|r| text(r, "tier").to_ascii_uppercase());
+                view.rows.push(((*selected).clone(), tiers.collect()));
             }
-            let page = page.min(visible.len().saturating_sub(1) / 12);
-            let start = (page * 12).min(visible.len());
-            let rows = visible[start..visible.len().min(start + 12)]
-                .par_iter()
-                .map(|(r, tiers)| {
-                    let mut card = Card::read(source, r, false).ok_or(CONNECTION)?;
-                    card.tiers = tiers.clone();
-                    Ok(card)
-                })
-                .collect::<Result<Vec<_>, &'static str>>()?;
-            Ok(Page {
-                rows,
-                page,
-                more: visible.len() > page * 12 + 12,
-                series: counts.into_iter().map(|(s, n)| (s.to_owned(), n)).collect(),
-            })
+            let people: HashSet<_> = self.rows.iter().map(|r| text(r, "characterId")).collect();
+            let cards: u64 = self.rows.iter().filter_map(|r| r["count"].as_u64()).sum();
+            view.summary = format!("캐릭터 {}명  ·  카드 {cards}장", people.len());
+            Ok(view)
         }
     }
-    struct Page {
-        rows: Vec<Card>,
-        page: usize,
-        more: bool,
+    #[derive(Default)]
+    struct View {
+        rows: Vec<(Value, Vec<String>)>,
+        groups: Vec<(String, i32)>,
         series: Vec<(String, i32)>,
+        summary: String,
     }
     #[derive(Default)]
     struct Session {
@@ -355,17 +342,34 @@ mod account {
         current: Arc<AtomicUsize>,
         art: Arc<AtomicUsize>,
         state: RefCell<Catalog>,
+        // The listed cards and their series runs.
+        shown: RefCell<Vec<Value>>,
+        groups: RefCell<Vec<(String, i32)>>,
+        // Faces are painted when their tile first comes near the screen.
+        faces: RefCell<HashMap<String, AlbumCard>>,
+        wanted: RefCell<BTreeSet<usize>>,
+        pending: RefCell<HashSet<String>>,
+        opened: Cell<usize>,
     }
+    /// About 0.6 MB each. Far tiles are painted again when they return.
+    const FACES: usize = 240;
     impl Session {
         fn reset(&self, app: &Trial) {
             self.current.fetch_add(1, Ordering::Relaxed);
             self.art.fetch_add(1, Ordering::Relaxed);
             *self.state.borrow_mut() = Catalog::default();
+            self.opened.set(self.opened.get() + 1);
+            self.shown.take();
+            self.groups.take();
+            self.faces.take();
+            self.wanted.take();
+            self.pending.take();
             clear(app);
             let ui = app.global::<CardIndex>();
             ui.set_index(-1);
             ui.set_trashed(false);
-            ui.set_extra(false);
+            ui.set_summary(Default::default());
+            self.layout(app);
             ui.set_tier(Default::default());
             ui.set_series(Default::default());
             ui.set_names(Default::default());
@@ -376,6 +380,104 @@ mod account {
             ui.set_face(0);
             app.global::<crate::Packs>().invoke_reset();
         }
+        /// Series headings with the number of tile rows above each.
+        fn layout(&self, app: &Trial) {
+            let ui = app.global::<CardIndex>();
+            let columns = ui.get_columns().max(1);
+            let (mut first, mut above) = (0, 0);
+            let mut lines = vec![];
+            for (title, count) in self.groups.borrow().iter() {
+                lines.push(AlbumLine {
+                    title: title.as_str().into(),
+                    count: *count,
+                    first,
+                    above,
+                });
+                first += count;
+                above += (count + columns - 1) / columns;
+            }
+            ui.set_lines(ModelRc::new(VecModel::from(lines)));
+            ui.set_tile_rows(above);
+        }
+
+        /// Collect the tiles that appear in one frame, then paint them together.
+        fn want(self: &Rc<Self>, app: &Trial, index: usize) {
+            let mut wanted = self.wanted.borrow_mut();
+            wanted.insert(index);
+            if wanted.len() == 1 {
+                let (weak, s) = (app.as_weak(), self.clone());
+                slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                    let wanted = s.wanted.take();
+                    if let Some(app) = weak.upgrade().filter(|app| app.get_album_open()) {
+                        s.paint(&app, wanted);
+                    }
+                });
+            }
+        }
+
+        fn paint(self: &Rc<Self>, app: &Trial, wanted: BTreeSet<usize>) {
+            let Some(center) = wanted.iter().nth(wanted.len() / 2).copied() else {
+                return;
+            };
+            let opened = self.opened.get();
+            let mut jobs = vec![];
+            for value in wanted.iter().filter_map(|i| self.shown.borrow().get(*i).cloned()) {
+                let Some(id) = describe(&value).as_ref().map(key) else {
+                    continue;
+                };
+                if !self.pending.borrow_mut().insert(id.clone()) {
+                    continue;
+                }
+                let (tx, rx) = futures_channel::oneshot::channel();
+                jobs.push((value, tx));
+                let (weak, s) = (app.as_weak(), self.clone());
+                slint::spawn_local(async move {
+                    let card: Option<Card> = rx.await.ok().flatten();
+                    let Some(app) = weak.upgrade().filter(|_| s.opened.get() == opened) else {
+                        return;
+                    };
+                    s.pending.borrow_mut().remove(&id);
+                    if let Some(card) = card {
+                        s.place(&app, id, card.into_row(), center);
+                    }
+                })
+                .unwrap();
+            }
+            let source = self.source(app);
+            std::thread::spawn(move || {
+                jobs.into_par_iter().for_each(|(value, tx)| {
+                    let _ = tx.send(Card::read(&source, &value, false));
+                });
+            });
+        }
+
+        fn place(&self, app: &Trial, id: String, card: AlbumCard, center: usize) {
+            let rows = app.get_album_rows();
+            let mut faces = self.faces.borrow_mut();
+            if let Some((i, mut row)) = rows.iter().enumerate().find(|(_, r)| key(r) == id) {
+                (row.art, row.blank, row.day) =
+                    (card.art.clone(), card.blank.clone(), card.day.clone());
+                rows.set_row_data(i, row);
+            }
+            faces.insert(id, card);
+            if faces.len() <= FACES {
+                return;
+            }
+            let near: HashSet<_> = rows
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| i.abs_diff(center) < FACES / 3)
+                .map(|(_, r)| key(&r))
+                .collect();
+            faces.retain(|id, _| near.contains(id));
+            for (i, mut row) in rows.iter().enumerate() {
+                if row.art.size().width > 0 && !near.contains(&key(&row)) {
+                    row.art = Default::default();
+                    rows.set_row_data(i, row);
+                }
+            }
+        }
+
         fn origin(self: &Rc<Self>, app: &Trial) {
             let Some(root) = self.root.clone() else {
                 return;
@@ -400,7 +502,7 @@ mod account {
                     if packs.get_wanted() {
                         packs.invoke_act("list".into(), "".into());
                     } else {
-                        s.run(&app, "page", "", 0);
+                        s.run(&app, "page", "");
                     }
                 }
             })
@@ -411,7 +513,7 @@ mod account {
                 && app.get_album_open()
                 && !app.get_private_mode()
         }
-        fn run(self: &Rc<Self>, app: &Trial, op: &str, arg: &str, page: i32) {
+        fn run(self: &Rc<Self>, app: &Trial, op: &str, arg: &str) {
             if app.get_private_mode() || !app.get_album_open() || app.get_album_loading() {
                 return;
             }
@@ -423,7 +525,6 @@ mod account {
             let mut data = self.state.borrow().clone();
             let mut change = None;
             let mut fetch = false;
-            let mut more = false;
             let mut index = -1;
             match op {
                 "page" => {
@@ -441,14 +542,7 @@ mod account {
                     };
                     fetch = true;
                 }
-                "more" if data.cursor.is_some() => {
-                    fetch = true;
-                    more = true;
-                }
-                "tier" => {
-                    data.tier = arg.to_ascii_lowercase();
-                    data.series.clear();
-                }
+                "tier" => data.tier = arg.to_ascii_lowercase(),
                 "series" => data.series = arg.to_owned(),
                 "variant" | "move" | "art" | "asset" | "folder" | "sharp" => {
                     let Some(row) = app.get_album_rows().row_data(ui.get_index() as usize) else {
@@ -506,7 +600,6 @@ mod account {
             app.set_album_loading(true);
             app.set_album_error(Default::default());
             let root = self.root.clone();
-            let source = self.source(app);
             let Some(call) = self.fixture.clone().or_else(|| {
                 let root = root.clone()?;
                 Some(Arc::new(move |req: AlbumRequest<'_>| {
@@ -540,18 +633,15 @@ mod account {
                         };
                     }
                     if fetch {
-                        if let Err(err) = data.load(&call, more) {
-                            if err == MOVED {
-                                data.load(&call, false)?;
-                                notice = "앨범 변경 · 첫 페이지부터 다시 표시";
-                            } else if !notice.is_empty() {
-                                return Err("카드 이동 완료 · 목록 새로고침 필요");
+                        if let Err(err) = data.load(&call) {
+                            return Err(if notice.is_empty() {
+                                err
                             } else {
-                                return Err(err);
-                            }
+                                "카드 이동 완료 · 목록 새로고침 필요"
+                            });
                         }
                     }
-                    let view = data.page(&source, page.max(0) as usize)?;
+                    let view = data.view()?;
                     Ok((view, data, notice))
                 })();
                 let _ = tx.send(result);
@@ -585,7 +675,7 @@ mod account {
                             });
                         }
                         ui.set_trashed(data.trash);
-                        ui.set_extra(data.cursor.is_some());
+                        ui.set_summary(view.summary.into());
                         ui.set_tier(data.tier.to_ascii_uppercase().into());
                         ui.set_series(data.series.as_str().into());
                         ui.set_names(ModelRc::new(VecModel::from(
@@ -598,14 +688,25 @@ mod account {
                                 .collect::<Vec<_>>(),
                         )));
                         *s.state.borrow_mut() = data;
-                        app.set_album_rows(ModelRc::new(VecModel::from(
-                            view.rows
-                                .into_iter()
-                                .map(Card::into_row)
-                                .collect::<Vec<_>>(),
-                        )));
-                        app.set_album_page(view.page as i32);
-                        app.set_album_more(view.more);
+                        let faces = s.faces.borrow();
+                        let (mut listed, mut rows) = (vec![], vec![]);
+                        for (value, tiers) in view.rows {
+                            let mut row = describe(&value).unwrap_or_default();
+                            // Known faces stay, so a filter never blanks the cards.
+                            if let Some(face) = faces.get(&key(&row)) {
+                                (row.art, row.blank, row.day) =
+                                    (face.art.clone(), face.blank.clone(), face.day.clone());
+                            }
+                            let tiers: Vec<_> = tiers.into_iter().map(Into::into).collect();
+                            row.tiers = ModelRc::new(VecModel::from(tiers));
+                            rows.push(row);
+                            listed.push(value);
+                        }
+                        drop(faces);
+                        *s.shown.borrow_mut() = listed;
+                        *s.groups.borrow_mut() = view.groups;
+                        app.set_album_rows(ModelRc::new(VecModel::from(rows)));
+                        s.layout(&app);
                         app.set_album_connected(true);
                         ui.set_index(index);
                         // Another tier of the open card keeps the same index.
@@ -662,13 +763,20 @@ mod account {
                     return;
                 }
                 let rows = app.get_album_rows();
-                let mut current = rows.iter().enumerate();
-                if let Some((i, old)) =
-                    current.find(|(_, r)| r.character == character && r.tier == tier)
-                {
+                let open = app.global::<CardIndex>().get_index();
+                for (i, old) in rows.iter().enumerate() {
+                    let this = old.character == character && old.tier == tier;
+                    // Only the open card keeps its large layers.
+                    if !this && old.plate.size().width > 0 {
+                        let (plate, subject, front) = Default::default();
+                        rows.set_row_data(i, AlbumCard { plate, subject, front, ..old });
+                    }
+                }
+                let old = rows.row_data(open as usize);
+                if let Some(old) = old.filter(|r| r.character == character && r.tier == tier) {
                     let mut row = card.into_row();
-                    (row.tiers, row.day) = (old.tiers, old.day);
-                    rows.set_row_data(i, row);
+                    row.tiers = old.tiers;
+                    rows.set_row_data(open as usize, row);
                 }
             })
             .unwrap();
@@ -758,18 +866,21 @@ mod account {
                     s.origin(&app);
                 }
             } else {
-                s.run(&app, "page", "", page);
+                s.run(&app, "page", "");
             }
         });
         let weak = app.as_weak();
         app.global::<CardIndex>().on_act(move |op, arg| {
             let Some(app) = weak.upgrade() else { return };
-            let page = if matches!(op.as_str(), "tier" | "series" | "refresh" | "switch") {
-                0
-            } else {
-                app.get_album_page()
-            };
-            state.run(&app, &op, &arg, page);
+            match op.as_str() {
+                "columns" => state.layout(&app),
+                "face" => {
+                    if let Ok(index) = arg.parse() {
+                        state.want(&app, index);
+                    }
+                }
+                _ => state.run(&app, &op, &arg),
+            }
         });
     }
 
@@ -791,12 +902,22 @@ mod account {
                     if !trashed {
                         cards.push(card("h", "sr", "밤의 기록"));
                         cards.push(card("m", "n", "오후의 도서관"));
+                        // Enough people to scroll, split over two pages.
+                        for i in 0..34 {
+                            let tier = ["n", "r", "ssr", "sr", "lr", "r", "ur"][i % 7];
+                            let name = if i < 27 { "달빛 항해" } else { "아주 긴 이름의 여름 정원 이야기와 밤의 기록 모음" };
+                            cards.push(card(&format!("p{i:02}"), tier, name));
+                        }
                     }
                     if trashed == *deleted {
                         cards.push(card("m", "ur", "오후의 도서관"));
                     }
-                    assert!(cursor.is_none());
-                    Some(serde_json::json!({"cards":cards,"revision":1,"nextCursor":null}))
+                    let half = cards.len() / 2;
+                    let (cards, next) = match cursor {
+                        None => (&cards[..half], Some("half")),
+                        Some(_) => (&cards[half..], None),
+                    };
+                    Some(serde_json::json!({"cards":cards,"revision":1,"nextCursor":next}))
                 }
                 AlbumRequest::Move {
                     character,

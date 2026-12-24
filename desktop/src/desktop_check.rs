@@ -3136,10 +3136,33 @@ async fn check_album(app: &Trial, folder: &std::path::Path) {
     wait("album index", idle).await;
     assert_eq!(
         app.get_album_rows().row_count(),
-        2,
+        36,
         "{}",
         app.get_album_error()
     );
+    // Series of 27, 1, 7 and 1 fill whole rows of the visible column count.
+    wait("album columns", || {
+        let columns = |n: i32| [27, 1, 7, 1].iter().map(|c| (c + n - 1) / n).sum::<i32>();
+        (3..9).any(|n| columns(n) == ui.get_tile_rows())
+    })
+    .await;
+    // Only tiles near the screen are painted.
+    let painted = || {
+        let rows = app.get_album_rows();
+        rows.iter().filter(|r| r.art.size().width > 0).count()
+    };
+    wait("first faces", || painted() >= 12).await;
+    delay(700).await;
+    assert!(painted() < 36, "{}", painted());
+    capture(app, &folder.join("album-list.jpg"));
+    app.window().dispatch_event(WindowEvent::KeyPressed { text: Key::End.into() });
+    wait("last faces", || {
+        let last = app.get_album_rows().row_data(35).unwrap();
+        last.art.size().width > 0
+    })
+    .await;
+    delay(300).await;
+    capture(app, &folder.join("album-end.jpg"));
     act("tier", "N");
     wait("N filter", idle).await;
     assert_eq!(app.get_album_rows().row_data(0).unwrap().tier, "N");

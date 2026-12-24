@@ -447,12 +447,12 @@ sidebar opens release dates, manga releases and the album. Generated media
 includes five example cards. With a real library, both album shortcuts show
 the configured server. HTTPS is supported, as is a shared IPv4 address
 when Windows routes it through the Tailscale adapter without an HTTP proxy.
-Opening the album requests its first page. The Home card pack requests the
-pack list instead. Each
-page shows up to twelve characters at their highest matching tier. 더 불러오기
-adds another server page to the series and tier filters. Changed revisions
-restart the list. Select a character for other tiers, first draw, card back,
-original asset and character folder. 원화 보기 uses the local image or a
+Opening the album loads the kept cards. The Home card pack requests the
+pack list instead. Each visit reads every page of one album revision and
+shows each character at the highest matching tier, grouped by series. The
+left list and the tier buttons filter the loaded cards. Only tiles near the
+screen are painted, and about 240 faces stay in memory. Select a character
+for other tiers, first draw, card back, original asset and character folder. 원화 보기 uses the local image or a
 signed remote ticket when needed.
 
 Card faces follow the finished React design (`_tools/app/src/cards`). `home_album/face.rs`
@@ -471,6 +471,7 @@ server's daily cover, preferring local thumbnails. Safe mode hides this art.
 Click a sealed thumbnail for the large preview. Tap the seal, press Enter or
 Space, or drag the seal to the right to open the pack. A short, slow drag
 snaps back without opening. The 개봉 button starts the same tear directly.
+The Home pack uses the free sidebar height and the quick memo gives way to it.
 The five cards rise out of the wrapper and spread face down. Reduced motion
 shows the results immediately. Turn individual cards, reveal all but the
 best, or skip the animation. Resting on a hidden SR or better card hints at its
