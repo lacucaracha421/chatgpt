@@ -91,6 +91,98 @@ pub(crate) fn view_path() -> Option<PathBuf> {
         .then(|| config.join("com.lakomics.desktop/native-asset-view-v1.json"))
 }
 
+const SHELF_MODES: [(&str, super::ShelfMode); 4] = [
+    ("flat", super::ShelfMode::Flat),
+    ("model", super::ShelfMode::Model),
+    ("books", super::ShelfMode::Books),
+    ("spines", super::ShelfMode::Spines),
+];
+
+// Status and rating filters start cleared, so only the layout is stored.
+fn shelf_settings(app: &Trial) -> Value {
+    let m = app.global::<super::ShelfMemory>();
+    let shelf = |mode, size: i32, group: i32, order: super::ShelfOrder| {
+        let name = SHELF_MODES.iter().find(|(_, known)| *known == mode);
+        json!({"mode": name.map(|(name, _)| name), "size": size, "group": group,
+            "sort": order.sort, "reversed": order.reversed})
+    };
+    json!({
+        "manga": shelf(m.get_manga_mode(), 0, 0, m.get_manga_order()),
+        "game": shelf(m.get_game_mode(), m.get_game_size(), m.get_game_group(), m.get_game_order()),
+        "film": shelf(m.get_film_mode(), m.get_film_size(), m.get_film_group(), m.get_film_order()),
+        "av": shelf(m.get_av_mode(), m.get_av_size(), m.get_cast_group(), m.get_av_order()),
+    })
+}
+
+// Accept only what each tab offers. A missing or unknown choice keeps the default.
+fn load_shelves(app: &Trial, saved: &Value) {
+    use super::ShelfMode::{Books, Flat, Model, Spines};
+    let m = app.global::<super::ShelfMemory>();
+    let mode = |tab: &str, offered: &[super::ShelfMode]| {
+        let name = saved[tab]["mode"].as_str()?;
+        let (_, mode) = SHELF_MODES.iter().find(|(known, _)| *known == name)?;
+        offered.contains(mode).then_some(*mode)
+    };
+    let pick = |tab: &str, key: &str, offered: &[i32]| {
+        let value = i32::try_from(saved[tab][key].as_i64()?).ok()?;
+        offered.contains(&value).then_some(value)
+    };
+    let order = |tab: &str| {
+        Some(super::ShelfOrder {
+            sort: pick(tab, "sort", &[0, 1, 2, 3, 4])?,
+            reversed: saved[tab]["reversed"] == true,
+            rating: 0,
+        })
+    };
+    if let Some(v) = mode("manga", &[Books, Flat, Model]) {
+        m.set_manga_mode(v);
+    }
+    if let Some(v) = mode("game", &[Spines, Flat, Model]) {
+        m.set_game_mode(v);
+    }
+    if let Some(v) = mode("film", &[Spines, Flat]) {
+        m.set_film_mode(v);
+    }
+    if let Some(v) = mode("av", &[Spines, Flat, Model]) {
+        m.set_av_mode(v);
+    }
+    if let Some(v) = pick("game", "size", &[0, 1, 2]) {
+        m.set_game_size(v);
+    }
+    if let Some(v) = pick("film", "size", &[0, 1, 2, 3]) {
+        m.set_film_size(v);
+    }
+    if let Some(v) = pick("av", "size", &[0, 1, 2, 3]) {
+        m.set_av_size(v);
+    }
+    if let Some(v) = order("manga") {
+        m.set_manga_order(v);
+    }
+    if let Some(v) = order("game") {
+        m.set_game_order(v);
+    }
+    if let Some(v) = order("film") {
+        m.set_film_order(v);
+    }
+    if let Some(v) = order("av") {
+        m.set_av_order(v);
+    }
+    // Release-year groups need the release-date order.
+    if let Some(v) = pick("game", "group", &[0, 1, 2]) {
+        m.set_game_group(if v == 2 && m.get_game_order().sort != 1 {
+            0
+        } else {
+            v
+        });
+    }
+    if let Some(v) = pick("film", "group", &[0, 3, 4]) {
+        m.set_film_group(v);
+    }
+    if let Some(v) = pick("av", "group", &[0, 5]) {
+        m.set_cast_group(v);
+    }
+}
+
 // Store explicit view choices only. Opening a saved day temporarily changes
 // sort and duration. Searches stay session-local. Persist masking and the
 // rating filter only when the user has opted in.
@@ -118,6 +210,7 @@ fn view_settings(app: &Trial) -> Value {
         "collectionFilmColumns": app.get_film_columns(),
         "collectionAvColumns": app.get_av_columns(),
         "collectionShelfSparse": app.get_shelf_sparse(),
+        "collectionShelves": shelf_settings(app),
         "columns": app.get_columns(),
         "justified": app.get_justified(),
         "groupDates": app.get_groups(),
@@ -275,6 +368,7 @@ fn load_view(app: &Trial, path: &Path) {
     if let Some(on) = view["collectionShelfSparse"].as_bool() {
         app.set_shelf_sparse(on);
     }
+    load_shelves(app, &view["collectionShelves"]);
     if let Some(columns) = number("columns", 3, 12) {
         app.set_columns(columns);
     }
@@ -317,6 +411,23 @@ fn save_view(app: &Trial, path: &Path) -> std::io::Result<()> {
     fs::rename(staging, path)
 }
 
+// A shelf choice reaches the file at once, so a crash or a forced update does
+// not lose it. Dragging the size slider still writes once.
+pub fn keep_shelves(app: &Trial, path: &Path) {
+    let (weak, path) = (app.as_weak(), path.to_owned());
+    let timer = slint::Timer::default();
+    app.global::<super::ShelfMemory>().on_keep(move || {
+        let (weak, path) = (weak.clone(), path.clone());
+        let delay = std::time::Duration::from_millis(400);
+        timer.start(slint::TimerMode::SingleShot, delay, move || {
+            let Some(app) = weak.upgrade() else { return };
+            if let Err(error) = save_view(&app, &path) {
+                eprintln!("Could not save gallery view settings: {error}");
+            }
+        });
+    });
+}
+
 pub fn check_branches(app: &Trial, path: &Path) {
     let tree = app.global::<super::IndexTree>();
     let before = view_settings(app);
@@ -339,8 +450,18 @@ pub fn check_view(app: &Trial, path: &Path) {
     app.set_safe_only(true);
     app.set_game_columns(7);
     app.set_manga_columns(10);
+    let shelves = shelf_settings(app);
+    let chosen = json!({
+        "manga": {"mode":"model","size":0,"group":0,"sort":3,"reversed":true},
+        "game": {"mode":"flat","size":2,"group":2,"sort":1,"reversed":true},
+        "film": {"mode":"flat","size":3,"group":4,"sort":4,"reversed":false},
+        "av": {"mode":"spines","size":0,"group":5,"sort":2,"reversed":true},
+    });
+    load_shelves(app, &chosen);
+    assert_eq!(shelf_settings(app), chosen);
     let expected = view_settings(app);
     save_view(app, path).unwrap();
+    load_shelves(app, &shelves);
     app.set_recent_destinations(Default::default());
     app.global::<super::Comics>().set_bookmark_source(3);
     app.global::<super::Comics>().set_rtl(true);
@@ -368,6 +489,13 @@ pub fn check_view(app: &Trial, path: &Path) {
     app.set_oldest(false);
     load_view(app, path);
     assert_eq!(view_settings(app), expected);
+    // A choice the tab does not offer keeps the current one.
+    load_shelves(
+        app,
+        &json!({"film":{"mode":"model","size":9,"group":1,"sort":7}}),
+    );
+    assert_eq!(shelf_settings(app), chosen);
+    load_shelves(app, &shelves);
     assert!(app.get_private_mode() && app.get_safe_only() && app.get_remember_modes());
     app.set_remember_modes(false);
     assert!(view_settings(app).get("modes").is_none());
@@ -393,6 +521,7 @@ pub fn restore(app: &Trial, library: bool) {
         app.set_preferred_info(true);
         app.set_info_open(true);
         load_view(app, path);
+        keep_shelves(app, path);
         let picks = path.with_file_name(format!("native-picks-{}.json", library_key(app)));
         app.set_pick_settings(picks.to_string_lossy().as_ref().into());
     }

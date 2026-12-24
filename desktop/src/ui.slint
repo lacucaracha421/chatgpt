@@ -40,7 +40,8 @@ import { WorkEdit, WorkEditor, FavoriteBrowser, WorkEntry, AvInbox, AvInboxItem,
 export { WorkEdit, WorkEntry, AvInbox, AvInboxItem, AvInboxRow }
 import { AvJacket } from "av_jacket.slint";
 export { AvJacket }
-import { WorkShelf, WorkTile, WorkSection, WorkPosition } from "work_shelf.slint";
+import { WorkShelf, WorkTile, WorkSection, WorkPosition, ShelfMemory, ShelfMode, ShelfOrder } from "work_shelf.slint";
+export { ShelfMemory, ShelfMode, ShelfOrder }
 import { WorkDetails, WorkInfo, WorkFact } from "work_details.slint";
 export { WorkTile, WorkSection, WorkPosition, WorkInfo, WorkFact, BookRun, VolumeTile }
 import { ReleaseBrowser } from "release_browser.slint";
@@ -2108,7 +2109,8 @@ export component Trial inherits Window {
         x: grid.x; width: grid.width; y: grid.y; height: grid.height;
         private property <bool> filtered: root.query != "" || root.favorite || root.tag-filters.length > 0 ||
             root.media-filter != 0 || root.aspect != 0 || root.length-label != "";
-        private property <bool> include-children: folder-shelf.has-children && root.direct-only;
+        private property <bool> ungrouped: root.in-series && SeriesHub.ungrouped;
+        private property <bool> include-children: ungrouped || (folder-shelf.has-children && root.direct-only);
         Text { y: parent.height/2 - 52px; height: Graphite.row-height; text: root.area == 3 && !root.private-mode && root.query == "" && !root.favorite && root.aspect == 0 && root.media-filter == 0 && root.length-label == "" && !root.safe-only ? "폴더 미지정 이미지 없음" : root.media-filter == 2 || root.length-label != "" ? "표시할 영상 없음" : root.media-filter == 1 ? "표시할 이미지 없음" : "표시할 에셋 없음"; color: Graphite.secondary; font-size: Graphite.heading; horizontal-alignment: center; }
         Action {
             visible: !root.private-mode && (parent.filtered || parent.include-children || root.area != 0 || root.folder-id != "");
@@ -2117,6 +2119,7 @@ export component Trial inherits Window {
             filled: true;
             trigger => {
                 if parent.filtered {root.reset-results();}
+                else if parent.ungrouped {SeriesHub.select("all","");}
                 else if parent.include-children {
                     root.direct-only = false; root.browse(root.query,root.favorite,root.oldest,0);
                 } else {root.reset();}
@@ -2192,8 +2195,8 @@ export component Trial inherits Window {
         slide: self.visible ? root.shelf-slide : 0px;
         toggle(open) => {root.toggle-shelf(open);}
         folders:root.folders; matching:root.shown-total;
-        folder-scope: folder-shelf.has-children && SeriesHub.cross;
-        can-create: self.folder-scope && folder-shelf.can-create;
+        folder-scope: (folder-shelf.has-children && SeriesHub.cross) || SeriesHub.can-ungroup;
+        can-create: self.folder-scope && SeriesHub.cross && folder-shelf.can-create;
         new-series => {folder-shelf.new-series();}
         pick(i)=>{root.pick-folder(i);}
         selection: root.marked-indices;
@@ -2203,14 +2206,21 @@ export component Trial inherits Window {
         safe-only: root.safe-only;
         shortcut(e) => {root.nav-key(e)}
     }
-    if folder-shelf.has-children && (folder-shelf.visible || (series-shelf.visible && SeriesHub.cross)): SegmentTrack {
+    if (folder-shelf.has-children && folder-shelf.visible) || (series-shelf.visible && series-shelf.folder-scope): SegmentTrack {
+        private property <bool> series: series-shelf.visible && SeriesHub.can-ungroup;
+        private property <bool> direct: series ? SeriesHub.ungrouped : root.direct-only;
         x: grid.x + 16px;
         y: folder-shelf.y + (series-shelf.visible ? 5px : folder-shelf.height - 40px);
         framed: true; width: 196px; height: 32px;
         for name[i] in ["하위 폴더 포함", "이 폴더만"]: Action {
             x: i == 0 ? 3px : 112px; y: 3px; width: i == 0 ? 108px : 81px; height: 26px;
-            active: root.direct-only == (i == 1); label: name; checkable: true; busy: root.loading || root.folder-saving;
-            trigger => {if !self.active {toolbar.scope(i == 1);}}
+            active: parent.direct == (i == 1); label: name; checkable: true;
+            busy: root.loading || root.folder-saving || (parent.series && (root.series-loading || SeriesHub.saving));
+            trigger => {
+                if self.active {return;}
+                if parent.series {SeriesHub.select(i == 1 ? "ungrouped" : "all","");}
+                else {toolbar.scope(i == 1);}
+            }
             shortcut(e) => {root.nav-key(e)}
         }
     }

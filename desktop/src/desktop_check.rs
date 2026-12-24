@@ -2570,6 +2570,10 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         window_state::check_view(app, &folder.join("test-asset-view.json"));
+        let kept = folder.join("kept-shelves.json");
+        window_state::keep_shelves(app, &kept);
+        app.global::<super::ShelfMemory>().invoke_keep();
+        wait("shelf choice saved", || kept.exists()).await;
         assert!(!app.get_failed());
         fs::write(folder.join("complete.txt"), "Desktop trial completed\n").unwrap();
         app.hide().unwrap();

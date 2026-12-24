@@ -650,8 +650,7 @@ manga open in 책장. Other views remain available in the toolbar. Hover
 over a game or film spine to preview the work in its row. Select 감상 to
 open it directly. Click a spine to pull out its cover and
 click the cover or press Enter to open the work. Click empty space or press
-Escape to put it back. Each type remembers its own spine size for the
-session. In 보기, adjust the row size from 5 to 12, group
+Escape to put it back. In 보기, adjust the row size from 5 to 12, group
 games by device or year, films by decade or director, and AV by performer.
 Use the group shortcuts above the shelf to jump to the first work in a
 group. A cover raised by the pointer settles back once the pointer leaves.
@@ -666,7 +665,9 @@ When several performers share a work, it appears under each name but counts
 once in the total. Sort by edit time, release date, date added, title or rating.
 Choose either direction. Missing release dates sort last. Drag 보기 → 내 별점 to
 match a half-star score exactly, select 미평가 for unrated works, or choose
-전체 to clear the filter. The view settings stay with each type for the session. Films use flat posters. AV has a
+전체 to clear the filter. Each type keeps its own layout, spine size, grouping,
+sort and direction. A change is saved at once and restored on the next launch.
+Search text, status and the rating filter start cleared. Films use flat posters. AV has a
 separate shelf and stays out of Home and general search.
 Leaving the AV shelf for another workspace resets the category to games.
 With asset editing and a connected account, open 최애 캐릭터 from the
@@ -877,6 +878,9 @@ include descendants. Use 하위 폴더 포함 or 이 폴더만 above the gallery
 change the scope. In a series parent, 이 폴더만 limits the grid to assets
 assigned directly to the parent. The character strip and scope controls
 stay in place so you can still navigate to characters in child series.
+A series with character groups opens with everything. There 이 폴더만 leaves
+only images that belong to no group and sit directly in the folder, including
+those of ungrouped characters.
 The media switch (전체, 이미지, 영상) stays in the title bar when browsing
 folders. In empty results, 필터 초기화 clears the search and
 result filters within the current location, preserving sort and rating.

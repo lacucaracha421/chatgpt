@@ -90,6 +90,9 @@ export global SeriesHub {
         peek-id="";over-chip=false;over-people=false;peek-people=[];
     }
     in property <[SeriesOption]> groups;
+    // A series with groups can also show only the images outside them.
+    out property <bool> ungrouped: !cross && filter == "ungrouped";
+    out property <bool> can-ungroup: !cross && at-root && (groups.length > 0 || ungrouped);
     in property <[SeriesOption]> destinations;
     in property <SeriesCard> current;
     in property <string> series-key;

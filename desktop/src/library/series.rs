@@ -145,7 +145,7 @@ fn classes(db: &Connection, root: &Path, id: &str) -> rusqlite::Result<Classes> 
     }
 }
 pub(super) fn projected(classes: &Classes, filter: &str) -> String {
-    let members = filter.contains(':');
+    let members = filter.contains(':') || filter == "ungrouped";
     let mut list: Vec<(&str, &str)> = Vec::new();
     for (id, class) in classes {
         if members {
@@ -223,6 +223,17 @@ pub(super) fn scope(q: &Query) -> Result<(String, &str), &'static str> {
         "unclassified" | "extras" | "excluded" | "confirmed" | "estimated" => (
             "SELECT value->>0 AS asset_id FROM json_each(:placements) WHERE ?1<>'' AND ?2=''"
                 .into(),
+            "",
+        ),
+        // Only this folder: leave out subfolders and every group. Characters
+        // that belong to no group stay with the unclassified images.
+        "ungrouped" => (
+            format!(
+                "{BASE} {} SELECT asset_id FROM asset_classifications
+                     WHERE classification_id=?1 AND ?2=''
+                     AND asset_id NOT IN (SELECT asset_id FROM shown WHERE group_id IS NOT NULL)",
+                with_estimates(":placements")
+            ),
             "",
         ),
         "needs_review" => (

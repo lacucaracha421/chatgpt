@@ -8,8 +8,27 @@ import { ContextPanel, ContextCommand, Action, ScrollRail, WindowActions, Studio
 export struct WorkTile { id:string, score:float, title: string, kind: string, subtitle: string, cover: image, spine: image, projected: image, straight: image }
 export struct WorkSection { label:string, count:int, start:int }
 export struct WorkPosition { section:int, top:length, column:int, first:int, width:int, label:string, count:int }
-enum ShelfMode { flat, model, books, spines }
-struct ShelfOrder { sort:int, reversed:bool, rating:int }
+export enum ShelfMode { flat, model, books, spines }
+export struct ShelfOrder { sort:int, reversed:bool, rating:int }
+// The layout chosen on each tab. The host saves it as soon as keep() runs.
+// Searches, status and rating filters are left out and start cleared.
+export global ShelfMemory {
+    in-out property <ShelfMode> manga-mode: ShelfMode.books;
+    in-out property <ShelfMode> game-mode: ShelfMode.spines;
+    in-out property <ShelfMode> film-mode: ShelfMode.spines;
+    in-out property <ShelfMode> av-mode: ShelfMode.model;
+    in-out property <int> game-size: 1;
+    in-out property <int> film-size: 1;
+    in-out property <int> av-size: 1;
+    in-out property <int> game-group: 1;
+    in-out property <int> film-group;
+    in-out property <int> cast-group;
+    in-out property <ShelfOrder> manga-order;
+    in-out property <ShelfOrder> game-order;
+    in-out property <ShelfOrder> film-order;
+    in-out property <ShelfOrder> av-order;
+    callback keep();
+}
 struct ShelfView { mode: ShelfMode, density: int }
 
 // Follow the flat PC grid. Keep each cover's original ratio and align the bottom edges.
@@ -139,10 +158,10 @@ export component WorkShelf inherits Rectangle {
     in property <[WorkSection]> sections;
     pure callback pack([WorkSection],int,length,bool)->[WorkPosition];
     pure callback row-at([WorkPosition],length,length)->int;
-    private property <ShelfOrder> manga-order;
-    private property <ShelfOrder> game-order;
-    private property <ShelfOrder> film-order;
-    private property <ShelfOrder> av-order;
+    private property <ShelfOrder> manga-order <=> ShelfMemory.manga-order;
+    private property <ShelfOrder> game-order <=> ShelfMemory.game-order;
+    private property <ShelfOrder> film-order <=> ShelfMemory.film-order;
+    private property <ShelfOrder> av-order <=> ShelfMemory.av-order;
     out property <ShelfOrder> order: category==1 ? manga-order : category==3 ? film-order : category==4 ? av-order : game-order;
     private property <string> rating-label: order.rating==-1 ? "미평가" : order.rating==0 ? "전체" :
         "★ " + floor(order.rating / 2) + (mod(order.rating,2)==1 ? ".5" : ".0");
@@ -154,6 +173,7 @@ export component WorkShelf inherits Rectangle {
         else if category==3 {film-order=next;}
         else if category==4 {av-order=next;}
         else {game-order=next;}
+        ShelfMemory.keep();
         regroup();
         reset();
     }
@@ -194,22 +214,22 @@ export component WorkShelf inherits Rectangle {
     }
     changed loading => {if loading {close-menu();}}
     in-out property <int> manga-columns;
-    private property <ShelfMode> manga-mode: ShelfMode.books;
+    private property <ShelfMode> manga-mode <=> ShelfMemory.manga-mode;
     in-out property <int> game-columns;
-    private property <ShelfMode> game-mode: ShelfMode.spines;
+    private property <ShelfMode> game-mode <=> ShelfMemory.game-mode;
     in-out property <int> film-columns;
-    private property <ShelfMode> film-mode: ShelfMode.spines;
+    private property <ShelfMode> film-mode <=> ShelfMemory.film-mode;
     in-out property <int> av-columns;
-    private property <ShelfMode> av-mode: ShelfMode.model;
+    private property <ShelfMode> av-mode <=> ShelfMemory.av-mode;
     private property <ShelfView> view: {
         mode: category == 1 ? manga-mode : category == 3 ? film-mode : category == 4 ? av-mode : game-mode,
         density: category == 1 ? manga-columns : category == 3 ? film-columns : category == 4 ? av-columns : game-columns
     };
     out property <bool> spines:!showcase && view.mode==ShelfMode.spines;
     out property <bool> physical: !showcase && (view.mode == ShelfMode.model || spines);
-    private property <int> game-size:1;
-    private property <int> film-size:1;
-    private property <int> av-size:1;
+    private property <int> game-size <=> ShelfMemory.game-size;
+    private property <int> film-size <=> ShelfMemory.film-size;
+    private property <int> av-size <=> ShelfMemory.av-size;
     private property <int> size-index:category==4 ? av-size : category==3 ? film-size : game-size;
     private property <[float]> sizes:category==2 ? [0.9,1.22,1.45] : [1.0,1.3,1.8,3.15];
     out property <length> spine-height:190px * sizes[size-index];
@@ -217,18 +237,20 @@ export component WorkShelf inherits Rectangle {
         let item=first;
         stow();
         if category==4 {av-size=i;} else if category==3 {film-size=i;} else {game-size=i;}
+        ShelfMemory.keep();
         scroll-to(top-of(item) - start-y);
         request();
     }
-    private property <int> game-group: 1;
-    private property <int> film-group;
-    private property <int> cast-group;
+    private property <int> game-group <=> ShelfMemory.game-group;
+    private property <int> film-group <=> ShelfMemory.film-group;
+    private property <int> cast-group <=> ShelfMemory.cast-group;
     out property <int> grouping: showcase ? 0 : category==2 && physical ? game-group : category==3 ? film-group : category==4 && !spines ? cast-group : 0;
     out property <bool> grouped: grouping!=0;
     function group-by(mode:int) {
         if category==2 {game-group=mode;}
         else if category==3 {film-group=mode;}
         else if category==4 {cast-group=mode;}
+        ShelfMemory.keep();
         if mode==2 && order.sort!=1 {arrange(1,false,order.rating);}
         else {regroup();reset();}
     }
@@ -314,6 +336,7 @@ export component WorkShelf inherits Rectangle {
         let item = first;
         stow();
         sparse = on;
+        ShelfMemory.keep();
         scroll-to(top-of(item) - start-y);
         request();
     }
@@ -379,6 +402,7 @@ export component WorkShelf inherits Rectangle {
         else if category == 2 { game-mode = mode; game-columns = count; }
         else if category == 3 { film-mode = mode; film-columns = count; }
         else if category == 4 { av-mode = mode; av-columns = count; }
+        ShelfMemory.keep();
         if old-group != grouped {
             cursor = -1;
             regroup();

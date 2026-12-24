@@ -1977,7 +1977,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     })
     .await;
     capture(app, &folder.join("series-shelf.jpg"));
-    click(app.get_sidebar_width() + 145., 73.);
+    click(app.get_sidebar_width() + 349., 73.);
     wait_for(app, "series people", || {
         hub.get_directory() && hub.get_visible_members().row_count() > 0
     })
@@ -2053,6 +2053,15 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     })
     .await;
     assert_eq!(app.get_total(), hub.get_total());
+    capture(app, &folder.join("series-with-groups.jpg"));
+    // The group holds one image. Everything else belongs to the folder itself.
+    hub.invoke_select("ungrouped".into(), "".into());
+    wait_for(app, "images outside groups", || {
+        !app.get_loading() && hub.get_filter() == "ungrouped"
+    })
+    .await;
+    assert_eq!(app.get_total(), hub.get_total() - 1);
+    capture(app, &folder.join("series-ungrouped.jpg"));
     hub.invoke_select("group".into(), group.id.clone());
     wait_for(app, "group gallery", || {
         !app.get_loading() && !app.get_series_loading()

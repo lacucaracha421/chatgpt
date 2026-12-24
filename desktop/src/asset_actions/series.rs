@@ -576,9 +576,8 @@ fn select(app: &Trial, kind: &str, id: &str) {
     let next = match kind {
         "group" => format!("group:{id}"),
         "character" | "extras" if !id.is_empty() => format!("target:{id}"),
-        "all" | "confirmed" | "estimated" | "unclassified" | "needs_review" | "extras" => {
-            kind.to_owned()
-        }
+        "all" | "ungrouped" | "confirmed" | "estimated" | "unclassified" | "needs_review"
+        | "extras" => kind.to_owned(),
         _ => return,
     };
     if ui.get_filter().as_str() == next {
