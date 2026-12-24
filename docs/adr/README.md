@@ -14,7 +14,7 @@
 
 ## PC client scope
 
-[ADR 0040](0040-rust-slint-primary-pc.md) selects Rust/Slint as the primary PC client. Tauri retains its existing features for maintenance and compatibility. References to browser engines and React in earlier decisions describe the respective client.
+[ADR 0040](0040-rust-slint-primary-pc.md) selects Rust/Slint as the primary PC client. [ADR 0041](0041-retire-tauri-react-client.md) removed the Tauri client's screens. References to browser engines and React in earlier decisions describe the respective client.
 
 ## Status index
 
@@ -60,6 +60,7 @@
 | [0037 Server Authority v2 replica and command contract](0037-server-authority-v2-replica-and-command-contract.md) | Proposed | Per-domain cursors/epochs, aggregate wake/status, durable PC/Android replicas, fenced recovery and migration order |
 | [0038 Asset lifecycle authority](0038-asset-lifecycle-authority.md) | **Accepted** | Server-owned Asset identity/lifecycle + cloud-first Capture promotion; PC materializes under the same ID, Android/PC replicate lifecycle, mobile invalidates cached views from a list generation. **Activated in production 2026-09-19** (library `e6395585…`, epoch 1) and accepted on a disposable canary Asset. Physical R2 GC remains deferred |
 | [0039 Encrypted Private Vault](0039-lakomics-encrypted-private-vault.md) | Retired | USB browsing and management UI removed in `62f5b02d`. Retain format history. |
-| [0040 Primary PC client](0040-rust-slint-primary-pc.md) | **Accepted** | Rust/Slint leads PC development. Maintain Tauri for existing features and compatibility. |
+| [0040 Primary PC client](0040-rust-slint-primary-pc.md) | **Accepted** | Rust/Slint leads PC development. ADR 0041 replaces the part that kept Tauri. |
+| [0041 Retire the Tauri React client](0041-retire-tauri-react-client.md) | **Accepted** | PC React screens removed 2026-12-24. The Rust host follows separately. |
 
 새 ADR을 추가하거나 기존 결정을 대체할 때 이 인덱스와 해당 ADR의 `Status`/`Supersedes`/`Clarifies` 관계도 같이 갱신합니다.

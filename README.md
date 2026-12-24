@@ -10,14 +10,13 @@ through the Cloud API, and a browser collector saves media while browsing.
 | Component | What it is for | Platform | Documentation |
 | --- | --- | --- | --- |
 | [Primary PC app](docs/adr/0040-rust-slint-primary-pc.md) | Native gallery, viewer and PC workflows | Rust/Slint, Windows | [Gallery guide](desktop/README.md) |
-| Tauri desktop | Existing features and compatibility | Windows, Tauri 2, React, Rust | [Tauri guide](_tools/app/README.md) |
 | Android tablet | Browse shared media, change supported library and Collection data, read manga, and exchange files | Android; React frontend in a Java WebView shell | [Android guide](android/README.md) |
 | Cloud API | Serve shared library reads, authoritative changes, captures, releases, cards, and transfers | Windows, FastAPI and object storage | [Cloud reference](docs/agents/cloud-capture.md) |
 | Browser collector | Capture media, translate text/images, process YouTube subtitles, and insert library images into Arca Live posts | Chromium MV3; desktop browsers and supported Android extension browsers | [Lakomics Companion](extension-list/README.md) |
 
-Both PC clients and the [Cloud API](server/lakomics-api/tests/README.md) now target Windows only. Android tablet support continues.
+The PC client and the [Cloud API](server/lakomics-api/tests/README.md) target Windows only. Android tablet support continues.
 
-The desktop entries in the following inventory describe the Tauri client unless explicitly marked. Check the [gallery guide](desktop/README.md) and affected source for Rust/Slint coverage.
+The desktop entries in the following inventory were written for the Tauri client, whose screens were [removed on 2026-12-24](docs/adr/0041-retire-tauri-react-client.md), unless explicitly marked. Check the [gallery guide](desktop/README.md) and affected source for Rust/Slint coverage.
 
 The original inventory covers source at `2e8db984` (2026-10-22). The 2026-12-15
 review checked navigation, Home, Asset date filters, Collection presentation
@@ -431,7 +430,7 @@ See the [collector guide](extension-list/README.md) for gestures and pairing.
 ### Desktop pet (PC only)
 
 - Open 설정 → 바탕화면 펫 to choose a pet, import a pet ZIP, preview motion, adjust size or change playback.
-- Enable the Lakomics option to react to active jobs in 상태. See the [pet settings](_tools/app/src/pet/DesktopPetSettings.tsx).
+- Enable the Lakomics option to react to active jobs in 상태. See the [native pet](desktop/src/pc_tools/pet.rs).
 
 ## Paused / not available
 
@@ -449,9 +448,9 @@ contracts take precedence over historical summaries.
 
 Start PC work with the [Rust/Slint gallery](desktop/README.md). Its Cargo package lives in `desktop/`. Use the [focused gallery checks](desktop/README.md#choose-a-focused-check) for this client.
 
-For Tauri, see the [package guide](_tools/app/README.md) and [Windows setup](docs/operations/windows-desktop.md). Versions are pinned by [.node-version](.node-version), [package.json](_tools/app/package.json) and [rust-toolchain.toml](_tools/app/rust-toolchain.toml). After setup, run `npm run tauri -- dev` in `_tools/app/`.
+For the shared backend and the tablet frontend, see the [package guide](_tools/app/README.md) and [Windows setup](docs/operations/windows-desktop.md). Versions are pinned by [.node-version](.node-version), [package.json](_tools/app/package.json) and [rust-toolchain.toml](_tools/app/rust-toolchain.toml).
 
-The [repository checks](docs/agents/implementation.md#project-health-commands) cover the shared backend, React clients, server, performance tools and collector. The gallery has its own checks.
+The [repository checks](docs/agents/implementation.md#project-health-commands) cover the shared backend, tablet frontend, server, performance tools and collector. The gallery has its own checks.
 
 Use a disposable library for development verification. Read [AGENTS.md](AGENTS.md)
 for repository workflow and production-library boundaries. Android uses its own

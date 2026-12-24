@@ -105,7 +105,7 @@ its own kone session and images.
 
 - [PC board and bookmark queries](../../_tools/app/src-tauri/src/somi/index.rs),
   [PC reconciliation](../../_tools/app/src-tauri/src/somi/shared.rs) and
-  [PC browser](../../_tools/app/src/manga/SomiBrowser.tsx)
+  PC browser (`manga/SomiBrowser.tsx`, removed 2026-12-24)
 - [Android store](../../android/src/com/lakomics/mobile/SomiStore.java),
   [Android repository](../../android/src/com/lakomics/mobile/SomiRepository.java)
   and [tablet browser](../../_tools/app/mobile-client/Somi.tsx)

@@ -26,7 +26,7 @@ Work-stage interaction (2026-10-02): PC wheel and tablet pinch zoom 0.6×–2.5�
 
 ### Viewer background
 
-The 2026-12-15 working tree uses [WorkExhibit](../../_tools/app/src/collections/work/WorkExhibit.tsx) for the **전시 배경** choice on [PC](../../_tools/app/src/collections/work/CollectionWorkScreen.tsx) and [tablet](../../_tools/app/mobile-client/CollectionWork.tsx).
+The 2026-12-15 working tree uses [WorkExhibit](../../_tools/app/src/collections/work/WorkExhibit.tsx) for the **전시 배경** choice on PC (`collections/work/CollectionWorkScreen.tsx`, removed 2026-12-24) and [tablet](../../_tools/app/mobile-client/CollectionWork.tsx).
 
 - Start a new viewer in **아트워크** when artwork is available. Keep **스튜디오** as the manual neutral background. Privacy mode and missing artwork select 스튜디오 and disable 아트워크 while the restriction applies.
 - Use the selected hero or movie backdrop when available. For games and films without one, the viewer can use the case front. Manga follows the displayed volume cover and AV uses the jacket front. Keep the foreground object crisp.

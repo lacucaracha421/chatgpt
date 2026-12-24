@@ -22,16 +22,16 @@ This is the shared entry point for Claude, Codex, Gemini and other hosts. Read t
 
 ## Repository map and compatibility
 
-- [Rust/Slint is the primary Lakomics PC app](docs/adr/0040-rust-slint-primary-pc.md). Use `gallery-native` for PC features, performance, builds and launches. Maintain the Tauri client for existing features and compatibility. Honor explicit client and platform requests. Keep shared Rust services available to both.
+- [Rust/Slint is the primary Lakomics PC app](docs/adr/0040-rust-slint-primary-pc.md). Use `gallery-native` for PC features, performance, builds and launches. The Tauri client's React screens were [removed on 2026-12-24](docs/adr/0041-retire-tauri-react-client.md). Its Rust host still compiles because the native app reuses parts of it. Do not add features to it.
 - For the gallery, read its [component instructions](desktop/AGENTS.md) and [guide](desktop/README.md). When reproducing an issue in an existing installation, identify the running executable or shortcut target and launch arguments. Build numbers change. If the observed client conflicts with the request, resolve the mismatch before editing.
 - The Windows checkout is `V:\chatgpt` (Dev Drive). Verify the working directory before host-specific commands.
 
   | Component | Path |
   | --- | --- |
   | PC default (Rust/Slint, separate Cargo package) | `desktop/` |
-  | Tauri and Android frontend package (npm) | `_tools/app/` |
-  | Tauri desktop React | `_tools/app/src/` |
-  | Shared Rust backend and Tauri host (Cargo workspace) | `_tools/app/src-tauri/` |
+  | Android frontend package (npm) | `_tools/app/` |
+  | React code shared by the tablet, and data and media files the Rust crates embed | `_tools/app/src/` |
+  | Shared Rust backend and leftover Tauri host (Cargo workspace) | `_tools/app/src-tauri/` |
   | Android frontend source (built by `_tools/app/` `mobile:*` scripts) | `_tools/app/mobile-client/` |
   | Android native | `android/` |
   | Cloud API | `server/lakomics-api/` |
@@ -39,7 +39,7 @@ This is the shared entry point for Claude, Codex, Gemini and other hosts. Read t
 
 - Run Cargo in the owning package or workspace above, npm in `_tools/app/`, and repository test wrappers at the checkout root. Root `app/` and `mobile/` are inactive. Use `extension-list/` for the collector.
 - Before editing, inspect the branch, staged/unstaged changes, and relevant untracked files. `main` is the integration baseline, not a substitute for current worktree state.
-- Support Windows only for both PC clients and the Cloud API. Develop, verify and package them on Windows. Linux and WSL checks are retired. The production API still runs on a Linux host. Until it moves, keep the API able to start and work there. Keep Android and browser collector targets in scope for their own features. Preserve existing data and the shared client protocols.
+- Support Windows only for the PC client and the Cloud API. Develop, verify and package them on Windows. Linux and WSL checks are retired. The production API still runs on a Linux host. Until it moves, keep the API able to start and work there. Keep Android and browser collector targets in scope for their own features. Preserve existing data and the shared client protocols.
 - PC is canonical for design. Design each shared screen on PC first and bring the tablet along in the same round under `DESIGN.md` §12. Share display rules and behavior across Slint and React. Reuse basic parts and screen components within the same UI framework. Limit tablet differences to touch targets, portrait layout and gestures. Apply this per screen as its design settles.
 - Preserve the current framework, custom UI, and package manager. Ordinary work does not authorize Next.js, shadcn, Vercel hosting, AI SDK, new persistence, or another browser runtime; the existing Vercel AI Gateway integration is not approval to adopt that stack.
 
@@ -83,7 +83,7 @@ Start with the smallest relevant check and reuse valid results while inputs and 
 - For PC work, including releases, run only checks relevant to the changed behavior. Trace shared code to identify affected clients. Run targeted server tests only when server behavior or a shared API contract is affected. Skip unrelated suites even for broad PC changes. Run the full server or project suite for PC work only on explicit request.
 - Before a native PC release, follow the [native release checks](desktop/README.md#windows-releases). Keep the staged executable check before installation. Use `-PCRelease` only when all three [repository suites](docs/agents/implementation.md#project-health-commands) apply.
 - For non-PC work, run the full project check before committing broad changes, cross-client changes or changes with uncertain impact. For non-PC releases, keep the full project check and the target's packaging checks.
-- For React behavior run `npm test -- <desktop-test-path>` or `npm run mobile:test -- <tablet-test-path>` in `_tools/app/`. Add tests on request or for a [realistic regression gap](docs/agents/implementation.md#writing-tests).
+- For React behavior run `npm test -- <shared-src-test-path>` or `npm run mobile:test -- <tablet-test-path>` in `_tools/app/`. Add tests on request or for a [realistic regression gap](docs/agents/implementation.md#writing-tests).
 - For documentation changes, verify affected links, commands and product claims against current sources. Keep previously observed test, deployment and device results dated. Documentation work alone needs no app build.
 - When packaging Android, run `npm run mobile:build` from `_tools/app/` before the native packaging step in the [Android guide](android/README.md). An existing `android/assets/index.html` can be stale. Respect the requested build scope and distinguish packaging from installation.
 - Review the actual [task diff](docs/agents/implementation.md#review-scope) for bugs. Use independent review when warranted and permitted. Otherwise disclose inline review.
@@ -98,8 +98,7 @@ Start with the smallest relevant check and reuse valid results while inputs and 
 - Keep the target-file diff before formatting; afterward check status, diff statistics, and the target diff. Isolate formatter mistakes without reverting user work; prefer check-only formatting when appropriate.
 - Keep the installed Lakomics app running during separate builds and isolated checks. Close it only for an authorized installation switch. Preserve unsaved work and let active saves finish. Follow the Windows [desktop procedure](docs/operations/windows-desktop.md#desktop-app) and verify exit before replacement.
 - For Rust/Slint, work in `desktop/` and reuse its Cargo `target/`. Follow the [gallery build guide](desktop/README.md#build-and-open-the-gallery) and [Windows release procedure](desktop/README.md#windows-releases). Use a stable application directory outside the checkout. Do not create numbered build directories. Verify the installed binary and preserve shortcut arguments. A build alone does not authorize replacing an installation.
-- For Tauri only, run `npm run tauri -- dev` from `_tools/app/` for authorized development checks. Never launch `_tools/app/src-tauri/target/debug/lakomics(.exe)` directly. Use `target/release/lakomics(.exe)` only for standalone release verification.
-- Before claiming a running Tauri dev instance includes changes, verify its package directory and current Vite response or Rust rebuild/restart evidence. Served code alone does not prove an open window received HMR or that native interactions passed.
+- The `lakomics` Tauri binary has no screens. Do not launch or package it.
 
 ## References and records
 

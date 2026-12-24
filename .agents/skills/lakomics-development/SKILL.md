@@ -9,9 +9,9 @@ Read the [repository instructions](../../../AGENTS.md) and nearest component ins
 
 ## Choose the PC client
 
-[Rust/Slint](../../../docs/adr/0040-rust-slint-primary-pc.md) (`gallery-native`) is the primary PC client. Retain Tauri for feature maintenance and compatibility. Honor explicit client and platform requests. For a running or installed copy, check the process path or shortcut target and launch arguments before attributing behavior to a build.
+[Rust/Slint](../../../docs/adr/0040-rust-slint-primary-pc.md) (`gallery-native`) is the primary PC client. The Tauri client's React screens were [removed](../../../docs/adr/0041-retire-tauri-react-client.md); read them in Git history before `195bc2a1` when an old behavior matters. For a running or installed copy, check the process path or shortcut target and launch arguments before attributing behavior to a build.
 
-Read the [gallery instructions](../../../desktop/AGENTS.md) and [gallery guide](../../../desktop/README.md). Follow callbacks from [ui.slint](../../../desktop/src/ui.slint) into Rust and check [native.rs](../../../desktop/src/native.rs) for startup. The `home-account` feature links the `lakomics` package from `_tools/app/src-tauri/`. Trace actual `app_lib` calls before changing shared behavior. A backend dependency alone does not require a Tauri UI edit.
+Read the [gallery instructions](../../../desktop/AGENTS.md) and [gallery guide](../../../desktop/README.md). Follow callbacks from [ui.slint](../../../desktop/src/ui.slint) into Rust and check [native.rs](../../../desktop/src/native.rs) for startup. The `home-account` feature links the `lakomics` package from `_tools/app/src-tauri/`. Trace actual `app_lib` calls before changing shared behavior.
 
 | PC feature | Start under `desktop/src/` | Related contract or implementation |
 | --- | --- | --- |
@@ -25,15 +25,14 @@ Read the [gallery instructions](../../../desktop/AGENTS.md) and [gallery guide](
 
 | Area | Active sources | Start with |
 | --- | --- | --- |
-| Shared Rust backend and Tauri host | `_tools/app/src-tauri/` | Owning module, callers, migrations and tests |
-| Tauri desktop frontend | `_tools/app/src/` | `_tools/app/README.md`, `docs/agents/implementation.md` |
+| Shared Rust backend and leftover Tauri host | `_tools/app/src-tauri/` | Owning module, callers, migrations and tests |
+| React code shared by the tablet | `_tools/app/src/` | `_tools/app/README.md`, `docs/agents/implementation.md` |
 | Android frontend | `_tools/app/mobile-client/` | `android/README.md`, `docs/agents/mobile.md` |
 | Android native | `android/src/` | `android/README.md`, native bridge and provider tests |
 | Browser collector | `extension-list/` | `extension-list/AGENTS.md`, `extension-list/README.md` |
 | Cloud API | `server/lakomics-api/` | `docs/agents/cloud-capture.md`, relevant authority modules and tests |
 | React Works and Collections | `_tools/app/src/collections/` | Tablet `_tools/app/mobile-client/Collections.tsx` |
 | React manga and Somi | `_tools/app/src/manga/`, `_tools/app/src-tauri/src/somi/` | Tablet `Catalog.tsx` and `Somi.tsx` under `_tools/app/mobile-client/` |
-| Tauri Archive | `_tools/app/src/archive/` | Shared Archive index listed above |
 
 Ignore obsolete references to root `app/`, `mobile/`, `extension/` and `_tools/lakomics-cloudmedia-poc/`.
 

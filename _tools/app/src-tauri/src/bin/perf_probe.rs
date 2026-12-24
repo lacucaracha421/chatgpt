@@ -32,7 +32,7 @@ use rusqlite::ffi;
 use serde_json::{json, Value};
 
 const DEFAULT_ITERATIONS: usize = 15;
-/// The desktop grid's page size (`_tools/app/src/library/constants.ts`).
+/// A gallery page of assets.
 const PAGE_SIZE: u32 = 100;
 
 // ---------------------------------------------------------------------------------

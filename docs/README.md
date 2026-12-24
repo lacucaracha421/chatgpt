@@ -5,7 +5,7 @@ Start with [AGENTS.md](../AGENTS.md) for permissions and working rules. Choose t
 | Client | Development entry | Evidence |
 | --- | --- | --- |
 | [Primary PC app (Rust/Slint)](adr/0040-rust-slint-primary-pc.md) | [Gallery instructions](../desktop/AGENTS.md), [feature locations](../.agents/skills/lakomics-development/SKILL.md#choose-the-pc-client), [Slint UI](../.agents/skills/lakomics-ui/SKILL.md) | [Focused checks](../desktop/README.md#choose-a-focused-check), [Windows releases](../desktop/README.md#windows-releases) |
-| Tauri maintenance and compatibility | [Tauri package](../_tools/app/README.md), [Windows](operations/windows-desktop.md#tauri-desktop) | [Repository checks](agents/implementation.md#project-health-commands) |
+| Shared Rust backend and frontend package | [Package guide](../_tools/app/README.md), [retired Tauri screens](adr/0041-retire-tauri-react-client.md) | [Repository checks](agents/implementation.md#project-health-commands) |
 | Android tablet | [Build and capabilities](../android/README.md), [mobile direction](agents/mobile.md), [consumption UX](agents/mobile-consumption-ux.md) | [Device checks](../android/tools/PERFORMANCE.md) |
 | Companion and server | [Collector rules](../extension-list/AGENTS.md), [Cloud Capture](agents/cloud-capture.md) | [Collector verification](../extension-list/README.md#verification), [local API](../server/lakomics-api/tools/PERFORMANCE.md) |
 
@@ -15,12 +15,12 @@ Start with [AGENTS.md](../AGENTS.md) for permissions and working rules. Choose t
 | --- | --- |
 | Port a Tauri feature to the native PC app | [Scope, evidence and resuming work](agents/pc-feature-ports.md), [current differences](agents/pc-client-comparison.md) |
 | Shared UI and design review | [Graphite sidebar and control states](agents/graphite-workspace.md#left-sidebar-reference), [corners by role](agents/graphite-workspace.md#corners-by-role), [shared behavior](../DESIGN.md#12-foundation-pc-and-tablet), [PC interactions](agents/pc-design-reference.md) |
-| Home and saved images | [Calendar and date panel](../DESIGN.md#home-accepted-2026-10-02), [Slint Home](../desktop/src/home.rs), [Tauri Home](../_tools/app/src/home/), [tablet Home](../_tools/app/mobile-client/Home.tsx) |
+| Home and saved images | [Calendar and date panel](../DESIGN.md#home-accepted-2026-10-02), [Slint Home](../desktop/src/home.rs), [tablet Home](../_tools/app/mobile-client/Home.tsx) |
 | Manga browser and bookmarks | [Sources and indexes](agents/manga-index-contract.md), [Somi state](agents/somi-state-contract.md), [Catalog operations](agents/catalog-troubleshooting.md) |
 | Browser capture, translation and picker | [Active Companion collector](../extension-list/README.md), [Cloud Capture](agents/cloud-capture.md) |
 | Cloud and domain authority | [Capture and sync](agents/cloud-capture.md), [authority product decisions](research/server-authority-v2-product-decisions-20260915.md), [ADR index](adr/README.md) |
 | Works and AV | [Product boundaries](agents/lakomics-works-handoff-v2.md), [presentation](agents/works-viewer-design.md), [server inbox](research/av-inbox-server-20261009.md), [person profiles](research/av-person-profile-edit-20261009.md) |
-| Archive (서고) | [Product scope](../README.md#archive-서고-pc-only), [Slint viewer](../desktop/src/archive.rs), [Tauri viewer](../_tools/app/src/archive/), [native index](../_tools/app/src-tauri/crates/lakomics-archive/) |
+| Archive (서고) | [Product scope](../README.md#archive-서고-pc-only), [Slint viewer](../desktop/src/archive.rs), [native index](../_tools/app/src-tauri/crates/lakomics-archive/) |
 | Assets and characters | [Character folders, games and Extras](agents/character-folders.md), [PC design](agents/pc-design-reference.md), [quiet classification](research/character-classification-quiet-workflow-design-20260911.md), [mobile character contract](agents/mobile-character-contract.md) |
 | Notes and ledger | [Accepted design](../DESIGN.md#notes-and-ledger-accepted-2026-10-02), [retained ledger contract](research/budget-notes-design-20260925.md) |
 | Performance or recovery | [Measurement method](agents/implementation.md#performance-work), [catalog troubleshooting](agents/catalog-troubleshooting.md), [PC migration and recovery](operations/pc-migration.md) |

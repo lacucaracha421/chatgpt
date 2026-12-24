@@ -37,21 +37,11 @@ For a subset, run `./scripts/check-project.ps1 -Suite pc-tsc,tablet-tsc` inside 
 
 Run Cargo from `desktop/`. Follow the [component instructions](../../desktop/AGENTS.md) and [Windows release procedure](../../desktop/README.md#windows-releases). The local Windows install root is `V:\Lakomics`. The taskbar shortcut opens `V:\Lakomics\PC\gallery-native.exe` with the saved decoder, library and edit options. Preserve those arguments on updates. Use [generated media](../../desktop/README.md#build-and-open-the-gallery) for runtime checks. Keep the backup of the pre-migration build separate from normal release rotation.
 
-### Tauri desktop
+### Retired Tauri desktop
 
-- For Tauri development run `npm.cmd run tauri -- dev` in `_tools/app/`. Tauri starts Vite on port 1420. Never launch `target\debug\lakomics.exe` directly. Check the package directory, served frontend and native restart before attributing behavior to an edit.
-- For a requested Tauri release run `npm.cmd run tauri -- build` in `_tools/app/`. The [Tauri wrapper](../../_tools/app/scripts/run-tauri.mjs) selects the main binary and [Tauri configuration](../../_tools/app/src-tauri/tauri.conf.json) runs the frontend build. Wait for the command to exit and verify the requested artifacts under `src-tauri/target/release/` and `bundle/` there, allowing for a custom `CARGO_TARGET_DIR`. Report installation or restart separately. A running instance keeps its loaded code.
-- The desktop shortcut "라쿠믹스 릴리즈 빌드" was used for pushed `main`. A local source build needs no Git write. Check the shortcut target before relying on which checkout it builds.
-- In the earlier Tauri setup, the Startup-folder shortcut `Lakomics.lnk` ran `C:\laku\autostart\start-lakomics.vbs`
-  (outside the repository), which waits up to 3 minutes for `V:` to attach and then starts the release
-  build. A second launch of the same build kind exits at once and brings the running window forward
-  (`src-tauri/src/single_instance.rs`); dev and release builds do not block each other.
-- Rust formatting rules from `AGENTS.md` apply unchanged (`rustfmt` per changed file, never write-mode
-  `cargo fmt`).
+The Tauri client's screens were [removed on 2026-12-24](../adr/0041-retire-tauri-react-client.md). The Startup-folder shortcut `Lakomics.lnk` runs `C:\laku\autostart\start-lakomics.vbs` (outside the repository), which still looks for the old release executable. That file no longer exists, so the script waits 3 minutes at sign-in and exits.
 
-In `_tools/app/`, `npm.cmd run dev:preview` starts Vite with generated fixtures on `127.0.0.1:1430`. To capture specific views with an isolated Chrome or Chromium profile, use `npm.cmd run preview:shots -- home collections`. The capture command builds a disposable preview and starts its own local server. It writes images under `.tmp/preview-shots/` at the repository root.
-
-The [preview configuration](../../_tools/app/vite.config.ts) replaces Tauri calls with browser fixtures. Keep `LAKOMICS_PREVIEW` unset for native development and release builds.
+Rust formatting rules from `AGENTS.md` apply unchanged (`rustfmt` per changed file, never write-mode `cargo fmt`).
 
 ## Server tests
 

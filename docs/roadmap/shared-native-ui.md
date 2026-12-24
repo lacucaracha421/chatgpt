@@ -615,9 +615,9 @@ executable or the HEAD observed during planning cannot establish that match.
 | Android integration | Retain Java services where useful. Adapt the existing [activity](../../android/src/com/lakomics/mobile/MainActivity.java), media access, secure settings, document and share entry points, system back, rotation and background recovery. Map gestures to shared actions. |
 | Outside the first UI change | Keep sync, schemas, cloud API, extension, catalog login and transport, and pet window behavior intact. A native main screen can still coexist with specialized WebViews. |
 
-Today the [PC gallery](../../_tools/app/src/assets/AssetGallery.tsx) and
+Today the PC gallery (`assets/AssetGallery.tsx`, removed 2026-12-24) and
 [tablet gallery](../../_tools/app/mobile-client/Gallery.tsx) share presentation
-and selection helpers. The [PC viewer](../../_tools/app/src/assets/AssetViewer.tsx)
+and selection helpers. The PC viewer (`assets/AssetViewer.tsx`, removed 2026-12-24)
 and [tablet viewer](../../_tools/app/mobile-client/Viewer.tsx) depend on their
 current hosts. Inventory these paths before extracting anything. Avoid making
 the prototype depend on a running Tauri window or an Android JavaScript bridge.

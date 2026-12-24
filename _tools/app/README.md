@@ -1,23 +1,23 @@
-# Lakomics
+# Lakomics backend and tablet frontend
 
-This guide covers the Tauri client retained for maintenance and compatibility, and the npm package. For the primary PC client, open the [Rust/Slint gallery guide](../../desktop/README.md). The gallery uses a separate Cargo package and its own checks.
+This package holds three things:
 
-Lakomics is a local-first media library with a Windows desktop client, built with React/TypeScript, Vite, Tauri 2, and Rust. It manages assets, classifications, albums, typed Works/Collections, and an independent Online Catalog.
+- `src-tauri/` — the Rust backend that the [native PC app](../../desktop/README.md) links.
+- `mobile-client/` — the React frontend of the [Android tablet](../../android/README.md).
+- `src/` — React code the tablet imports, and names, dictionaries, sounds, fonts and art that the Rust and Slint crates embed by path. Before deleting a file here, search those crates too.
 
-The run instructions and workspace summary reflect the 2026-12-15 source tree. The earlier 2026-10-22 review covered `2e8db984`. See the [repository overview](../../README.md), [document map](../../docs/README.md), and [living backlog](../../docs/roadmap/lakomics-backlog.md) for other clients and remaining acceptance checks.
+The PC-only React screens were [removed on 2026-12-24](../../docs/adr/0041-retire-tauri-react-client.md). See the [repository overview](../../README.md) and [document map](../../docs/README.md) for product behavior.
 
 ## Run and verify
 
 Run npm in `_tools/app/` and direct Cargo commands in `_tools/app/src-tauri/`.
-Run repository wrappers from the checkout root. Historical `app/` paths below
-describe earlier checkouts.
+Run repository wrappers from the checkout root.
 
 The pinned baselines are Node.js 24.19.0, npm 12.0.2, and Rust 1.98.0.
 The existing Windows setup uses Node.js 26.10.0 with npm 11.19.1. The engine
 ranges also allow that combination and subsequent releases in those major lines.
 Keep the pinned versions for reproducible dependency updates. Use the existing
 lockfile for checks and report the actual runtime when investigating differences.
-The Tauri desktop client targets Windows only and uses WebView2.
 The repository pins the Node.js baseline in `../../.node-version`, the npm baseline in
 `package.json`, and the Rust toolchain in `rust-toolchain.toml`.
 
@@ -33,35 +33,13 @@ Choose commands from [package.json](package.json) for the task. Use `npm.cmd` in
 
 | Task in `_tools/app/` | Command |
 | --- | --- |
-| Desktop or tablet behavior | `npm test -- <desktop-test-path>` or `npm run mobile:test -- <tablet-test-path>` |
+| Shared `src/` or tablet behavior | `npm test -- <src-test-path>` or `npm run mobile:test -- <tablet-test-path>` |
 | Type check without a build | `node node_modules/typescript/bin/tsc --noEmit` or add `-p tsconfig.mobile.json` for tablet |
-| Native development | `npm run tauri -- dev` starts Vite and the native app. Never start the debug executable directly. |
-| Desktop frontend bundle | `npm run build` writes `dist/` |
-| Desktop release when requested | `npm run tauri -- build` runs the frontend build and packages the desktop app |
 | Tablet frontend for a requested APK | `npm run mobile:build` refreshes `android/assets/` before [native packaging](../../android/README.md) |
 
-For a browser fixture use `npm.cmd run dev:preview`. See the [Windows preview instructions](../../docs/operations/windows-desktop.md#desktop-app). A fixture cannot verify native behavior.
+For targeted Rust tests and the full project check use the [repository wrappers](../../docs/agents/implementation.md#project-health-commands). The package's `npm run check` type-checks, runs both frontend test suites and builds the tablet frontend into `android/assets/`. It omits the native, server and collector suites.
 
-For targeted Rust tests and the full project check use the [repository wrappers](../../docs/agents/implementation.md#project-health-commands). The package's `npm run check` runs both frontend test suites and builds the desktop frontend. It omits the native, server and collector suites.
-
-## Current daily-use behavior
-
-- The [Graphite workspace](../../docs/agents/graphite-workspace.md) opens on **Home**. The left sidebar holds global search, Home, Assets, Collections, Manga and Archive, with Notes, Transfer, status and More below the current index.
-- On Home, select the month heading to jump to a year and month. Quick memo and the card pack share the left sidebar. The right panel shows the selected day, including a link to images saved that day, and 오늘의 픽 when privacy mode permits.
-- Manga sources appear in the order 카탈로그, 소미, 로컬, 북마크. Bookmarks remember 전체, 카탈로그 or 소미. 전체 shows both sources side by side. A × before a Somi bookmark title marks a post known to be unavailable.
-- The Asset browser supports waterfall and equal-height rows, image-only tiles and preview density. The 날짜 구분 switch groups chronological galleries by collection day, including the organizer and results below folder shelves. Like, random and description results keep their own order. See [the PC design reference](../../docs/agents/pc-design-reference.md) for navigation and the remembered information dock.
-- Click to select one asset, Ctrl-click to toggle, Shift-click for a loaded range, and Ctrl+A to select only currently loaded assets. Escape clears selection; arrow keys move focus; Delete moves the selection to Trash.
-- Double-click or press Enter to open the full-screen viewer. Left and Right move through the currently loaded order, and Escape closes the viewer.
-- The information dock shows Asset metadata or a selection summary, supports classification changes, and remembers whether the user left it open.
-- Drop files anywhere in an ordinary asset view. A concrete classification view adds that classification; All assets, Unsorted, Recent, and Favorites ingest into Unsorted. Incoming files are copied, and user source files are never moved or deleted.
-- A completed media drop reports added, exact duplicate, similar-image review, and failure counts. Exact duplicates can open the existing asset. Similar images stay outside ordinary asset views until reviewed. Videos use exact duplicate detection at import and have a separate [video comparison view](src/similarity/video/VideoSimilarityPanel.tsx).
-- MP4, WebM, and MOV videos are registered immediately, then prepared one at a time in the background. Lakomics creates a poster and up to 240 WebP scrub frames. Web-compatible H.264/AAC MP4/MOV and VP8/VP9/AV1 WebM files play from the managed original; incompatible media receives an H.264/AAC proxy capped at 1080p/30fps without upscaling.
-- A ready video tile starts muted playback after a short [hover delay](src/video/VideoTileMedia.tsx). Only one tile previews at a time. Leaving the cell releases its source. The tile progress strip shows discrete scrub frames and seeks when the pointer settles.
-- Double-click or press Enter on a video to use the full viewer with play/pause, current and total time, seeking and timeline preview, mute/volume, fullscreen, and previous/next navigation. Space toggles playback unless a control owns keyboard focus.
-- The Similar image review entry compares the existing and incoming images with public metadata. Choose Keep existing, Replace with new image, or Keep both. Existing-image replacement transfers its favorite and classifications while preserving the incoming image's source and collected date.
-- Existing images are prepared for similarity checks in non-blocking batches. The status bar reports remaining work and any images whose perceptual hash could not be prepared.
-- Drag assets onto a classification to move their single direct classification, or drag classifications to reorganize the tree. Dragging selected assets out uses native copy semantics and original names with collision suffixes. Windows uses OLE.
-- The Work panel (작업) shows running/queued imports, media preparation, character work and synchronization; it is not a permanent activity history.
+## Shared behavior
 
 MangaDex and Kakao release checks are server-owned, with separate provider-specific notification lists and explicit acknowledgement. Kakao alerts use the entered owned count and enabled subscription. Aladin connections are legacy records; reconnect through Kakao for current Korean-release tracking.
 
@@ -71,6 +49,16 @@ For ordinary Asset drops, [image ingestion](src-tauri/src/library/ingestion.rs) 
 ## Browser collection
 
 The active [Lakomics Companion](../../extension-list/README.md) captures media through the paired server, translates text/images and processes YouTube subtitles. Its Arca picker uses PC-first/server-fallback reads; capture does not require a running PC.
+
+## Library safety and backups
+
+- Only one Lakomics process may use a library at a time.
+- Moving an asset to the trash changes its library state. Its media file remains under `assets/` until the trash is purged.
+- Automatic trash purge defaults to 30 days. It can be set from 1 to 3,650 days or disabled.
+- Lakomics retains the seven most recent daily metadata backups.
+- Metadata backups contain management data, not missing originals. Full-database restore is refused after server authority adoption; follow [current recovery guidance](../../docs/operations/pc-migration.md) for replica/bootstrap and media recovery.
+- For a full media backup, close Lakomics and copy the entire library folder to another location.
+- When using the library on multiple PCs, close Lakomics and wait for synchronization to finish before opening it on the next PC.
 
 ## Historical acceptance records
 
@@ -135,13 +123,3 @@ Verified on 2026-08-09 with the library at
 - Cancel output: `.acceptance\output\run-cancel-20260809-0055` remained empty and `.drag-out` had no staged child.
 - All four managed asset files remained present and matched their recorded SHA-256 hashes after successful drops.
 - Restart removed the deliberately created `.drag-out\stale-acceptance` directory.
-
-## Library safety and backups
-
-- Only one Lakomics process may use a library at a time.
-- Moving an asset to the trash changes its library state. Its media file remains under `assets/` until the trash is purged.
-- Automatic trash purge defaults to 30 days. It can be set from 1 to 3,650 days or disabled.
-- Lakomics retains the seven most recent daily metadata backups.
-- Metadata backups contain management data, not missing originals. Full-database restore is refused after server authority adoption; follow [current recovery guidance](../../docs/operations/pc-migration.md) for replica/bootstrap and media recovery.
-- For a full media backup, close Lakomics and copy the entire library folder to another location.
-- When using the library on multiple PCs, close Lakomics and wait for synchronization to finish before opening it on the next PC.

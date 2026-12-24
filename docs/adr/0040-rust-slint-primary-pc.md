@@ -1,6 +1,6 @@
 # ADR 0040 — Rust/Slint is the primary Lakomics PC client
 
-**Accepted 2026-12-20 by the user.** Partially supersedes [ADR 0017](0017-tauri-desktop-with-a-small-rust-core.md) on the choice of desktop UI. Clarifies [custom controls](0024-evolve-existing-ui-system-without-shadcn.md) and [PC navigation](0034-current-pc-archive-shell-and-browsing-defaults.md).
+**Accepted 2026-12-20 by the user.** The decision to maintain the Tauri desktop is superseded by [ADR 0041](0041-retire-tauri-react-client.md). Partially supersedes [ADR 0017](0017-tauri-desktop-with-a-small-rust-core.md) on the choice of desktop UI. Clarifies [custom controls](0024-evolve-existing-ui-system-without-shadcn.md) and [PC navigation](0034-current-pc-archive-shell-and-browsing-defaults.md).
 
 ## Decision
 

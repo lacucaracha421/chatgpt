@@ -456,7 +456,7 @@ screen are painted, and about 240 faces stay in memory. Select a character
 for other tiers, first draw, card back, original asset and character folder. 원화 보기 uses the local image or a
 signed remote ticket when needed.
 
-Card faces follow the finished React design (`_tools/app/src/cards`). `home_album/face.rs`
+Card faces follow the finished React design (`_tools/app/src/cards` before 2026-12-24). `home_album/face.rs`
 composes the 630 x 880 plate, backdrop and tier materials off the UI thread. N, R
 and SR use a matte. SSR, UR and LR fill the card and lift a separated subject out of
 the art. This PC's cutout cache is tried first, then the server's signed copy. A

@@ -14,7 +14,7 @@ This source review did not verify installed clients or a live server.
 - Local file/folder import, manga folder/ZIP/CBZ import, local manga access and native drag-out; original video derivatives/transcoding and local analysis jobs.
 - Archive (서고) root management, local indexing and playback of linked external files.
 - Local jacket import and cropping, local portrait files and Wikimedia portrait tools. Tablet supports [cropping a portrait from an existing cover](../../_tools/app/mobile-client/AvPortraitCrop.tsx).
-- Desktop pet selection, local ZIP import and the optional response to ongoing Lakomics jobs in [pet settings](../../_tools/app/src/pet/DesktopPetSettings.tsx).
+- Desktop pet selection, local ZIP import and the optional response to ongoing Lakomics jobs in pet settings (`pet/DesktopPetSettings.tsx`, removed 2026-12-24).
 - Metadata backup/recovery tools, subject to authority-aware fencing: adopted server authority refuses whole-database snapshot restore. See [PC migration](../operations/pc-migration.md).
 
 Natural-language search is paused (`7b9e092e`); retained Python workers/routes do not make it an available PC feature.

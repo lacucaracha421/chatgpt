@@ -3,12 +3,6 @@
   "productName": "Lakomics",
   "version": "0.2.0",
   "identifier": "com.lakomics.desktop",
-  "build": {
-    "beforeDevCommand": "npm run dev",
-    "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build",
-    "frontendDist": "../dist"
-  },
   "app": {
     "windows": [
       {

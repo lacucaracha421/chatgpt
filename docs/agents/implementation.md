@@ -4,7 +4,7 @@ Lakomics를 구현하거나 수정할 때 다음 규칙을 적용합니다.
 
 ## 작업 경로
 
-Use the [repository map](../../AGENTS.md#repository-map-and-compatibility) for package roots. Start PC work in the [Rust/Slint gallery](../../desktop/README.md). Follow its callbacks to the shared Rust backend where applicable. The Tauri host and its React UI have separate entry points. Check paths in scripts and documentation when moving files.
+Use the [repository map](../../AGENTS.md#repository-map-and-compatibility) for package roots. Start PC work in the [Rust/Slint gallery](../../desktop/README.md). Follow its callbacks to the shared Rust backend where applicable. Check paths in scripts and documentation when moving files.
 
 ## 하드코딩
 
@@ -16,7 +16,7 @@ Use the [repository map](../../AGENTS.md#repository-map-and-compatibility) for p
 ## Client UI
 
 - **Rust/Slint** — Start with [ui.slint](../../desktop/src/ui.slint). Follow imports to the control, inspect the Rust callback and state owner, and use the [Slint role definitions](../../desktop/src/graphite.slint). The [sidebar](../../desktop/src/sidebar.slint) shows how the focus ring, keyboard input and accessible actions work together.
-- **Tauri and tablet React** — Share rules and [components](../../_tools/app/src/shared/ui/) through the [tablet exports](../../_tools/app/mobile-client/ui.tsx). Use [base tokens](../../_tools/app/src/styles/tokens.css), [controls](../../_tools/app/src/styles/controls.css), [Graphite tokens](../../_tools/app/src/styles/graphite-tokens.css) and [tablet overrides](../../_tools/app/mobile-client/graphite.css). Check stylesheet order in [main.tsx](../../_tools/app/mobile-client/main.tsx). Screen CSS handles placement. When migrating legacy `Toggle` or `TextField`, use `Checkbox` or `TextInput` respectively.
+- **Tablet React** — Share rules and [components](../../_tools/app/src/shared/ui/) through the [tablet exports](../../_tools/app/mobile-client/ui.tsx). Use [base tokens](../../_tools/app/src/styles/tokens.css), [controls](../../_tools/app/src/styles/controls.css), [Graphite tokens](../../_tools/app/src/styles/graphite-tokens.css) and [tablet overrides](../../_tools/app/mobile-client/graphite.css). Check stylesheet order in [main.tsx](../../_tools/app/mobile-client/main.tsx). Screen CSS handles placement. When migrating legacy `Toggle` or `TextField`, use `Checkbox` or `TextInput` respectively.
 - Keep [shared behavior](../../DESIGN.md#what-pc-and-tablet-share-user-2026-09-30) aligned through the same user actions and results. Preserve each client's feature and permission boundaries.
 
 ## 공통 UI
@@ -42,7 +42,7 @@ Apply the [no-flash rule](../../DESIGN.md#no-flash-on-change) in the affected re
 - Show skeletons only on first load. Use [StableImage](../../_tools/app/src/shared/ui/StableImage.tsx) to display the element that decoded the new image. WebKitGTK can flash when a visible element switches to a preloaded `lakomics://` URL. Inline visibility keeps the loading slot hidden even when component classes override `hidden`. Hold the last good frame during video seeks.
 - Keep folder changes on PC immediate once ready. For filters and searches, preserve the [shared transitions](../../_tools/app/src/shared/motion/viewSwap.ts) where specified. Follow the [motion rules](../../DESIGN.md#10-motion과-성능) for the tablet folder fade. A transition must preserve visible content until the replacement is ready. Respect reduced motion.
 - `src/shared/noFlash.test.ts` ratchets the patterns that caused past flashes (resets to empty, `<img hidden>`); a new occurrence fails. A deliberate reset (a different screen's first load, unmount) carries a `no-flash-ok: <reason>` comment on the same line. Lower the baseline with `UPDATE_NOFLASH_BASELINE=1` when a count goes down.
-- Inspect transitions in the affected client. Slint renders its own views. Tauri uses WebView2 on Windows. Browser and jsdom checks can miss native flashes.
+- Inspect transitions in the affected client. Slint renders its own views. Browser and jsdom checks can miss native flashes.
 
 ## Module 설계
 
@@ -95,7 +95,7 @@ Before adding a case, identify the user action or supported input, the regressio
 
 Keep shared tests in one suite. For example, run the scrubber tests in `src/shared/ui/scrubber/` for changes to the shared controls, including changes made for the tablet. Cover tablet-specific gestures in the tablet suite. Share server setup through fixtures without test methods. Repeat a scenario only when a different execution path matters, such as serving a cached response after a write.
 
-For the maintenance-only Tauri UI, keep a representative flow for each supported task and the regressions that can lose work or expose private content. Check a validation rule at its owner. At other layers, cover how a real request reaches that rule and how the client handles rejection. Use a few representative inputs, expanding only for distinct risks. Preserve independent checks at trust boundaries. Test count is not a target.
+Check a validation rule at its owner. At other layers, cover how a real request reaches that rule and how the client handles rejection. Use a few representative inputs, expanding only for distinct risks. Preserve independent checks at trust boundaries. Test count is not a target.
 
 Keep coverage for real risks such as data loss, recovery, sync conflicts, credentials, untrusted file paths, server access control and blanking during navigation. Exercise failures with safe fixtures. For purely visual changes, inspect the rendered view when practical and report the scope. Avoid new checks that pin source text or styling. Existing guards can require baseline updates even for a decrease, as in the no-flash check above.
 
@@ -111,7 +111,7 @@ For Rust/Slint, choose a [focused gallery check](../../desktop/README.md#choose-
 | --- | --- |
 | Targeted Rust in `src-tauri` | `pwsh -NoProfile -File scripts/cargo-test.ps1 -- <filter>` |
 | Rust/Slint build and unit tests | `./scripts/check-project.ps1 -Suite pc-app` |
-| Tauri frontend | `./scripts/check-project.ps1 -Suite pc-vitest,pc-tsc` |
+| React code shared from `src/` | `./scripts/check-project.ps1 -Suite pc-vitest,pc-tsc` |
 | Android frontend | `./scripts/check-project.ps1 -Suite tablet-vitest,tablet-tsc` |
 | Cloud API | `./scripts/check-project.ps1 -Suite server` |
 | Browser collector | `./scripts/check-project.ps1 -Suite collector` |
@@ -124,7 +124,7 @@ The optional PC preset selects `ui-copy`, `rust` and `perf`, including the full 
 
 The targeted wrapper checks concurrent processes, reports lock waits and slow tests, and enforces a timeout. Pass multiple filters after `-- --`. See `AGENTS.md` for the worker target directory and verification cadence.
 
-The full runner checks [Korean PC copy](../../desktop/check-ui-copy.mjs) and runs Tauri frontend and tablet Vitest, both TypeScript checks, workspace Rust library tests, the Slint app build and unit tests, [server discovery](../../server/lakomics-api/tests/README.md), performance kit tests and collector tests. It continues after a failed suite, prints exit codes and durations, and returns a nonzero exit code on failure. It keeps stdout and stderr separately under `.tmp/check-project/`. Targeted Rust logs go to `.tmp/cargo-test/`. In PowerShell 7, `./scripts/check-project.ps1 -Suite ui-copy,perf,collector` selects only those groups. A subset provides evidence only for those groups.
+The full runner checks [Korean PC copy](../../desktop/check-ui-copy.mjs) and runs shared `src/` and tablet Vitest, both TypeScript checks, workspace Rust library tests, the Slint app build and unit tests, [server discovery](../../server/lakomics-api/tests/README.md), performance kit tests and collector tests. It continues after a failed suite, prints exit codes and durations, and returns a nonzero exit code on failure. It keeps stdout and stderr separately under `.tmp/check-project/`. Targeted Rust logs go to `.tmp/cargo-test/`. In PowerShell 7, `./scripts/check-project.ps1 -Suite ui-copy,perf,collector` selects only those groups. A subset provides evidence only for those groups.
 
 The default timeout is 900 seconds per group (`CHECK_TIMEOUT_SECONDS`), and at least 2,400 for `pc-app`. Both scripts warn below 20 GiB free and default to two Cargo jobs. Set `SERVER_PYTHON` to override `server/lakomics-api/.venv/Scripts/python.exe`. The scripts use installed dependencies and the working tree, including current edits. Native UI, device and production checks need separate evidence.
 

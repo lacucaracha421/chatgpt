@@ -24,7 +24,7 @@ Use the **expanded PC left sidebar** as the reference for controls throughout th
 
 Highlight the current item once per navigation group. In **망가 → 북마크 → 소미**, the area shortcut, destination row and source filter answer different questions. Keep each selection visible. Within one folder tree, highlight the selected folder and use indentation and disclosure controls to show its ancestors. Preserve the separate check treatment for selected media.
 
-The area shortcuts at the top use a stacked icon and caption (46 px high, selected weight 650). Compact Asset destinations are 30 px high. All keep the same control corners. Use the [workspace rules](../../_tools/app/src/styles/graphite.css) and [Manga source list](../../_tools/app/src/manga/mangaGraphite.css) as working examples.
+The area shortcuts at the top use a stacked icon and caption (46 px high, selected weight 650). Compact Asset destinations are 30 px high. All keep the same control corners. Use the workspace rules (`styles/graphite.css`, removed 2026-12-24) and Manga source list (`manga/mangaGraphite.css`, removed 2026-12-24) as working examples.
 
 ### Corners by role
 
@@ -121,7 +121,7 @@ Use the shared parts in [controls.slint](../../desktop/src/controls.slint). Do n
 
 ## Local measurements
 
-These are Lakomics CSS pixels at default PC scale. Use [workspace styles](../../_tools/app/src/styles/graphite.css) and role tokens. Apple provides design guidance and does not prescribe these measurements.
+These are Lakomics CSS pixels at default PC scale. Use workspace styles (`styles/graphite.css`, removed 2026-12-24) and role tokens. Apple provides design guidance and does not prescribe these measurements.
 
 | Role | PC target |
 | --- | --- |
