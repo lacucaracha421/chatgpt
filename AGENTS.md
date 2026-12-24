@@ -1,6 +1,6 @@
 # Lakomics Agent Guidelines
 
-This is the shared entry point for Codex, Gemini and other hosts. Read the nearest component instructions as well. Keep host-specific entry files as pointers so a handoff uses the same rules.
+This is the shared entry point for Claude, Codex, Gemini and other hosts. Read the nearest component instructions as well. Keep host-specific entry files as pointers so a handoff uses the same rules.
 
 ## Scope and authority
 
@@ -63,10 +63,9 @@ This is the shared entry point for Codex, Gemini and other hosts. Read the neare
 
 ### UI/UX ownership
 
-- Route UI/UX work to Gemini by default, including the visible part of mixed tasks. Gemini owns user flows, layout, styling, copy, interaction, accessibility, UI implementation and visual revisions. Apply the PC-first and tablet rules above. Keep review-only requests read-only.
-- When Codex coordinates, agree on data, events and screen states before editing. Codex handles backend and domain logic, integration, final review, client checks and commits. Give Gemini the affected UI files and observable acceptance criteria. Request the changed paths, visual evidence where practical and any unverified states. Return design fixes to Gemini.
-- Prefer Antigravity CLI (`agy`) with Orchestrator selected when available. Use a supported workspace editing session with the assigned scope and existing quota safeguards. A Gemini lead session handles UI/UX directly. Do not recursively launch agents. The `gemini-collaboration` consultation helper accepts synthetic briefs only and cannot implement repository changes.
-- If Gemini cannot edit, continue independent work and report the blocker. Leave UI/UX changes pending for Gemini unless the user authorizes a substitute. Distinguish consultation, implementation and verification in the handoff.
+- Claude handles UI/UX work by default, including the visible part of mixed tasks: user flows, layout, styling, copy, interaction, accessibility, UI implementation and visual revisions. Apply the PC-first and tablet rules above. Keep review-only requests read-only.
+- When another agent coordinates, agree on data, events and screen states before editing. Hand Claude the affected UI files and observable acceptance criteria, or leave the UI/UX part pending and say so. Another agent may take it when the user asks.
+- Report visual evidence where practical and any unverified states. Distinguish design, implementation and verification in the handoff.
 
 ### Integrating UI mockups
 
