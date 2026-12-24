@@ -197,7 +197,7 @@ class MediaWorkerTests(Fixture):
                 script = Path(self.temp.name) / ('supervisor-' + str(early_exit) + '.py')
                 script.write_text('import subprocess,sys,time\n'
                                   f"sys.path.insert(0, {str(Path(worker_module.__file__).parent)!r})\n"
-                                  "from windows_encoder import bound_encoder\n"
+                                  f"from {'windows' if os.name == 'nt' else 'posix'}_encoder import bound_encoder\n"
                                   "assert bound_encoder(384 * 1024 * 1024, 10)\n"
                                   "child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(120)'])\n"
                                   f'with open({str(pid_file)!r},"w") as f: f.write(str(child.pid))\n'

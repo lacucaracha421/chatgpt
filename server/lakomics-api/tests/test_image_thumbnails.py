@@ -137,7 +137,18 @@ def palette_transparent_png_bytes(size=(256, 256)):
 
 
 def _wait_for_exit(pid):
-    """A venv launcher can exit before Windows finishes stopping its child."""
+    """A venv launcher can exit before the host finishes stopping its child."""
+    if os.name != "nt":
+        deadline = time.monotonic() + 1
+        while time.monotonic() < deadline:
+            try:
+                state = Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0]
+            except (FileNotFoundError, ProcessLookupError):
+                return True
+            if state == "Z":  # Dead, waiting for init to collect it.
+                return True
+            time.sleep(.01)
+        return False
     import _winapi
     try:
         handle = _winapi.OpenProcess(0x100000, False, pid)  # SYNCHRONIZE

@@ -19,7 +19,7 @@ Shape of the contract
   is not visible, committed, missing-thumbnail media, and it preserves a terminal
   failure unless the caller passes ``retry_terminal=True`` with a reason.
 * :class:`ImageThumbnailWorker` owns one daemon thread that polls, claims one job at a
-  time and never runs more than one encode concurrently. A cross-process Windows
+  time and never runs more than one encode concurrently. A cross-process
   advisory lock keeps a second API process from processing the same queue.
 
 Safety rules enforced here, in order of how they fail
@@ -49,8 +49,8 @@ import contextlib
 import hashlib
 import json
 import logging
-import msvcrt
 import os
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -104,7 +104,8 @@ DOWNLOAD_TIMEOUT_SECONDS = 60.0
 VIDEO_DOWNLOAD_TIMEOUT_SECONDS = 180.0
 
 #: The parent enforces the wall clock and starts the child at low priority.
-#: The child's Windows job limits total CPU time and committed memory.
+#: The child limits its own CPU time and memory, by a job on Windows and by
+#: resource limits on Linux.
 ENCODE_TIMEOUT_SECONDS = 20.0
 #: A video run may probe (6 s) and decode twice (20 s each, the first-frame fallback)
 #: at low priority on the 1 vCPU host, so its outer bound is wider.
@@ -302,8 +303,14 @@ class _TransientError(Exception):
         self.code = code
 
 
+#: On Linux the encoder leads its own session, so its whole group can be ended.
+ENCODER_PROCESS = (
+    {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS}
+    if os.name == "nt" else {"start_new_session": True})
+
+
 class _WorkerLock:
-    """Hold an exclusive byte-range lock while the thread polls the queue."""
+    """Hold an exclusive file lock while the thread polls the queue."""
 
     def __init__(self, path: str):
         self.path = path
@@ -317,8 +324,13 @@ class _WorkerLock:
         except OSError:
             return False
         try:
-            handle.seek(0)
-            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            if os.name == "nt":
+                import msvcrt
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             handle.close()
             return False
@@ -327,7 +339,7 @@ class _WorkerLock:
 
     def release(self) -> None:
         if self._handle is not None:
-            self._handle.close()  # Releases the range even after a worker error.
+            self._handle.close()  # Releases the lock even after a worker error.
             self._handle = None
 
 
@@ -701,7 +713,7 @@ class ImageThumbnailWorker:
             raise _TerminalError(E_TERMINAL["sourceDigestMismatch"])
 
     def _encode(self, asset_id, source, output, kind=IMAGE_KIND, max_edge=None):
-        """The encoder joins a private Windows job before starting a decoder."""
+        """Bound the encoder and any tool it starts, including after a crash."""
         self._check_stop()
         command = [sys.executable, self.encoder_script, source, output, kind]
         if max_edge is not None:
@@ -709,7 +721,7 @@ class ImageThumbnailWorker:
         process = None
         try:
             process = subprocess.Popen(
-                command, creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS,
+                command, **ENCODER_PROCESS,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 stdin=subprocess.DEVNULL)
             deadline = time.monotonic() + (
@@ -731,10 +743,16 @@ class ImageThumbnailWorker:
             raise _TransientError(E_RETRY["encodeFailed"])
         finally:
             if process is not None:
-                # The encoder owns the only job handle. Exiting closes it
-                # and Windows terminates any tools left in that job.
-                if process.poll() is None:
-                    process.kill()
+                if os.name == "nt":
+                    # The encoder owns the only job handle. Exiting closes it
+                    # and Windows terminates any tools left in that job.
+                    if process.poll() is None:
+                        process.kill()
+                else:
+                    # The leader may have exited and left a tool behind. Its session
+                    # keeps the original group id.
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(process.pid, signal.SIGKILL)
                 process.wait(timeout=1)
         if code == 0:
             return

@@ -49,8 +49,12 @@ from app_lifecycle import join_worker
 
 import api_auth
 import mobile_catalog_replica as replica
-from windows_catalog import PinnedDirectory as open_directory, shared_file, remove_entry
+from mobile_catalog_replica import catalog_files
 from mobile_catalog import TTL
+
+open_directory = catalog_files.PinnedDirectory
+shared_file = catalog_files.shared_file
+remove_entry = catalog_files.remove_entry
 
 RETENTION_SAFETY_SECONDS = 60 * 60
 MIN_RETENTION_SECONDS = TTL + RETENTION_SAFETY_SECONDS
@@ -201,7 +205,7 @@ def plan(db, directory, control_info, now, retention=RETENTION_SECONDS):
             continue
         entry = Entry(name, info)
         entries.append(entry)
-        if not stat.S_ISREG(info.st_mode) or info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
             entry.reasons.add("symlink or non-regular entry")
             continue
         if name == replica.LOCK_NAME:

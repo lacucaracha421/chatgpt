@@ -5,9 +5,9 @@ process: Pillow is imported here *only*, so a decoder crash, a decompression bom
 or an unbounded allocation cannot take the API down with it. Only video sources
 reach the external FFmpeg toolchain; images and GIFs are decoded by Pillow alone.
 
-Before importing Pillow, the encoder joins a Windows job with CPU and memory
-limits. The worker controls priority and wall time. When the encoder exits,
-closing the last job handle also ends any remaining tools.
+Before importing Pillow, the encoder bounds its own CPU time and memory: a job on
+Windows, resource limits on Linux. The worker controls wall time and ends any tool
+the encoder leaves behind, through the job or the process group.
 
 Usage::
 
@@ -51,6 +51,7 @@ import json
 import math
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -81,8 +82,13 @@ def _tool_path(name):
     configured = os.environ.get("LAKOMICS_" + name.upper())
     if configured:
         return configured if os.path.isabs(configured) else ""
+    if os.name != "nt":
+        return "/usr/bin/" + name
     return os.path.join(os.path.dirname(sys.executable), name + ".exe")
 
+
+#: Tools inherit the priority on Linux and stay in the worker's process group.
+TOOL_PROCESS = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS} if os.name == "nt" else {}
 
 FFMPEG = _tool_path("ffmpeg")
 FFPROBE = _tool_path("ffprobe")
@@ -255,7 +261,7 @@ def main(argv):
 
     _use_kind_limits(kind)
     if not _apply_own_resource_limits():
-        # Fail closed. Without an memory cap an image that decodes to gigabytes
+        # Fail closed. Without a memory cap an image that decodes to gigabytes
         # would be bounded only by luck, and the host has under a gigabyte to spare.
         return EXIT_UNSUPPORTED_PLATFORM
 
@@ -380,9 +386,12 @@ def _pillow_available():
 
 
 def _apply_own_resource_limits():
-    """Fail closed before decoding if Windows cannot enforce the job limits."""
+    """Fail closed before decoding if the host cannot enforce the limits."""
     try:
-        from windows_encoder import bound_encoder
+        if os.name == "nt":
+            from windows_encoder import bound_encoder
+        else:
+            from posix_encoder import bound_encoder
         return bound_encoder(_active_limits["address_space"], _active_limits["cpu"])
     except (ImportError, OSError, ValueError):
         return False
@@ -523,7 +532,7 @@ def _run_bounded(command, timeout, limit_bytes):
     _last_run_timed_out = False
     try:
         process = subprocess.Popen(
-            list(command), creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS,
+            list(command), **TOOL_PROCESS,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE)
     except OSError:
@@ -554,12 +563,15 @@ def _run_bounded(command, timeout, limit_bytes):
 
 
 def _read_tool(process, deadline, limit_bytes):
-    from windows_encoder import read_pipes
+    if os.name == "nt":
+        from windows_encoder import read_pipes
+    else:
+        from posix_encoder import read_pipes
     return read_pipes(process, deadline, limit_bytes, MAX_TOOL_STDERR_BYTES, TOOL_READ_CHUNK_BYTES)
 
 
 def _reap(process, force):
-    """Wait a bounded time for the direct child. The job owns descendants."""
+    """Wait a bounded time for the direct child. The job or process group owns descendants."""
     if force:
         try:
             process.terminate()
@@ -585,7 +597,11 @@ def _reap(process, force):
 
 
 def _ran_out_of_time(code):
-    return code is None and _last_run_timed_out
+    """Out of wall clock, or stopped by the Linux CPU limit."""
+    if code is None:
+        return _last_run_timed_out
+    sigxcpu = getattr(signal, "SIGXCPU", None)
+    return sigxcpu is not None and code == -sigxcpu
 
 
 def _probe_display(input_path):

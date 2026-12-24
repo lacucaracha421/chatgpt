@@ -273,6 +273,7 @@ class LiveCatalogPruneTests(unittest.TestCase):
         self.assertEqual(response.status_code, 409, response.text)
         self.assertIn("refresh", response.json()["detail"])
 
+    @unittest.skipUnless(os.name == "nt", "Linux keeps an unlinked file readable")
     def test_windows_reader_defers_deletion_until_close(self):
         revision = self.publish().json()["publicationRevision"]
         files = list(self.current_files())

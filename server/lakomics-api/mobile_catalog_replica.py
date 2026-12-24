@@ -13,7 +13,10 @@ import threading
 import time
 from contextlib import contextmanager, closing
 from pathlib import Path
-import windows_catalog
+if os.name == "nt":
+    import windows_catalog as catalog_files
+else:
+    import posix_catalog as catalog_files
 from fastapi import HTTPException
 import catalog_bookmarks
 import read_budget
@@ -105,7 +108,7 @@ def catalog_lock(root=None, *, exclusive=False, blocking=True, pinned_root=None)
     if pinned_root is None:
         Path(root).mkdir(parents=True, exist_ok=True)
     path = Path(root if pinned_root is None else pinned_root) / LOCK_NAME
-    with windows_catalog.lock(path, exclusive, blocking) as acquired:
+    with catalog_files.lock(path, exclusive, blocking) as acquired:
         if acquired and key is not None:
             held[key] = exclusive
         try:
