@@ -82,6 +82,43 @@ Place the title, count and current scope on the left. Align related controls on 
 - Place the area shortcuts directly below the logo on every tab. Use Ctrl+Q for browsing searches across the native PC workspace. Put scope choices, text entry and suggestions in the same [palette](../../desktop/src/palette.slint). Omit search fields and magnifying-glass shortcuts from toolbars, sidebars and lists, including those in approved mockups. Preserve the active filter and its clear action. Keep editing and assignment controls in the dialogs that own those actions.
 - Keep the title and controls on a single row. Let a long name truncate before hiding essential actions. Keep action labels intact when an error message wraps. Counts should identify what is being counted.
 
+## Where a control goes
+
+Approved on 2026-12-24. Decide by how often the choice changes, then keep it in one place only.
+
+| How often | Place | Examples |
+| --- | --- | --- |
+| Changes while browsing | Title bar | Sort and its direction, status, popularity period, media type, favorites, tags, shelf mode |
+| Changes now and then | The 보기 menu, or the 필터 panel in Assets | Grouping, rating, size, folder shape, catalog language, hidden editions, maintenance commands |
+| Set once | 설정, under its own topic | Asset layout, date headings, theme, app zoom, hover previews, automation |
+
+- Name the menu 보기 on every screen and place it before the information button and the window controls. Open its panel below the title bar, 128 px from the right edge.
+- Show the active state in the bar when a choice inside the menu narrows the list or changes its source: a clear button, or the value next to 보기.
+- When a narrow window drops sort or status from the title bar, the 보기 menu shows it. Never show the same choice in both.
+- Settings has no page for frequently used items. Each row belongs to one topic page.
+
+## Buttons, fields and selection
+
+Use the shared parts in [controls.slint](../../desktop/src/controls.slint). Do not set a background, radius or label color on a single button.
+
+| Part | Use |
+| --- | --- |
+| `Action { primary: true }` | The one action a window is for: save, add, apply. At most one is visible per window |
+| `Action { filled: true }` | Ordinary actions in pages and dialogs, including cancel, close and retry |
+| `Action` | Title bar tools, menu rows, icon buttons and repeated row actions |
+| `Action { destructive: true }` | Deleting, moving to Trash and disconnecting. Add `primary` for the confirming button |
+| `Action { checkable: true; active: … }` | A choice that stays on. `active` never marks an ordinary button as important |
+| `TextField` | Every single-line input. `search` adds the lens and the clear button |
+| `Tick` | Every selection mark on a tile or row, in one neutral color |
+| `StudioSelect`, `SegmentTrack` | A list of more than three choices, and two or three choices that fit side by side |
+| `ContextCommand` | Rows of a menu, aligned left |
+
+- Title bar controls are 28 px high. All other buttons, fields and rows are 32 px high. Reader and video controls over media keep their own sizes.
+- Left-align the rows of a rail or list with `leading`. In a menu without icons or checkmarks, set `flush` on every row so the labels share one edge.
+- Use the long arrow (`M7 2L1 8L7 14 M1 8H15`) to leave a screen. The chevron means previous and next, or an item that opens.
+- Show selection with fill, weight or a neutral frame. Do not use colored underlines or edge stripes.
+- Size a labelled button from `text-width` when the text can change. Shorten the label or drop the icon before a label is cut. The accessible label keeps the full name.
+
 ## Local measurements
 
 These are Lakomics CSS pixels at default PC scale. Use [workspace styles](../../_tools/app/src/styles/graphite.css) and role tokens. Apple provides design guidance and does not prescribe these measurements.
