@@ -113,21 +113,6 @@ pub fn attach(app: &Trial) {
 
     let weak = app.as_weak();
     let start = anchor.clone();
-    app.on_mark_extras(move |indices| {
-        let app = weak.unwrap();
-        let Some(first) = indices.row_data(0) else {
-            return;
-        };
-        let ids: std::collections::HashSet<_> = indices.iter().collect();
-        start.set(first);
-        app.set_info_target(-1);
-        app.set_selected(first);
-        update_marks(&app, |i, _| ids.contains(&i));
-        reveal(&app, first);
-    });
-
-    let weak = app.as_weak();
-    let start = anchor.clone();
     app.on_select_page(move || {
         let app = weak.unwrap();
         app.set_info_target(-1);

@@ -57,17 +57,12 @@ fn commit(app: &Trial, text: &str) {
     app.window().dispatch_event(WindowEvent::internal(event));
 }
 
-fn compare_videos() -> bool {
-    cfg!(all(windows, feature = "home-account"))
-        && std::env::var_os("LAKOMICS_COMPARE_VIDEOS").is_some()
-}
-
 pub fn run(app: &Trial, folder: PathBuf) {
     std::fs::create_dir(&folder).expect("supply a new snapshot directory");
     let deadline = app.as_weak();
     Timer::single_shot(
         Duration::from_secs(
-            if compare_videos() || std::env::var_os("LAKOMICS_CHECK_RUNTIME_PYTHON").is_some() {
+            if std::env::var_os("LAKOMICS_CHECK_RUNTIME_PYTHON").is_some() {
                 185
             } else if std::env::var("LAKOMICS_CHECK_TOOLS").is_ok_and(|case| case == "upkeep") {
                 115
@@ -873,6 +868,8 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     wait_for(app, "tag vocabulary", || !editor.get_tag_busy()).await;
     assert!(editor.get_tag_open(), "{}", editor.get_tag_message());
     delay(80).await;
+    // The field takes focus when it is first drawn, which can lag in a covered window.
+    capture(app, &folder.join("tag-open.jpg"));
     commit(app, "구름");
     wait_for(app, "unused Korean tag", || {
         editor.get_tag_results().iter().any(|t| t.key == "cloud")
@@ -1096,11 +1093,6 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     sim.invoke_decide("keep_both".into());
     wait_for(app, "keep both", || !sim.get_saving() && !sim.get_busy()).await;
     assert_eq!(sim.get_total(), 0, "{}", sim.get_problem());
-    app.invoke_show_cleanup(2);
-    let other = app.global::<super::Recovery>();
-    wait_for(app, "video review", || !other.get_loading()).await;
-    assert!(other.get_error().is_empty(), "{}", other.get_error());
-    capture(app, &folder.join("video-review.jpg"));
     app.invoke_navigate_back();
     wait_for(app, "gallery after review", || !app.get_loading()).await;
     app.invoke_select_page();
@@ -1416,36 +1408,24 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
                 parent_id: None,
             })
             .unwrap();
-        // A second MP4 with the same frames but different container padding.
         let clip = std::env::current_exe()
             .unwrap()
             .with_file_name("gallery-clip.mp4");
-        let mut sources = vec![clip];
-        if compare_videos() {
-            let padded = folder.join("second-clip.mp4");
-            let mut bytes = std::fs::read(&sources[0]).unwrap();
-            bytes.extend_from_slice(b"\0\0\0\x08free");
-            std::fs::write(&padded, bytes).unwrap();
-            sources.push(padded);
-        }
-        let video_count = sources.len() as i32;
-        for source_path in sources {
-            fixture
-                .ingest_media(IngestMediaRequest {
-                    source_path,
-                    classification_id: None,
-                    source_url: None,
-                    collected_at: None,
-                    replace_duplicate_metadata: false,
-                    source_published_at: None,
-                    creator_name: None,
-                    creator_handle: None,
-                    creator_url: None,
-                    import_source: ImportSource::Direct,
-                    import_batch_id: "b6bf2bf7-181e-4455-a5bf-02bdd1116e03".into(),
-                })
-                .unwrap();
-        }
+        fixture
+            .ingest_media(IngestMediaRequest {
+                source_path: clip,
+                classification_id: None,
+                source_url: None,
+                collected_at: None,
+                replace_duplicate_metadata: false,
+                source_published_at: None,
+                creator_name: None,
+                creator_handle: None,
+                creator_url: None,
+                import_source: ImportSource::Direct,
+                import_batch_id: "b6bf2bf7-181e-4455-a5bf-02bdd1116e03".into(),
+            })
+            .unwrap();
         let probe = rusqlite::Connection::open(video_root.join("library.sqlite")).unwrap();
         probe
             .execute_batch("PRAGMA journal_mode=WAL; SELECT count(*) FROM assets;")
@@ -1453,35 +1433,13 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         assert_eq!(probe.execute("UPDATE video_assets SET preparation_state='failed',preparation_error='video_preparation_failed' WHERE asset_id=(SELECT asset_id FROM video_assets WHERE preparation_state='pending' LIMIT 1)",[]).unwrap(),1);
         drop(fixture);
         let counts = crate::library::sidebar_counts(&video_root, false).unwrap();
-        assert_eq!((counts[0], counts[3]), (video_count, video_count));
+        assert_eq!((counts[0], counts[3]), (1, 1));
         app.set_auto_assets(true);
         super::gallery::library(app, video_root.clone());
         wait_for(app, "video edit gallery", || {
-            !app.get_loading() && app.get_total() == video_count
+            !app.get_loading() && app.get_total() == 1
         })
         .await;
-        if video_count == 2 {
-            let pending = app.get_video_states().iter().position(|v| v == 1).unwrap();
-            app.invoke_choose(pending as i32, true, false);
-            let start = Instant::now();
-            while app.get_loading() || app.get_video_states().iter().any(|v| matches!(v, 1 | 2)) {
-                assert!(
-                    start.elapsed() < Duration::from_secs(45),
-                    "idle video preparation"
-                );
-                delay(50).await;
-            }
-            assert_eq!(app.get_video_states().row_data(pending), Some(0));
-            wait_for(app, "background thumbnail", || {
-                app.get_previews()
-                    .row_data(pending)
-                    .is_some_and(|i| i.size().width > 1)
-            })
-            .await;
-            assert_eq!(app.get_marks().row_data(pending), Some(true));
-            app.invoke_clear_selection();
-            println!("Background video preparation preserved the failed item");
-        }
         let failed = app
             .get_video_states()
             .iter()
@@ -1562,74 +1520,7 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
             viewer.get_message()
         );
         app.invoke_close_viewer();
-        if compare_videos() {
-            wait_for(app, "poster reload", || !app.get_loading()).await;
-            app.invoke_select_page();
-            app.invoke_show_cleanup(2);
-            wait_for(app, "comparison library", || !other.get_loading()).await;
-            other.invoke_run("start".into(), -1);
-            wait_for(app, "analysis request", || !other.get_busy()).await;
-            assert!(other.get_error().is_empty(), "{}", other.get_error());
-            let start = Instant::now();
-            while other.get_running() && start.elapsed() < Duration::from_secs(105) {
-                delay(80).await;
-            }
-            assert!(
-                !other.get_running() && other.get_error().is_empty(),
-                "{}",
-                other.get_error()
-            );
-            let result:(String,i32) = probe.query_row("SELECT state, (SELECT count(*) FROM video_similarity_scan_items WHERE state='failed') FROM video_similarity_scans", [], |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
-            assert_eq!(result, ("completed".to_owned(), 0));
-            capture(app, &folder.join("video-scan.jpg"));
-            println!("Video comparison: {}", other.get_status());
-            assert_eq!(other.get_rows().row_count(), 2, "{}", other.get_status());
-            let raw: String = probe
-                .query_row(
-                    "SELECT evidence_json FROM video_similarity_reviews WHERE state='open'",
-                    [],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            let evidence: serde_json::Value = serde_json::from_str(&raw).unwrap();
-            let pairs = evidence["matches"].as_array().unwrap();
-            assert!(!pairs.is_empty());
-            assert_eq!(other.get_frame_matches().row_count(), pairs.len());
-            for (line, pair) in other.get_frame_matches().iter().zip(pairs) {
-                let mut fields = line.split_whitespace();
-                for side in ["leftRequestedAtMs", "rightRequestedAtMs"] {
-                    let (min, rest) = fields.next().unwrap().split_once(':').unwrap();
-                    let ms = min.parse::<u64>().unwrap() * 60_000
-                        + rest.replace('.', "").parse::<u64>().unwrap();
-                    assert_eq!(ms, pair[side].as_u64().unwrap());
-                    fields.next();
-                }
-                assert_eq!(
-                    fields.next().unwrap().parse::<u64>().unwrap(),
-                    pair["distance"].as_u64().unwrap()
-                );
-            }
-            other.set_show_matches(true);
-            delay(80).await;
-            capture(app, &folder.join("video-frames.jpg"));
-            other.invoke_toggle_side(0);
-            other.invoke_toggle_side(1);
-            wait_for(app, "side by side", || {
-                other.get_left_frame().size().width > 0 && other.get_right_frame().size().width > 0
-            })
-            .await;
-            capture(app, &folder.join("video-playing.jpg"));
-            other.invoke_run("keep_both".into(), -1);
-            wait_for(app, "keep both videos", || !other.get_busy()).await;
-            assert_eq!(other.get_rows().row_count(), 0, "{}", other.get_error());
-            assert!(!other.get_show_matches() && other.get_frame_matches().row_count() == 0);
-            assert_eq!(
-                other.get_left_frame().size().width + other.get_right_frame().size().width,
-                0
-            );
-            app.invoke_navigate_back();
-        }
-        if video_count == 1 {
+        {
             let id: String = probe
                 .query_row("SELECT asset_id FROM video_assets LIMIT 1", [], |r| {
                     r.get(0)
@@ -1669,6 +1560,43 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
             app.global::<super::AssetActions>().get_message()
         );
     }
+    // Images become a character in the one 분류 관리 window.
+    async fn create(app: &Trial, index: i32, name: &str) -> super::SeriesCard {
+        let hub = app.global::<super::SeriesHub>();
+        let panel = app.global::<super::Classification>();
+        let promo = app.global::<super::Promotion>();
+        hub.invoke_classify_batch(
+            slint::ModelRc::new(slint::VecModel::from(vec![index])),
+            "classify".into(),
+        );
+        wait_for(app, "classification window", || {
+            panel.get_opened() && !panel.get_busy()
+        })
+        .await;
+        panel.invoke_run("new".into(), -1);
+        wait_for(app, "new character form", || {
+            promo.get_ready() && !promo.get_busy()
+        })
+        .await;
+        assert_eq!(promo.get_count(), 1, "{}", promo.get_problem());
+        promo.set_name(name.into());
+        promo.invoke_run("clear".into(), -1);
+        promo.invoke_run("submit".into(), -1);
+        if promo.get_layer() == "move" {
+            promo.invoke_run("submit".into(), -1);
+        }
+        wait_for(app, "saved character", || {
+            !panel.get_opened()
+                && !app.get_loading()
+                && !app.get_series_loading()
+                && app.get_folders_ready()
+        })
+        .await;
+        hub.get_members()
+            .iter()
+            .find(|m| m.name == name)
+            .expect("created character")
+    }
     let hub = app.global::<super::SeriesHub>();
     let manager = app.global::<super::Management>();
     let folder_row = app.get_folders().iter().find(|f| f.id == id).unwrap();
@@ -1688,28 +1616,40 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     capture(app, &folder.join("series-register.jpg"));
     save(app, "register", "", "").await;
     assert_eq!(app.get_series_id(), id);
-    assert_eq!(app.get_total(), hub.get_total());
-    assert!(app.get_total() >= 2);
-    let select =
-        || app.invoke_series_selection(slint::ModelRc::new(slint::VecModel::from(vec![0i32])));
-    select();
-    assert_eq!(hub.get_selection_count(), 1);
-    capture(app, &folder.join("series-selection.jpg"));
-    let promo = app.global::<super::Promotion>();
-    hub.invoke_compose(true);
-    wait_for(app, "creation selection", || !promo.get_busy()).await;
-    assert!(promo.get_ready(), "{}", promo.get_problem());
-    assert_eq!(promo.get_count(), 1);
-    promo.set_name("하늘".into());
-    promo.invoke_run("clear".into(), -1);
-    promo.invoke_run("submit".into(), -1);
-    wait_for(app, "save manual character", || !promo.get_busy()).await;
-    assert!(promo.get_done(), "{}", promo.get_problem());
-    promo.invoke_close();
-    wait_for(app, "reload manual character", || {
-        !app.get_loading() && !app.get_series_loading() && app.get_folders_ready()
+    // The folder menu can also undo the registration.
+    manager.invoke_open(
+        false,
+        id.clone(),
+        folder_row.name.clone(),
+        "".into(),
+        "".into(),
+        false,
+        false,
+        40.,
+        200.,
+    );
+    delay(200).await;
+    capture(app, &folder.join("series-menu.jpg"));
+    manager.invoke_action("unregister".into());
+    assert_eq!(hub.get_dialog(), "unregister");
+    wait_for(app, "registration effects", || !hub.get_saving()).await;
+    assert!(!hub.get_summary().is_empty(), "{}", hub.get_problem());
+    capture(app, &folder.join("series-unregister.jpg"));
+    hub.invoke_submit("unregister".into(), Default::default(), Default::default());
+    wait_for(app, "plain folder", || {
+        !hub.get_saving()
+            && !app.get_loading()
+            && app.get_folders_ready()
+            && app.get_series_id().is_empty()
     })
     .await;
+    app.invoke_register_series(id.clone(), folder_row.name.clone());
+    save(app, "register", "", "").await;
+    assert_eq!(app.get_series_id(), id);
+    assert_eq!(app.get_total(), hub.get_total());
+    assert!(app.get_total() >= 2);
+    let promo = app.global::<super::Promotion>();
+    create(app, 0, "하늘").await;
     wait_for(app, "character thumbnail", || {
         hub.get_cards()
             .iter()
@@ -1752,13 +1692,13 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     })
     .await;
     capture(app, &folder.join("review-overview.jpg"));
-    o.invoke_review_list("similar".into());
+    o.invoke_review_list();
     wait_for(app, "Home series picker", || {
         o.get_review_folders().row_count() > 0
     })
     .await;
     capture(app, &folder.join("review-series.jpg"));
-    o.set_review_kind(Default::default());
+    o.set_review_open(false);
     let started = Instant::now();
     super::desktop_check::click(app, 300., 170., slint::platform::PointerEventButton::Left);
     wait_for(app, "Home first review image", || {
@@ -1939,12 +1879,12 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     })
     .await;
     hub.invoke_edit(first.clone());
-    wait_for(app, "edit character", || !promo.get_busy()).await;
-    assert!(
-        promo.get_ready() && promo.get_editing(),
-        "{}",
-        promo.get_problem()
-    );
+    let panel = app.global::<super::Classification>();
+    wait_for(app, "edit character", || {
+        panel.get_opened() && promo.get_ready()
+    })
+    .await;
+    assert!(promo.get_editing(), "{}", promo.get_problem());
     assert_eq!(promo.get_name(), "하늘");
     assert_eq!(promo.get_reference_count(), 0);
     assert_eq!(promo.get_count(), 1);
@@ -1957,25 +1897,19 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     .await;
     capture(app, &folder.join("character-settings.jpg"));
     promo.set_name("푸른 하늘".into());
-    promo.set_description("하늘의 첫 모습".into());
     promo.invoke_run("submit".into(), -1);
-    wait_for(app, "save edited character", || !promo.get_busy()).await;
-    assert!(promo.get_done(), "{}", promo.get_problem());
-    promo.invoke_close();
     wait_for(app, "edited series", || {
-        !app.get_loading() && !app.get_series_loading() && app.get_folders_ready()
+        !panel.get_opened()
+            && !app.get_loading()
+            && !app.get_series_loading()
+            && app.get_folders_ready()
     })
     .await;
     assert_eq!(hub.get_members().row_data(0).unwrap().id, first.id);
-    assert_eq!(
-        hub.get_members().row_data(0).unwrap().description,
-        "하늘의 첫 모습"
-    );
     assert_eq!(hub.get_members().row_data(0).unwrap().name, "푸른 하늘");
     capture(app, &folder.join("series-sidebar.jpg"));
     let click =
         |x, y| super::desktop_check::click(app, x, y, slint::platform::PointerEventButton::Left);
-    let panel = app.global::<super::Classification>();
     click(880., 26.);
     wait_for(app, "V3 character panel", || panel.get_opened() && promo.get_ready()).await;
     assert_eq!(panel.get_mode(), "character");
@@ -2019,7 +1953,6 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         !app.get_loading() && hub.get_filter() == "all"
     })
     .await;
-    hub.invoke_manage(hub.get_members().row_data(0).unwrap());
     save(app, "group-add", &first.id, &group.id).await;
     wait_for(app, "series group cover", || {
         hub.get_cards()
@@ -2133,51 +2066,64 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     );
     assert_eq!(app.get_total(), 1);
     capture(app, &folder.join("series-member.jpg"));
-    select();
-    save(app, "reference-add", &first.id, "selected").await;
     hub.invoke_edit(hub.get_current());
-    wait_for(app, "current character", || !promo.get_busy()).await;
-    assert!(promo.get_ready(), "{}", promo.get_problem());
-    assert_eq!(promo.get_reference_count(), 1);
+    wait_for(app, "current character", || {
+        panel.get_opened() && promo.get_ready()
+    })
+    .await;
     assert_eq!(promo.get_group_name(), group.name);
-    promo.invoke_run("manage".into(), -1);
-    assert_eq!(hub.get_dialog(), "character", "{}", promo.get_problem());
-    wait_for(app, "reference thumbnail", || {
-        hub.get_refs().iter().any(|r| r.cover.size().width > 0)
+    promo.invoke_run("reference".into(), 0);
+    promo.invoke_run("submit".into(), -1);
+    wait_for(app, "saved reference", || {
+        !panel.get_opened() && !app.get_loading() && !app.get_series_loading()
     })
     .await;
-    capture(app, &folder.join("character-reference.jpg"));
-    hub.invoke_view_reference(0);
-    wait_for(app, "reference viewer", || {
-        app.get_post_mode() && app.get_loaded() == 0
+    // The right-click menu and the edit window lead to the same steps.
+    hub.invoke_menu(hub.get_current(), 300., 160.);
+    delay(200).await;
+    capture(app, &folder.join("character-menu.jpg"));
+    hub.invoke_step("edit".into(), false);
+    wait_for(app, "edit from menu", || {
+        panel.get_opened() && promo.get_ready()
     })
     .await;
-    app.invoke_close_viewer();
-    assert!(!app.get_post_mode() && hub.get_dialog() == "character");
+    assert_eq!(promo.get_reference_count(), 1, "{}", promo.get_problem());
     assert_eq!(hub.get_target().id, first.id);
-    app.invoke_navigate_back();
-    assert!(hub.get_dialog().is_empty());
+    hub.invoke_more(820., 90.);
+    delay(200).await;
+    capture(app, &folder.join("character-more.jpg"));
+    // The tag step closes the edit window, and leaving it brings the window back.
+    press(app, Key::DownArrow);
+    press(app, Key::Return);
+    wait_for(app, "tags from edit", || {
+        !panel.get_opened() && hub.get_dialog() == "tags" && !hub.get_tag_loading()
+    })
+    .await;
+    capture(app, &folder.join("character-tags.jpg"));
+    press(app, Key::Escape);
+    wait_for(app, "back to edit", || {
+        panel.get_opened() && promo.get_ready()
+    })
+    .await;
+    capture(app, &folder.join("character-return.jpg"));
+    press(app, Key::Escape);
+    assert!(
+        !panel.get_opened() && hub.get_dialog().is_empty(),
+        "{:?} {:?}",
+        promo.get_layer(),
+        hub.get_dialog()
+    );
+    wait_for(app, "closed edit", || {
+        !app.get_loading() && !app.get_series_loading()
+    })
+    .await;
     hub.invoke_back();
     wait_for(app, "parent group", || !app.get_loading()).await;
     assert_eq!(hub.get_current().id, group.id);
     hub.invoke_select("unclassified".into(), "".into());
     wait_for(app, "unclassified", || !app.get_loading()).await;
     assert!(app.get_total() > 0 && app.get_total() == hub.get_unclassified());
-    select();
-    save(app, "exclude", "", "").await;
-    hub.invoke_select("excluded".into(), "".into());
-    wait_for(app, "excluded", || !app.get_loading()).await;
-    assert_eq!(app.get_total(), 1);
-    assert_eq!(app.get_total(), hub.get_excluded());
-    select();
-    save(app, "include", "", "").await;
-    assert_eq!(hub.get_excluded(), 0);
-    assert_eq!(hub.get_filter(), "unclassified");
-    wait_for(app, "restored selection", || !app.get_loading()).await;
-    select();
-    save(app, "manual", "", "바다").await;
-    let next = hub.get_members().iter().find(|m| m.name == "바다").unwrap();
-    hub.invoke_manage(next.clone());
+    let next = create(app, 0, "바다").await;
     save(app, "group-add", &next.id, &group.id).await;
     let actions = app.global::<super::AssetActions>();
     assert!(actions.get_can_undo() && actions.get_undo_ids().row_count() == 0);
@@ -2236,72 +2182,16 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     );
     capture(app, &folder.join("series-group.jpg"));
 
-    let edit_group = |id: &str| {
-        let card = hub.get_cards().iter().find(|r| r.id == id).unwrap();
-        hub.invoke_manage(card);
-        assert_eq!(hub.get_dialog(), "group");
-    };
-    let toggle_pair = || {
-        for id in [&first.id, &next.id] {
-            let i = hub
-                .get_group_choices()
-                .iter()
-                .position(|r| r.id == *id)
-                .unwrap();
-            hub.invoke_toggle_member(i as i32);
-        }
-    };
-    // Unchecking the last members keeps this group's separate Extras bucket.
-    edit_group(group.id.as_str());
-    assert_eq!(hub.get_group_count(), 2);
-    toggle_pair();
-    assert_eq!(hub.get_group_count(), 0);
-    press(app, Key::Return);
-    wait_for(app, "remove both members", group_ready_after_save).await;
-    assert!(hub.get_members().iter().all(|r| r.group_id.is_empty()));
-    assert!(hub.get_groups().iter().any(|r| r.id == group.id));
-    hub.invoke_ask("group-create".into());
-    delay(50).await;
-    commit(app, "임시 그룹");
-    toggle_pair();
-    assert_eq!(hub.get_group_count(), 2);
-    capture(app, &folder.join("group-create-members.jpg"));
-    press(app, Key::Return);
-    wait_for(app, "create populated group", group_ready_after_save).await;
-    let temporary = hub
-        .get_groups()
-        .iter()
-        .find(|r| r.name == "임시 그룹")
-        .unwrap();
-    assert_eq!(
-        hub.get_members()
-            .iter()
-            .filter(|r| r.group_id == temporary.id)
-            .count(),
-        2
-    );
-    edit_group(group.id.as_str());
-    assert_eq!(hub.get_group_choices().row_count(), 0);
-    hub.invoke_close();
-    edit_group(temporary.id.as_str());
-    hub.invoke_ask("group-delete".into());
-    save(app, "group-delete", temporary.id.as_str(), "").await;
-    edit_group(group.id.as_str());
-    delay(50).await;
-    toggle_pair();
+    hub.invoke_edit(hub.get_cards().iter().find(|r| r.id == group.id).unwrap());
+    wait_for(app, "edit group", || {
+        panel.get_opened() && !panel.get_busy()
+    })
+    .await;
+    assert_eq!(panel.get_mode(), "groups");
+    assert_eq!(panel.get_origin(), group.name);
+    assert_eq!(panel.get_people().row_count(), 2);
     capture(app, &folder.join("group-edit-members.jpg"));
-    press(app, Key::Return);
-    wait_for(app, "edit members without renaming", group_ready_after_save).await;
-    assert_eq!(
-        hub.get_members()
-            .iter()
-            .filter(|r| r.group_id == group.id)
-            .count(),
-        2
-    );
-    println!(
-        "Group creation, member editing, Extras retention and exclusion of other groups passed"
-    );
+    panel.invoke_run("close".into(), -1);
     hub.invoke_select("group".into(), group.id.clone());
     wait_for(app, "open group before dragging", || {
         group_ready_after_save() && hub.get_current().id == group.id && app.get_grid_settled()
@@ -2439,11 +2329,13 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         .unwrap();
     o.invoke_open("suggest".into(), id.clone());
     wait_for(app, "suggestions", || !o.get_busy()).await;
+    capture(app, &folder.join("suggest-names.jpg"));
+    o.set_looks(true);
     o.invoke_run("discover".into(), -1);
     let d = app.global::<super::Discovery>();
     wait_for(app, "discovery inbox", || !d.get_busy()).await;
     assert!(
-        d.get_open() && o.get_mode().is_empty(),
+        d.get_open() && o.get_mode() == "suggest",
         "{}",
         o.get_problem()
     );
@@ -2456,14 +2348,13 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     .await;
     capture(app, &folder.join("discovery.jpg"));
     app.invoke_navigate_back();
-    assert!(!d.get_open());
+    assert!(!d.get_open() && o.get_mode().is_empty());
     // Reuse the discovered tag before linking it. Canceling a proposal must
     // leave it available for the manual tag link below.
     o.invoke_proposal(
         id.clone(),
         app.get_folder_name(),
         "willow_(reverse:1999)".into(),
-        false,
     );
     wait_for(app, "suggested character form", || !o.get_busy()).await;
     assert_eq!(o.get_mode(), "preview", "{}", o.get_problem());
@@ -2482,8 +2373,8 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     capture(app, &folder.join("suggested-character.jpg"));
     o.invoke_dismiss();
     review_db.execute("INSERT INTO character_target_tagger_tags(target_id,tag) VALUES(?1,'willow_(reverse:1999)')", [first.id.as_str()]).unwrap();
-    hub.invoke_manage(hub.get_members().iter().find(|r| r.id == first.id).unwrap());
-    hub.invoke_tag_action("open".into(), -1);
+    hub.set_target(hub.get_members().iter().find(|r| r.id == first.id).unwrap());
+    hub.invoke_step("tags".into(), false);
     wait_for(app, "tag links", || !hub.get_tag_loading()).await;
     assert_eq!(
         hub.get_linked_tags().row_count(),
@@ -2511,8 +2402,8 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         "{}",
         hub.get_problem()
     );
-    hub.invoke_tag_action("close".into(), -1);
-    hub.invoke_close();
+    hub.invoke_leave();
+    assert!(hub.get_dialog().is_empty());
 
     let actions = app.global::<super::AssetActions>();
     let rows = || slint::ModelRc::new(slint::VecModel::from(vec![0i32]));
@@ -2594,26 +2485,10 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     assert_eq!(hub.get_filter(), format!("target:{bucket}"));
     assert_eq!(hub.get_current().group_id, group.id);
     assert_eq!(app.get_total(), 1);
-    hub.invoke_promote(rows());
-    wait_for(app, "promotion", || !promo.get_busy()).await;
-    assert!(promo.get_ready(), "{}", promo.get_problem());
-    promo.set_name("새별".into());
-    wait_for(app, "promotion photo", || {
-        promo.get_tiles().iter().any(|t| t.photo.size().width > 0)
-    })
-    .await;
-    capture(app, &folder.join("promotion.jpg"));
-    promo.invoke_run("submit".into(), -1);
-    wait_for(app, "new character", || {
-        !promo.get_busy() && !promo.get_saving()
-    })
-    .await;
-    assert!(promo.get_done(), "{}", promo.get_problem());
-    assert_eq!(promo.get_moved(), 1);
-    assert!(!promo.get_recognition());
-    capture(app, &folder.join("promotion-result.jpg"));
-    promo.invoke_run("visit".into(), -1);
-    wait_for(app, "promoted character", || {
+    // Leaving 기타 for a new character empties the bucket.
+    let made = create(app, 0, "새별").await;
+    hub.invoke_select("character".into(), made.id);
+    wait_for(app, "character from extras", || {
         !app.get_loading() && !app.get_series_loading()
     })
     .await;
@@ -3042,7 +2917,15 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         130.,
         slint::platform::PointerEventButton::Right,
     );
-    wait_for(app, "person context menu", || {
+    assert_eq!(hub.get_dialog(), "person-menu");
+    assert_eq!(hub.get_target().id, source.id);
+    delay(200).await;
+    capture(app, &folder.join("group-person-menu.jpg"));
+    // 캐릭터 편집 comes first, 함께 나온 그림 second.
+    press(app, Key::DownArrow);
+    press(app, Key::DownArrow);
+    press(app, Key::Return);
+    wait_for(app, "person pictures", || {
         hub.get_pair_menu() && !hub.get_pair_busy()
     })
     .await;
@@ -3111,8 +2994,13 @@ async fn creation_check(app: &Trial, folder: &std::path::Path) {
     }
     drop(fixture);
     let promo = app.global::<super::Promotion>();
-    app.global::<super::SeriesHub>().invoke_compose(false);
-    wait_for(app, "empty draft", || !promo.get_busy()).await;
+    let panel = app.global::<super::Classification>();
+    app.global::<super::SeriesHub>()
+        .invoke_classify_batch(Default::default(), "open".into());
+    wait_for(app, "empty draft", || {
+        panel.get_opened() && promo.get_ready()
+    })
+    .await;
     assert!(promo.get_ready(), "{}", promo.get_problem());
     // Deliberately match the first series' character and group names.
     promo.set_name("푸른 하늘".into());
@@ -3147,14 +3035,8 @@ async fn creation_check(app: &Trial, folder: &std::path::Path) {
     promo.invoke_run("reference".into(), 6);
     assert!(promo.get_auto_refresh());
     promo.invoke_run("submit".into(), -1);
-    wait_for(app, "save five references", || !promo.get_busy()).await;
-    assert!(promo.get_done(), "{}", promo.get_problem());
-    assert_eq!((promo.get_moved(), promo.get_reference_count()), (12, 5));
-    assert!(promo.get_recognition());
-    capture(app, &folder.join("character-created.jpg"));
-    promo.invoke_close();
-    wait_for(app, "saved draft", || {
-        !app.get_loading() && !app.get_series_loading()
+    wait_for(app, "save five references", || {
+        !panel.get_opened() && !app.get_loading() && !app.get_series_loading()
     })
     .await;
     let hub = app.global::<super::SeriesHub>();
@@ -3164,8 +3046,10 @@ async fn creation_check(app: &Trial, folder: &std::path::Path) {
         .find(|r| r.name == "푸른 하늘")
         .unwrap();
     hub.invoke_edit(item.clone());
-    wait_for(app, "reopen saved references", || !promo.get_busy()).await;
-    assert!(promo.get_ready(), "{}", promo.get_problem());
+    wait_for(app, "reopen saved references", || {
+        panel.get_opened() && promo.get_ready()
+    })
+    .await;
     assert_eq!((promo.get_count(), promo.get_reference_count()), (12, 5));
     assert_eq!(promo.get_group_name(), "주인공");
     assert!(
@@ -3184,12 +3068,8 @@ async fn creation_check(app: &Trial, folder: &std::path::Path) {
     assert_eq!(promo.get_reference_count(), 8);
     promo.invoke_run("toggle".into(), -1);
     promo.invoke_run("submit".into(), -1);
-    wait_for(app, "update references", || !promo.get_busy()).await;
-    assert!(promo.get_done(), "{}", promo.get_problem());
-    assert!(!promo.get_recognition());
-    promo.invoke_close();
-    wait_for(app, "refresh edited references", || {
-        !app.get_loading() && !app.get_series_loading()
+    wait_for(app, "update references", || {
+        !panel.get_opened() && !app.get_loading() && !app.get_series_loading()
     })
     .await;
     let updated = hub.get_members().iter().find(|r| r.id == item.id).unwrap();

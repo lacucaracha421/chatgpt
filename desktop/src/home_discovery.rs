@@ -1,4 +1,4 @@
-//! Home screen "새로 발견한 캐릭터" 5+ image suggestions across all 미등록 buckets.
+//! Home screen "새로 발견한 캐릭터" 5+ image suggestions across all 기타 buckets.
 use crate::{home_notes::Editor, HomeDiscovery, HomeDiscoveryItem, LinkChoice, Promotion, Trial};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
@@ -130,9 +130,9 @@ impl State {
                 let (name, sure) = crate::promotion::tag_name(&entry.tag);
                 let location = match &entry.group_name {
                     Some(group) if !group.is_empty() => {
-                        format!("{} · {} 미등록", entry.series_name, group)
+                        format!("{} · {} 기타", entry.series_name, group)
                     }
-                    _ => format!("{} · 미등록", entry.series_name),
+                    _ => format!("{} · 기타", entry.series_name),
                 };
                 items.push(HomeDiscoveryItem {
                     name: name.into(),

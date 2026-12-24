@@ -2,6 +2,7 @@ import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 import { ListView } from "std-widgets.slint";
+import { Discovery, DiscoveryBody, DiscoveryOverlay, DiscoveryRail } from "discovery.slint";
 
 export struct PromotionTile { photo:image, checked:bool, cover:bool, still:bool, shared:bool, bound:bool, excluded:bool }
 export struct OrganizeOption { name:string, detail:string }
@@ -12,11 +13,11 @@ export struct ProposalCard {
     thumb0:image, thumb1:image, thumb2:image,
 }
 export global Organizer {
-    in-out property <string> review-kind;
     in property <[OrganizeOption]> review-folders;
     in property <string> review-note;
-    callback review-list(string);
-    callback review-at(string,string,string);
+    in-out property <bool> review-open;
+    callback review-list();
+    callback review-at(string,string);
     in property <[ProposalCard]> proposals;
     in property <int> suggest-count;
     in property <int> ignored-count;
@@ -36,6 +37,8 @@ export global Organizer {
     in property <[image]> covers;
     in property <int> total;
     in property <string> mode;
+    // Suggestions come from tag names or from similar looks, on one screen.
+    in-out property <bool> looks;
     in property <bool> busy;
     in property <bool> saving;
     in property <bool> selected;
@@ -77,7 +80,7 @@ export global Organizer {
     in property <[OrganizeOption]> options;
     in-out property <string> name;
     callback open(string,string);
-    callback proposal(string,string,string,bool);
+    callback proposal(string,string,string);
     callback dismiss();
     callback updated();
     callback prepare-reviews();
@@ -91,7 +94,8 @@ export global Organizer {
         else if count==0 {close();}
     }
     public function close() {
-        if saving {return;}
+        if saving || Discovery.saving {return;}
+        if mode=="suggest" && looks && (Discovery.zoom || Discovery.picker!="") {Discovery.run("back",0);return;}
         if enlarged {enlarged=false;return;}
         if from-home && mode!="overview" && !busy {run("overview",-1);}
         else {dismiss();}
@@ -109,7 +113,7 @@ export component OrganizerBar inherits Rectangle {
         padding-left:8px; padding-right:8px; spacing:4px; alignment:start;
         for item in [
             {op:"confirm",label:"자동 분류 확인"},
-            {op:"suggest",label:"새 캐릭터 제안"},
+            {op:"suggest",label:"캐릭터 제안"},
             {op:"series",label:"시리즈별 분류 대기"},
             {op:"status",label:"자동 분석"}
         ]: Tool {
@@ -122,13 +126,15 @@ export component OrganizerBar inherits Rectangle {
 
 component ReviewOverview inherits Rectangle {
     progress := BusyDelay { active: Organizer.busy; }
+    scanning := BusyDelay { active: Discovery.scanning; }
     callback shortcut(KeyEvent)->EventResult;
     background:Graphite.bg;
     private property <int> selection:-1;
     private property <[ReviewSection]> groups:Organizer.sections;
     changed groups=>{root.selection=-1;}
     private property <bool> expanded;
-    private property <bool> is-suggest:Organizer.mode=="suggest";
+    private property <bool> is-looks:Organizer.mode=="suggest" && Organizer.looks;
+    private property <bool> is-suggest:Organizer.mode=="suggest" && !Organizer.looks;
     private property <bool> is-ignored:Organizer.mode=="ignored";
     private property <bool> is-overview:Organizer.mode=="overview";
     private property <length> rail: min(208px,self.width * 0.23);
@@ -141,9 +147,19 @@ component ReviewOverview inherits Rectangle {
     TouchArea {}
     Rectangle {
         x:0px;y:0px;width:root.rail;background:Graphite.sidebar;
-        Text {x:18px;y:64px;height:30px;text:"시리즈";font-size:Graphite.meta;color:Graphite.muted;vertical-alignment:center;}
-        Flickable {
-            y:98px;width:parent.width;height:parent.height - self.y - 130px;
+        if root.is-overview || root.is-ignored:Text {x:18px;y:64px;height:30px;text:root.is-overview?"시리즈":"숨긴 제안";font-size:Graphite.meta;color:Graphite.muted;vertical-alignment:center;}
+        if root.is-suggest || root.is-looks:Tool {
+            x:8px;y:62px;width:(parent.width - 20px)/2;label:"이름 "+Organizer.suggest-count;active:!Organizer.looks;checkable:true;
+            trigger=>{if Organizer.looks {Organizer.looks=false;Organizer.run("suggest",-1);}}shortcut(e)=>{root.shortcut(e)}
+        }
+        if root.is-suggest || root.is-looks:Tool {
+            x:12px + (parent.width - 20px)/2;y:62px;width:(parent.width - 20px)/2;checkable:true;
+            label:"외형"+(Discovery.open && (Discovery.available || !Discovery.busy) ? " "+(Discovery.ready+Discovery.held) : "");active:Organizer.looks;
+            trigger=>{Organizer.looks=true;Organizer.run("discover",-1);}shortcut(e)=>{root.shortcut(e)}
+        }
+        if root.is-looks:DiscoveryRail {x:8px;y:102px;width:parent.width - 16px;height:parent.height - self.y - 96px;}
+        if !root.is-looks:Flickable {
+            y:102px;width:parent.width;height:parent.height - self.y - 92px;
             content-width:self.width;
             content-height:rail-col.preferred-height;
             rail-col := VerticalLayout {
@@ -203,17 +219,15 @@ component ReviewOverview inherits Rectangle {
                 }
             }
         }
-        Rectangle {y:parent.height - 128px;height:1px;background:Graphite.border;}
-        Tool {x:8px;y:parent.height - 122px;width:parent.width - 16px;height:34px;label:"유사·중복 이미지";
-            trigger=>{Organizer.review-list("similar");}shortcut(e)=>{root.shortcut(e)}}
-        Tool {x:8px;y:parent.height - 85px;width:parent.width - 16px;height:34px;label:"분류 제외 이미지";
-            trigger=>{Organizer.review-list("excluded");}shortcut(e)=>{root.shortcut(e)}}
+        Rectangle {y:parent.height - 91px;height:1px;background:Graphite.border;}
+        Tool {x:8px;y:parent.height - 85px;width:parent.width - 16px;height:34px;label:"유사·중복 이미지";
+            trigger=>{Organizer.review-list();}shortcut(e)=>{root.shortcut(e)}}
         Rectangle { y:parent.height - 50px; height:1px; background:Graphite.border; }
         Tool {
             x:8px;y:parent.height - 42px;width:parent.width - 16px;height:34px;
             active:root.is-ignored;
             label:"숨긴 제안";icon-only:true;
-            trigger=>{Organizer.run(root.is-ignored ? "suggest" : "ignored",-1);}
+            trigger=>{if root.is-looks {Organizer.looks=false;}Organizer.run(root.is-ignored ? "suggest" : "ignored",-1);}
             shortcut(e)=>{root.shortcut(e)}
             Path {x:10px;width:14px;height:14px;viewbox-width:16;viewbox-height:16;
                 fill:transparent;stroke:parent.active?Graphite.ink:Graphite.muted;stroke-width:1.4px;
@@ -225,7 +239,7 @@ component ReviewOverview inherits Rectangle {
         }
     }
     Rectangle {x:root.rail;width:1px;background:Graphite.border;}
-    Action {x:12px;y:11px;width:32px;height:32px;label:"홈으로 돌아가기";icon-only:true;icon:"M14 8H2 M8 2L2 8L8 14";
+    Action {x:12px;y:11px;width:32px;height:32px;label:"닫기";icon-only:true;icon:"M14 8H2 M8 2L2 8L8 14";
         trigger=>{Organizer.dismiss();}shortcut(e)=>{root.shortcut(e)}}
     Text {x:54px;y:0px;width:root.rail - 60px;height:54px;text:"확인";font-size:Graphite.heading;font-weight:600;color:Graphite.ink;vertical-alignment:center;}
     Rectangle {
@@ -237,7 +251,7 @@ component ReviewOverview inherits Rectangle {
             border-width:1px;border-color:Graphite.border;
             for tab[t] in [
                 {mode:"overview", label:"자동 분류 확인" + (Organizer.total>0 ? " " + Organizer.total : ""), active:root.is-overview},
-                {mode:"suggest", label:"캐릭터 제안 " + Organizer.suggest-count, active:root.is-suggest || root.is-ignored}
+                {mode:"suggest", label:"캐릭터 제안" + (Organizer.suggest-count > 0 ? " " + Organizer.suggest-count : ""), active:root.is-suggest || root.is-looks || root.is-ignored}
             ]: Rectangle {
                 x:2px + t*135px;y:2px;width:135px;height:28px;
                 border-radius:Graphite.mark-radius;
@@ -266,12 +280,12 @@ component ReviewOverview inherits Rectangle {
             trigger=>{Organizer.run("begin",root.selection<0 ? -1 : Organizer.sections[root.selection].first);}shortcut(e)=>{root.shortcut(e)}}
         // Suggest contextual actions
         if root.is-suggest: Tool {
-            x:parent.width - 332px;y:11px;width:112px;
+            x:parent.width - 226px;y:11px;width:112px;
             label:Organizer.suggest-sort=="inside" ? "폴더 일치 순" : "이미지 많은 순";
             trigger=>{Organizer.run("sort-suggest",-1);}shortcut(e)=>{root.shortcut(e)}
         }
         if root.is-suggest: Rectangle {
-            x:parent.width - 214px;y:11px;width:64px;height:32px;
+            x:parent.width - 108px;y:11px;width:64px;height:32px;
             border-radius:Graphite.control-radius;background:Graphite.surface;
             border-width:1px;border-color:Graphite.border;
             for v[vi] in [
@@ -285,9 +299,13 @@ component ReviewOverview inherits Rectangle {
                 vh := TouchArea {mouse-cursor:pointer;accessible-role:button;accessible-label:v.lbl;clicked=>{Organizer.run("view-suggest",vi);}}
             }
         }
-        if root.is-suggest: Tool {
-            x:parent.width - 144px;y:11px;width:100px;label:"외형 찾기";
-            trigger=>{Organizer.run("discover",-1);}shortcut(e)=>{root.shortcut(e)}
+        // Matches by appearance
+        if root.is-looks:HorizontalLayout {
+            x:parent.width - self.width - 8px;y:11px;height:32px;width:self.preferred-width;spacing:4px;
+            Tool {width:80px;label:"추천 "+Discovery.ready;active:!Discovery.deferred;checkable:true;busy:Discovery.busy || Discovery.saving;trigger=>{Discovery.run("tab",0);}shortcut(e)=>{root.shortcut(e)}}
+            Tool {width:80px;label:"보류 "+Discovery.held;active:Discovery.deferred;checkable:true;busy:Discovery.busy || Discovery.saving;trigger=>{Discovery.run("tab",1);}shortcut(e)=>{root.shortcut(e)}}
+            Tool {width:136px;label:scanning.shown?"외형 비교 중…":"외형 비교";enabled:!Discovery.scanning;busy:Discovery.busy || Discovery.saving;trigger=>{Discovery.run("scan",0);}shortcut(e)=>{root.shortcut(e)}}
+            Tool {width:32px;label:"새로고침";icon-only:true;icon:"M14 2V6H10 M14 6A6 6 0 1 0 14 10";enabled:!Discovery.scanning;busy:Discovery.busy || Discovery.saving;trigger=>{Discovery.run("reload",0);}shortcut(e)=>{root.shortcut(e)}}
         }
         if root.is-suggest || root.is-ignored: Tool {
             x:parent.width - 40px;y:11px;width:32px;label:"새로고침";icon-only:true;icon:"M14 2V6H10 M14 6A6 6 0 1 0 14 10";
@@ -308,6 +326,10 @@ component ReviewOverview inherits Rectangle {
             x:parent.width - 92px;y:3px;width:84px;height:30px;active:true;label:"되돌리기";
             trigger=>{Organizer.run("undo-ignore",-1);}
         }
+    }
+    if root.is-looks:DiscoveryBody {
+        x:root.rail + 17px;y:66px;width:parent.width - self.x - 16px;height:parent.height - self.y - 38px;
+        shortcut(e)=>{root.shortcut(e)}
     }
     // Suggest / Ignored body
     if root.is-suggest || root.is-ignored: Flickable {
@@ -475,8 +497,10 @@ component ReviewOverview inherits Rectangle {
     if root.is-overview && !Organizer.busy && Organizer.sections.length==0 && Organizer.problem=="":Text {
         x:root.rail;width:parent.width - self.x;vertical-alignment:center;horizontal-alignment:center;text:Organizer.warning!=""?"확인 목록 일부 불러오기 실패":"확인할 항목 없음";color:Graphite.muted;}
     Text {x:root.rail;y:parent.height - 32px;height:32px;width:parent.width - self.x;vertical-alignment:center;horizontal-alignment:center;
-        text:Organizer.problem!=""?Organizer.problem:progress.shown?"확인 목록 불러오는 중…":Organizer.warning;
-        color:Organizer.problem!=""?Graphite.danger:Graphite.muted;font-size:Graphite.label;}
+        private property <string> trouble:root.is-looks?Discovery.problem:Organizer.problem;
+        text:self.trouble!=""?self.trouble:root.is-looks?Discovery.notice:progress.shown?"불러오는 중…":Organizer.warning;
+        color:self.trouble!=""?Graphite.danger:Graphite.muted;font-size:Graphite.label;}
+    if root.is-looks && (Discovery.zoom || Discovery.picker!=""):DiscoveryOverlay {}
 }
 
 export component OrganizerDialog inherits Rectangle {
@@ -494,11 +518,11 @@ export component OrganizerDialog inherits Rectangle {
     private property <bool> crop:Organizer.x2>Organizer.x1 && Organizer.y2>Organizer.y1;
     private property <bool> warn-move:judging && Organizer.moves-series;
     private property <string> title:mode=="history" || revisit?"이번 판정 기록":mode=="scope"?"캐릭터 등록":confirm?"자동 분류 확인":mode=="series"?"시리즈별 분류 대기":mode=="status"?"자동 분석":
-        mode=="children"?"하위 시리즈 고르기":mode=="pick"?"등록할 시리즈":mode=="groups"?"그룹 선택":mode=="targets"?"기존 캐릭터에 연결":mode=="ignored"?"숨긴 제안":"새 캐릭터 제안";
+        mode=="children"?"하위 시리즈 고르기":mode=="pick"?"등록할 시리즈":mode=="groups"?"그룹 선택":mode=="targets"?"기존 캐릭터에 연결":"캐릭터 제안";
     background:#0008;
     function key(e:KeyEvent)->EventResult {
         if e.text==Key.F8 {privacy();}
-        else if e.text==Key.Escape && Organizer.review-kind!="" {Organizer.review-kind="";}
+        else if e.text==Key.Escape && Organizer.review-open {Organizer.review-open=false;}
         else if e.text==Key.Escape && (mode=="history" || revisit) {Organizer.run(revisit?"history":"resume-review",-1);}
         else if e.text==Key.Escape {
             if mode=="scope" || mode=="children" || mode=="targets" || mode=="groups" {
@@ -515,7 +539,6 @@ export component OrganizerDialog inherits Rectangle {
         else if !available {return reject;}
         else if e.text==Key.LeftArrow || (e.text=="a" || e.text=="A") {Organizer.run("rejected",-1);}
         else if e.text==Key.RightArrow || (e.text=="d" || e.text=="D") {Organizer.run("accepted",-1);}
-        else if (e.text=="x" || e.text=="X") {Organizer.run("classification_excluded",-1);}
         else if (e.text==Key.UpArrow || (e.text=="w" || e.text=="W")) && crop {Organizer.run("accepted_wrong_region",-1);}
         else {return reject;}
         return accept;
@@ -528,21 +551,21 @@ export component OrganizerDialog inherits Rectangle {
     if root.mode=="overview" || root.mode=="suggest" || root.mode=="ignored": ReviewOverview {
         shortcut(e)=>{root.key(e)}
     }
-    if Organizer.review-kind!="":Rectangle {
+    if Organizer.review-open:Rectangle {
         background:#0008;
-        TouchArea {clicked=>{Organizer.review-kind="";}scroll-event(_)=>{return accept;}}
+        TouchArea {clicked=>{Organizer.review-open=false;}scroll-event(_)=>{return accept;}}
         Rectangle {
             width:min(parent.width - 40px,440px);height:min(parent.height - 64px,540px);
             background:Graphite.panel;border-radius:Graphite.dialog-radius;border-width:1px;border-color:Graphite.strong;
             TouchArea {}
             Text {x:20px;y:0px;height:54px;vertical-alignment:center;font-size:Graphite.heading;font-weight:600;color:Graphite.ink;
-                text:Organizer.review-kind=="excluded"?"분류 제외 이미지":"유사·중복 이미지";}
-            Tool {x:parent.width - 50px;y:10px;width:36px;label:"닫기";icon-only:true;icon:"M3 3L13 13 M3 13L13 3";trigger=>{Organizer.review-kind="";}}
+                text:"유사·중복 이미지";}
+            Tool {x:parent.width - 50px;y:10px;width:36px;label:"닫기";icon-only:true;icon:"M3 3L13 13 M3 13L13 3";trigger=>{Organizer.review-open=false;}}
             Rectangle {y:54px;height:1px;background:Graphite.border;}
-            if Organizer.review-kind=="similar":Tool {x:14px;y:64px;width:parent.width - 28px;height:40px;label:"전체 시리즈";active:true;trigger=>{Organizer.review-at("similar","","");}}
+            Tool {x:14px;y:64px;width:parent.width - 28px;height:40px;label:"전체 시리즈";active:true;trigger=>{Organizer.review-at("","");}}
             if Organizer.review-note!="":Text {y:112px;height:40px;text:Organizer.review-note;color:Graphite.secondary;horizontal-alignment:center;vertical-alignment:center;}
-            ListView {x:14px;y:Organizer.review-kind=="similar"?108px:64px;width:parent.width - 28px;height:parent.height - self.y - 16px;
-                for series in Organizer.review-folders:Tool {height:40px;label:series.name;trigger=>{Organizer.review-at(Organizer.review-kind,series.detail,series.name);}}
+            ListView {x:14px;y:108px;width:parent.width - 28px;height:parent.height - self.y - 16px;
+                for series in Organizer.review-folders:Tool {height:40px;label:series.name;trigger=>{Organizer.review-at(series.detail,series.name);}}
             }
         }
     }
@@ -552,17 +575,13 @@ export component OrganizerDialog inherits Rectangle {
         background:root.confirm ? Graphite.bg : Graphite.panel;border-radius:root.confirm ? 0px : Graphite.dialog-radius;border-width:root.confirm ? 0px : 1px;border-color:Graphite.strong;
         TouchArea {clicked=>{keys.focus();}}
         Text {
-            x:18px;y:0px;width:parent.width - (root.confirm || root.mode=="suggest"?336px:216px);height:54px;color:Graphite.ink;font-weight:600;font-size:Graphite.heading;
+            x:18px;y:0px;width:parent.width - (root.confirm?336px:216px);height:54px;color:Graphite.ink;font-weight:600;font-size:Graphite.heading;
             text:root.title;
             vertical-alignment:center;overflow:elide;
         }
         if root.confirm:Text {
             x:144px;y:0px;width:max(0px,parent.width - 460px);height:54px;color:Graphite.muted;
             text:"남은 사진 "+Organizer.count+"장"+(Organizer.held>0?"   ·   건너뜀 "+Organizer.held+"장":"");vertical-alignment:center;font-size:Graphite.meta;overflow:elide;
-        }
-        if root.mode=="suggest": Tool {
-            x:parent.width - 316px;y:11px;width:116px;label:"캐릭터 찾기";
-            trigger=>{Organizer.run("discover",-1);}shortcut(e)=>{root.key(e)}
         }
         if root.mode=="history" || root.revisit:Tool {
             x:parent.width - 190px;y:11px;width:104px;label:"확인으로";
@@ -571,10 +590,6 @@ export component OrganizerDialog inherits Rectangle {
         if root.confirm && Organizer.history-count>0:Tool {
             x:parent.width - 312px;y:11px;width:118px;label:"판정 기록 "+Organizer.history-count;
             trigger=>{Organizer.run("history",-1);}shortcut(e)=>{root.key(e)}
-        }
-        if root.mode=="suggest" || root.mode=="ignored": Tool {
-            x:parent.width - 196px;y:11px;width:112px;label:root.mode=="ignored"?"제안 목록":"숨긴 제안";
-            trigger=>{Organizer.run(root.mode=="ignored"?"suggest":"ignored",-1);}shortcut(e)=>{root.key(e)}
         }
         if root.mode=="pick" || root.mode=="children" || root.mode=="targets" || root.mode=="groups": Tool {
             x:parent.width - 190px;y:11px;width:104px;label:"뒤로";
@@ -652,7 +667,7 @@ export component OrganizerDialog inherits Rectangle {
         if !root.show-photo && root.mode!="status" && root.mode!="scope": Rectangle {
             y:root.mode=="children"?110px:58px;height:parent.height - self.y - 40px;
             if !Organizer.busy && Organizer.options.length==0 && Organizer.problem=="": Text {
-                text:root.mode=="children"?"등록된 하위 시리즈 없음":root.mode=="series" || root.mode=="pick" ? "등록된 시리즈 없음" :root.mode=="targets"?"연결할 캐릭터 없음":"새 제안 없음";
+                text:root.mode=="children"?"등록된 하위 시리즈 없음":root.mode=="series" || root.mode=="pick" ? "등록된 시리즈 없음" :root.mode=="targets"?"연결할 캐릭터 없음":"선택할 그룹 없음";
                 vertical-alignment:center;horizontal-alignment:center;color:Graphite.muted;
             }
             ListView {
@@ -663,13 +678,10 @@ export component OrganizerDialog inherits Rectangle {
                         color:Graphite.ink;vertical-alignment:center;overflow:elide;}
                     if item.detail!="":Text {x:6px;width:parent.width - 186px;y:26px;height:23px;text:item.detail;
                         color:Graphite.muted;font-size:Graphite.label;vertical-alignment:center;overflow:elide;}
-                    if root.mode=="suggest":Tool {
-                        x:parent.width - 168px;width:76px;label:"숨기기";trigger=>{Organizer.run("ignore",i);}shortcut(e)=>{root.key(e)}
-                    }
                     Tool {
                         x:parent.width - 88px;width:80px;active:true;
-                        label:root.mode=="history"?"다시 보기":root.mode=="series"?"분류 대기":root.mode=="groups"?"선택":root.mode=="targets"?"연결":root.mode=="ignored"?"복원":(root.mode=="pick" || root.mode=="children")?"선택":"살펴보기";
-                        trigger=>{Organizer.run(root.mode=="history"?"revisit":root.mode=="series"?"visit":root.mode=="groups"?"group":root.mode=="targets"?"merge":root.mode=="ignored"?"restore":(root.mode=="pick" || root.mode=="children")?"preview":"pick",i);}
+                        label:root.mode=="history"?"다시 보기":root.mode=="series"?"분류 대기":root.mode=="groups"?"선택":root.mode=="targets"?"연결":"선택";
+                        trigger=>{Organizer.run(root.mode=="history"?"revisit":root.mode=="series"?"visit":root.mode=="groups"?"group":root.mode=="targets"?"merge":"preview",i);}
                         shortcut(e)=>{root.key(e)}
                     }
                     Rectangle {y:53px;height:1px;background:Graphite.border;}
@@ -789,9 +801,7 @@ export component OrganizerDialog inherits Rectangle {
                             opacity:primary ? 0.18 : 0.65;
                         }
                     }
-                    Tool {x:0px;y:parent.height - 32px;width:152px;label:"맞지만 분류 제외  X";enabled:root.available;
-                        trigger=>{Organizer.run("classification_excluded",-1);}shortcut(e)=>{root.key(e)}}
-                    if Organizer.undo:Tool {x:174px;y:parent.height - 32px;width:122px;label:"되돌리기  Z";
+                    if Organizer.undo:Tool {x:0px;y:parent.height - 32px;width:122px;label:"되돌리기  Z";
                         trigger=>{Organizer.run("undo",-1);}shortcut(e)=>{root.key(e)}}
                 }
             }
@@ -801,11 +811,10 @@ export component OrganizerDialog inherits Rectangle {
                     {op:"rejected",title:"아님  A",ok:root.available},
                     {op:"accepted",title:"맞음  D",ok:root.available},
                     {op:"accepted_wrong_region",title:"위치만 틀림  W",ok:root.available && root.crop},
-                    {op:"classification_excluded",title:"분류 제외  X",ok:root.available},
                     {op:"skip",title:"건너뛰기  S",ok:Organizer.count>0},
                     {op:"undo",title:"되돌리기  Z",ok:Organizer.undo}
                 ]:Tool {
-                    width:min(134px,(panel.width - 48px)/6);label:item.title;enabled:item.ok;active:item.op=="accepted";
+                    width:min(134px,(panel.width - 48px)/5);label:item.title;enabled:item.ok;active:item.op=="accepted";
                     trigger=>{Organizer.run(item.op,-1);}shortcut(e)=>{root.key(e)}
                 }
             }

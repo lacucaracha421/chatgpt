@@ -1084,21 +1084,3 @@ fn read_listing(
 pub fn preview_matches(root: &Path, q: &Query) -> Result<Page, String> {
     query(root, q, None, 7, None)
 }
-
-pub fn free_positions(root: &Path, target: &str, ids: &[String]) -> Option<Vec<usize>> {
-    let root = local_root(root).ok()?;
-    let (conn, _guards) = open(&root).ok()?;
-    let mut q=conn.prepare("SELECT asset_id FROM character_references WHERE target_id=?1
-                         UNION SELECT asset_id FROM character_learned_references WHERE target_id=?1").ok()?;
-    let protected = q
-        .query_map([target], |r| r.get::<_, String>(0))
-        .ok()?
-        .collect::<Result<std::collections::HashSet<_>, _>>()
-        .ok()?;
-    Some(
-        ids.iter()
-            .enumerate()
-            .filter_map(|(i, id)| (!protected.contains(id)).then_some(i))
-            .collect(),
-    )
-}

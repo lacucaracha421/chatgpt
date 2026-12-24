@@ -116,7 +116,7 @@ export component People inherits Rectangle {
                     hit:=TouchArea {
                         mouse-cursor:pointer;
                         clicked=>{SeriesHub.select(root.cards[index].kind,root.cards[index].id);}
-                        pointer-event(e)=>{if !root.cross && e.kind==PointerEventKind.down && e.button==PointerEventButton.right {SeriesHub.edit(root.cards[index]);}}
+                        pointer-event(e)=>{if !root.cross && e.kind==PointerEventKind.down && e.button==PointerEventButton.right {SeriesHub.menu(root.cards[index],hit.absolute-position.x + hit.mouse-x,hit.absolute-position.y + hit.mouse-y);}}
                     }
                 }
             }

@@ -42,7 +42,6 @@ struct State {
     series_name: String,
     photo: usize,
     include_outside: bool,
-    from_sidebar: bool,
     excluded: HashSet<String>,
     groups: Vec<Value>,
     group: Value,
@@ -111,10 +110,10 @@ fn review_series(root: &Path) -> Result<Vec<(String, String)>> {
 fn attach_review_picker(app: &Trial, root: Option<PathBuf>) {
     let review = app.global::<Organizer>();
     let weak = app.as_weak();
-    review.on_review_list(move |kind| {
+    review.on_review_list(move || {
         let app = weak.unwrap();
         let ui = app.global::<Organizer>();
-        ui.set_review_kind(kind.clone());
+        ui.set_review_open(true);
         ui.set_review_folders(Default::default());
         ui.set_review_note(Default::default());
         let weak = app.as_weak();
@@ -129,7 +128,7 @@ fn attach_review_picker(app: &Trial, root: Option<PathBuf>) {
             let result = rx.await.unwrap_or(Err(STALE));
             let Some(app) = weak.upgrade() else { return };
             let ui = app.global::<Organizer>();
-            if app.get_private_mode() || ui.get_review_kind() != kind {
+            if app.get_private_mode() || !ui.get_review_open() {
                 return;
             }
             match result {
@@ -149,21 +148,16 @@ fn attach_review_picker(app: &Trial, root: Option<PathBuf>) {
         .unwrap();
     });
     let weak = app.as_weak();
-    review.on_review_at(move |kind, id, name| {
+    review.on_review_at(move |id, name| {
         let app = weak.unwrap();
         if app.get_private_mode() || app.get_safe_only() || app.get_loading() {
             return;
         }
         app.global::<Organizer>().invoke_dismiss();
-        if kind == "similar" {
-            let ui = app.global::<crate::Similarity>();
-            ui.set_series_filter(id);
-            ui.set_scope_name(name);
-            app.invoke_show_cleanup(1);
-        } else if !id.is_empty() {
-            app.global::<crate::SeriesHub>().set_requested("excluded".into());
-            app.invoke_visit(2, id, name);
-        }
+        let ui = app.global::<crate::Similarity>();
+        ui.set_series_filter(id);
+        ui.set_scope_name(name);
+        app.invoke_show_cleanup(1);
     });
 }
 
@@ -468,7 +462,7 @@ impl State {
                 self.transition = false;
                 self.changed = true;
             }
-            "accepted" | "rejected" | "classification_excluded" | "accepted_wrong_region"
+            "accepted" | "rejected" | "accepted_wrong_region"
                 if self.mode == "confirm" && !self.transition =>
             {
                 let seq = call(op, self.queue.front().ok_or(STALE)?)?;
@@ -615,11 +609,6 @@ impl State {
                 }
                 self.mode = op.into();
             }
-            "proposal-merge" => {
-                self.step(root, editor, "preview", index, name)?;
-                self.mode = "targets".into();
-                return Ok(());
-            }
             "preview" => {
                 let row = current(&self.options)?;
                 let mut preview = call(op, &json!({"tag":self.tag,"series":row["id"]}))?;
@@ -764,16 +753,14 @@ impl State {
                 };
                 let count = call(if op == "merge" { "merge" } else { "register" }, &request)?;
                 self.changed = true;
-                if self.from_sidebar {
-                    self.mode.clear();
-                    return Ok(());
-                }
                 self.mode = "suggest".into();
                 self.preview = Value::Null;
                 self.options.clear();
                 self.message = format!("{} 등록 완료   ·   확인할 이미지 {}장", self.tag, count);
                 let rows = call("suggest", &json!({"series":self.scope}))?;
-                self.options = serde_json::from_value(rows).map_err(|_| STALE)?;
+                self.suggest_raw = serde_json::from_value(rows).map_err(|_| STALE)?;
+                self.suggest_count = self.suggest_raw.len() as i32;
+                self.options = self.filtered_proposals();
             }
             "status" | "pause" | "resume" | "start" => {
                 let progress = call(op, &Value::Null)?;
@@ -804,11 +791,7 @@ impl State {
             && self.history.iter().any(|r| self.in_scope(r))
             && matches!(
                 op,
-                "refresh-confirm"
-                    | "accepted"
-                    | "rejected"
-                    | "accepted_wrong_region"
-                    | "classification_excluded"
+                "refresh-confirm" | "accepted" | "rejected" | "accepted_wrong_region"
             )
         {
             match editor.reviews.read(editor, false) {
@@ -938,17 +921,13 @@ impl State {
         );
         let mut accepted = 0;
         let mut rejected = 0;
-        let mut excluded = 0;
         for item in self.history.iter().filter(|r| self.in_scope(r)) {
             match text(item, "decision") {
                 "rejected" => rejected += 1,
-                "classification_excluded" => excluded += 1,
                 _ => accepted += 1,
             }
         }
-        ui.set_tally(
-            format!("맞음 {accepted}   ·   아님 {rejected}   ·   분류 제외 {excluded}").into(),
-        );
+        ui.set_tally(format!("맞음 {accepted}   ·   아님 {rejected}").into());
         let item = self.photos().get(self.photo).unwrap_or(&Value::Null);
         let options = if self.mode == "groups" {
             &self.groups[..]
@@ -1154,7 +1133,7 @@ struct Controller {
     root: Option<PathBuf>,
     writer: Box<dyn Fn() -> Option<Arc<Editor>>>,
     held: Lease,
-    session: RefCell<Option<Arc<Editor>>>,
+    session: Lease,
     cover_ids: RefCell<Vec<String>>,
     candidates: RefCell<Vec<String>>,
     requested: RefCell<HashSet<usize>>,
@@ -1362,7 +1341,9 @@ impl Controller {
         self.state.borrow().present(app, Images::default());
         ui.set_problem(Default::default());
         ui.set_name(Default::default());
-        ui.set_review_kind(Default::default());
+        ui.set_review_open(false);
+        ui.set_looks(false);
+        app.global::<crate::Discovery>().invoke_close();
         ui.set_review_folders(Default::default());
         ui.set_sections(Default::default());
         ui.set_tiles(Default::default());
@@ -1396,9 +1377,11 @@ impl Controller {
             return;
         }
         if op == "discover" && ui.get_mode() == "suggest" {
-            let scope = self.state.borrow().scope.clone();
-            self.clear(app);
-            ui.invoke_discover(scope.into());
+            // Keep the open drafts when returning to this side.
+            if !app.global::<crate::Discovery>().get_open() {
+                let scope = self.state.borrow().scope.clone();
+                ui.invoke_discover(scope.into());
+            }
             return;
         }
         if op == "visit" {
@@ -1435,7 +1418,6 @@ impl Controller {
                 | "create-child"
                 | "accepted"
                 | "accepted_wrong_region"
-                | "classification_excluded"
                 | "rejected"
                 | "register"
                 | "approve"
@@ -1567,11 +1549,6 @@ impl Controller {
                 }
                 owner.session.replace(Some(editor));
             }
-            if state.from_sidebar && state.mode.is_empty() && result.is_ok() {
-                owner.state.replace(state);
-                owner.clear(&app);
-                return;
-            }
             ui.set_busy(false);
             owner.candidates(&ui, &state);
             state.present(&app, images);
@@ -1589,9 +1566,19 @@ impl Controller {
             if state.mode == "suggest" {
                 owner.present_proposals(&app, &state, version);
             }
+            // Characters registered or hidden here change the other side too.
+            let looks = app.global::<crate::Discovery>();
+            if write && result.is_ok() {
+                looks.invoke_close();
+            }
+            let discover = (state.mode == "suggest" && ui.get_looks() && !looks.get_open())
+                .then(|| state.scope.clone());
             owner.state.replace(state);
             if let Err(message) = result {
                 ui.set_problem(message.into());
+            }
+            if let Some(scope) = discover {
+                ui.invoke_discover(scope.into());
             }
             drop(app);
             if let Ok((main, refs)) = full.await {
@@ -1616,7 +1603,7 @@ pub fn attach(
     root: Option<PathBuf>,
     writer: impl Fn() -> Option<Arc<Editor>> + 'static,
     held: Lease,
-) {
+) -> Lease {
     #[cfg(feature = "home-account")]
     attach_review_picker(app, root.clone());
     let control = Rc::new(Controller {
@@ -1630,6 +1617,7 @@ pub fn attach(
         state: Default::default(),
         version: Default::default(),
     });
+    let session = control.session.clone();
     let ui = app.global::<Organizer>();
     let (weak, owner) = (app.as_weak(), control.clone());
     #[cfg(feature = "home-account")]
@@ -1646,7 +1634,8 @@ pub fn attach(
     ui.on_candidate_range(move |first, end| {
         preview.load_candidates(&preview_app.unwrap(), first, end)
     });
-    ui.on_proposal(move |scope, name, tag, merge| {
+    // Used by the native check to open one form without enough images for a card.
+    ui.on_proposal(move |scope, name, tag| {
         let app = weak.unwrap();
         let ui = app.global::<Organizer>();
         if app.get_private_mode()
@@ -1661,7 +1650,6 @@ pub fn attach(
         }
         owner.state.replace(State {
             mode: "pick".into(),
-            from_sidebar: true,
             scope: scope.to_string(),
             tag: tag.to_string(),
             options: vec![json!({"id":scope.as_str(),"name":name.as_str()})],
@@ -1672,12 +1660,8 @@ pub fn attach(
                 .0
                 .into(),
         );
-        ui.set_mode(if merge { "targets" } else { "preview" }.into());
-        owner.run(
-            &app,
-            if merge { "proposal-merge" } else { "preview" }.into(),
-            0,
-        );
+        ui.set_mode("preview".into());
+        owner.run(&app, "preview".into(), 0);
     });
     let (weak, owner) = (app.as_weak(), control.clone());
     ui.on_open(move |mode, scope| {
@@ -1703,4 +1687,5 @@ pub fn attach(
     ui.on_run(move |op, index| owner.run(&weak.unwrap(), op.to_string(), index));
     let weak = app.as_weak();
     ui.on_dismiss(move || control.clear(&weak.unwrap()));
+    session
 }

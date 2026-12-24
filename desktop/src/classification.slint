@@ -76,7 +76,7 @@ component Input inherits Rectangle {
     border-width:1px;border-color:field.has-focus?Graphite.accent:Graphite.strong;
     if value=="":Note {x:10px;text:root.hint;color:Graphite.muted;}
     field:=TextInput {x:10px;width:parent.width - 20px;height:parent.height;
-        text<=>root.value;single-line:true;color:Graphite.ink;font-size:Graphite.body;
+        text<=>root.value;single-line:true;vertical-alignment:center;color:Graphite.ink;font-size:Graphite.body;
         accessible-label:root.hint;enabled:!Classification.busy;
         init=>{if root.search {self.focus();}}
         edited=>{if root.search {Classification.run("filter",-1);}}
@@ -128,6 +128,7 @@ component People inherits Flickable {
 }
 component TransferView inherits Rectangle {
     private property <bool> can-move:Classification.source!="";
+    private property <length> top:grouped || Classification.place!="" ? 142px : 98px;
     private property <bool> grouped:!Classification.wide && SeriesHub.selected-group!="";
     if root.can-move:Button {x:0px;y:0px;width:78px;label:"이동";active:Classification.correcting;trigger=>{Classification.run("move",-1);}}
     if root.can-move:Button {x:84px;y:0px;width:78px;label:"추가";active:!Classification.correcting;trigger=>{Classification.run("add",-1);}}
@@ -139,9 +140,9 @@ component TransferView inherits Rectangle {
     Button {x:parent.width - 126px;y:49px;width:126px;label:"새 캐릭터";icon:"M8 2V14 M2 8H14";trigger=>{Classification.run("new",-1);}}
     if root.grouped:Button {x:0px;y:98px;width:min(parent.width/2 - 6px,240px);label:SeriesHub.group-name+" 기타";trigger=>{Classification.run("group-extra",-1);}}
     if Classification.place!="":Button {x:root.grouped?min(parent.width/2 + 6px,252px):0px;y:98px;width:min(parent.width/2 - 6px,240px);label:Classification.wide?Classification.place+" 기타":"시리즈 기타";trigger=>{Classification.run("extra",-1);}}
-    Note {x:0px;y:142px;height:32px;text:Classification.query==""?"캐릭터":"검색 결과";font-weight:600;color:Graphite.ink;}
-    if Classification.people.length>0:People {x:0px;y:180px;height:parent.height - 180px;width:parent.width;}
-    if Classification.people.length==0 && !Classification.loading:Button {y:190px;width:230px;label:Classification.query==""?"새 캐릭터 만들기":"‘"+Classification.query+"’ 만들기";trigger=>{Classification.run("new",-1);}}
+    Note {x:0px;y:root.top;height:32px;text:Classification.query==""?"캐릭터":"검색 결과";font-weight:600;color:Graphite.ink;}
+    if Classification.people.length>0:People {x:0px;y:root.top + 38px;height:parent.height - self.y;width:parent.width;}
+    if Classification.people.length==0 && !Classification.loading:Button {y:root.top + 48px;width:230px;label:Classification.query==""?"새 캐릭터 만들기":"‘"+Classification.query+"’ 만들기";trigger=>{Classification.run("new",-1);}}
 }
 component GroupView inherits Rectangle {
     private property <length> side:min(260px,self.width*0.31);
@@ -249,7 +250,11 @@ export component ClassificationDialog inherits Rectangle {
         TouchArea {clicked=>{keys.focus();}scroll-event(_)=>{return accept;}}
         Note {x:22px;y:0px;height:56px;text:"분류 관리";color:Graphite.ink;font-size:Graphite.heading;font-weight:650;}
         Note {x:122px;y:0px;height:56px;width:parent.width - 328px;text:Classification.place;font-size:Graphite.label;}
-        if root.profile && Promotion.editing:Button {x:parent.width - 164px;y:11px;width:102px;label:"설명 편집";enabled:root.layer=="";trigger=>{Promotion.description-input=Promotion.description;Promotion.layer="description";}}
+        if root.profile && Promotion.editing:Button {x:parent.width - 144px;y:11px;width:88px;label:"더보기";icon:"M3 6L8 11L13 6";enabled:root.layer=="" && Promotion.ready;
+            trigger=>{
+                if Promotion.unsaved() {Promotion.problem="변경 사항을 저장한 뒤 이용할 수 있습니다.";}
+                else {SeriesHub.more(self.absolute-position.x + self.width - 196px,self.absolute-position.y + self.height + 4px);}
+            }}
         Button {x:parent.width - 48px;y:11px;width:34px;label:"닫기";icon-only:true;icon:"M3 3L13 13 M3 13L13 3";background:self.highlighted?Graphite.hover:transparent;trigger=>{Classification.back();}}
         Rectangle {y:56px;height:1px;background:Graphite.border;}
         Rectangle {x:panel.rail;y:56px;height:parent.height - 56px;width:1px;background:Graphite.border;}
@@ -292,7 +297,7 @@ export component ClassificationDialog inherits Rectangle {
                     root.profile && Promotion.conflict?"같은 이름의 캐릭터가 있습니다.":root.profile && Promotion.editing && Promotion.removed==0 && Classification.count==0?"기존 캐릭터 이름을 입력하면 통합 검토 가능":
                     root.profile && Promotion.editing?"연결 해제 "+Promotion.removed+"장 · 원본 유지":
                     root.move && Classification.correcting && Classification.impact!=""?Classification.impact:root.profile && Classification.correcting?Classification.source+"에서 "+Promotion.count+"장 이동":"";}
-            if root.move:Button {enabled:root.layer=="";x:parent.width - 216px;width:128px;label:(Classification.stay?"✓  ":"")+"창 열어두기";checkable:true;active:Classification.stay;trigger=>{Classification.stay=!Classification.stay;}}
+            if root.move && !Classification.wide:Button {enabled:root.layer=="";x:parent.width - 216px;width:128px;label:(Classification.stay?"✓  ":"")+"창 열어두기";checkable:true;active:Classification.stay;trigger=>{Classification.stay=!Classification.stay;}}
             if !root.profile:Button {x:parent.width - 78px;width:78px;enabled:root.layer=="";label:"완료";trigger=>{Classification.run("close",-1);}}
             if root.profile && !Promotion.editing:Button {x:parent.width - 244px;width:82px;label:"초기화";enabled:root.layer=="" && !Promotion.busy;trigger=>{Classification.run("clear-form",-1);}}
             if root.profile:MainButton {x:parent.width - 154px;width:154px;enabled:root.layer=="" && Promotion.ready && !Promotion.busy && Promotion.name!="";

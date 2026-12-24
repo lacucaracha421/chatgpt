@@ -439,7 +439,7 @@ export component Inspector inherits Rectangle {
         if root.path-label!="": DataRow {name:"위치";value:root.path-label;}
         if root.shelf && SeriesHub.current.description!="": DataRow {name:"별명";value:SeriesHub.current.description;}
         if root.shelf && SeriesHub.current.kind=="character" && SeriesHub.editable: Action {
-            label:"캐릭터 편집";height:32px;trigger=>{SeriesHub.revise(SeriesHub.current.id);}
+            label:"캐릭터 편집";height:32px;trigger=>{SeriesHub.edit(SeriesHub.current);}
         }
     }
     if root.multiple: Rectangle {

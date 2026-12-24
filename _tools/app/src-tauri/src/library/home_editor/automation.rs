@@ -275,7 +275,7 @@ impl MemoEditor {
                 .as_deref()
                 .and_then(|id| candidates.iter().position(|(cid, _)| *cid == id));
             let target_name = current_pos
-                .map(|i| format!("{} → 미등록", candidates[i].1))
+                .map(|i| format!("{} → 기타", candidates[i].1))
                 .unwrap_or_else(|| "사용 안 함".into());
             let next_id = match current_pos {
                 None => candidates[0].0.as_str(),

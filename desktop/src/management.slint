@@ -229,10 +229,12 @@ export component ManagementLayer inherits Rectangle {
         op == "container" ? "분류함으로 쓰기" : op == "uncontainer" ? "분류함 해제" : op == "pin" ? "고정" : "고정 해제";
     private property <[string]> actions: Management.album ? ["create","rename","appearance","move","delete"] :
         Management.container ? ["uncontainer",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
-        Management.can-container ? [Management.series ? "series" : "register","container",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
+        Management.can-container && Management.series ? ["series","container",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","unregister","delete"] :
+        Management.can-container ? ["register","container",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
         Management.can-group ? ["register","make-character","organize-group",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
         Management.can-character ? ["register","make-character",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
-        [Management.series ? "series" : "register",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"];
+        Management.series ? ["series",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","unregister","delete"] :
+        ["register",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"];
     private property <int> cursor;
     private property <int> choice: -1;
     private property <length> scroll;
@@ -310,6 +312,7 @@ export component ManagementLayer inherits Rectangle {
                     : item == "pin" || item == "unpin" ? "M7 2L14 9 M8 3L5 6L2 7L9 14L10 11L13 8 M5.5 10.5L1 15"
                     : item == "container" || item == "uncontainer" ? "M2 6H14V14H2Z M3 4H13 M5 2H11"
                     : item == "make-character" ? "M3 5A3 3 0 1 1 9 5A3 3 0 1 1 3 5 M1 14Q2 9 6 9L9 10 M12 8V14 M9 11H15"
+                    : item == "unregister" ? "M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 11H15"
                     : item == "register" ? "M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 11H15 M12 8V14"
                     : "M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 9H14V14H9Z";
             }
@@ -317,7 +320,7 @@ export component ManagementLayer inherits Rectangle {
                 x: 31px; width: parent.width - 39px; font-size: Graphite.body; font-weight: 500; overflow: elide;
                 color: item == "delete" ? Graphite.danger : Graphite.ink; vertical-alignment: center;
                 text: item == "make-character" ? "캐릭터로 만들기" : item == "organize-group" ? "그룹으로 정리" :
-                    item == "register" ? "시리즈로 등록" : item == "series" ? "시리즈 열기" : item == "create" ? root.child : item == "rename" ? "이름 변경" : item == "move" ? root.noun + " 이동" :
+                    item == "register" ? "시리즈로 등록" : item == "unregister" ? "시리즈 등록 해제" : item == "series" ? "시리즈 열기" : item == "create" ? root.child : item == "rename" ? "이름 변경" : item == "move" ? root.noun + " 이동" :
                     item == "appearance" ? "아이콘 및 색상" : item == "delete" ? "삭제" : item == "pin" ? "상단에 고정" :
                     item == "unpin" ? "고정 해제" : item == "container" ? "분류함으로 쓰기" : "분류함 해제";
             }

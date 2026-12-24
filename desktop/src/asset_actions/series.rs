@@ -62,98 +62,14 @@ struct State {
     owner: String,
     safe: bool,
     generation: usize,
-    covers: Arc<AtomicUsize>,
     window: Arc<AtomicUsize>,
     register: String,
     token: String,
-    selection: Vec<String>,
     preview: serde_json::Value,
     request: usize,
-    proposals: Vec<tags::Proposal>,
-    proposals_open: bool,
-    postponed: std::collections::HashSet<String>,
-    group_edit: Option<GroupEdit>,
-}
-
-struct GroupEdit {
-    owner: String,
-    id: String,
-    revision: Option<i64>,
-    original: Vec<bool>,
 }
 
 type Shared = Rc<RefCell<State>>;
-
-fn group_editor(app: &Trial, shared: &Shared) {
-    let state = shared.clone();
-    let weak = app.as_weak();
-    app.global::<SeriesHub>().on_choose_members(move |id| {
-        let app = weak.unwrap();
-        let ui = app.global::<SeriesHub>();
-        let mut st = state.borrow_mut();
-        let revision = st
-            .data
-            .entries
-            .iter()
-            .find(|e| e.is_group && e.id == id.as_str())
-            .map(|e| e.group_revision);
-        let choices = st
-            .data
-            .entries
-            .iter()
-            .filter(|e| {
-                !e.is_group && !e.extras && (e.group_id.is_empty() || e.group_id == id.as_str())
-            })
-            .map(|e| SeriesOption {
-                name: e.name.as_str().into(),
-                id: e.id.as_str().into(),
-                checked: !e.group_id.is_empty(),
-                ..Default::default()
-            })
-            .collect::<Vec<_>>();
-        let original: Vec<_> = choices.iter().map(|v| v.checked).collect();
-        ui.set_group_count(original.iter().filter(|&&v| v).count() as i32);
-        ui.set_group_changed(false);
-        ui.set_group_choices(ModelRc::new(VecModel::from(choices)));
-        st.group_edit = Some(GroupEdit {
-            owner: st.owner.clone(),
-            id: id.to_string(),
-            revision,
-            original,
-        });
-    });
-    let state = shared.clone();
-    let weak = app.as_weak();
-    app.global::<SeriesHub>().on_toggle_member(move |i| {
-        let app = weak.unwrap();
-        let ui = app.global::<SeriesHub>();
-        if ui.get_saving()
-            || !ui.get_editable()
-            || app.get_private_mode()
-            || app.get_safe_only()
-            || !matches!(ui.get_dialog().as_str(), "group" | "group-create")
-        {
-            return;
-        }
-        let st = state.borrow();
-        let Some(draft) = &st.group_edit else {
-            return;
-        };
-        let choices = ui.get_group_choices();
-        let Some(mut row) = choices.row_data(i as usize) else {
-            return;
-        };
-        row.checked = !row.checked;
-        ui.set_group_count(ui.get_group_count() + if row.checked { 1 } else { -1 });
-        choices.set_row_data(i as usize, row);
-        ui.set_group_changed(
-            choices
-                .iter()
-                .map(|r| r.checked)
-                .ne(draft.original.iter().copied()),
-        );
-    });
-}
 
 fn options(app: &Trial) {
     let ui = app.global::<SeriesHub>();
@@ -177,7 +93,7 @@ fn card_with_art<'a>(
     // and a later count snapshot can replace a preliminary mosaic.
     let mut ready = cards
         .iter()
-        .filter(|r| r.kind != "proposal" && r.cover.size().width > 0)
+        .filter(|r| r.cover.size().width > 0)
         .map(|r| (r.id.clone(), r))
         .collect::<std::collections::HashMap<_, _>>();
     move |entry| {
@@ -245,11 +161,6 @@ fn present_with_art(app: &Trial, state: &State, prior: &Series) {
             })
             .count() as i32,
     );
-    ui.set_has_extras(
-        entries
-            .iter()
-            .any(|e| e.extras && e.group_id == shelf_group),
-    );
     let source = if ui.get_editable() && active.is_none_or(|e| e.extras || e.is_group) {
         state
             .data
@@ -260,25 +171,13 @@ fn present_with_art(app: &Trial, state: &State, prior: &Series) {
         None
     };
     ui.invoke_extras_scope(source.map(|e| e.id.as_str()).unwrap_or_default().into());
-    let show = state.proposals_open;
-    ui.set_show_proposals(show);
-    ui.set_proposal_count(
-        state
-            .proposals
-            .iter()
-            .filter(|p| !state.postponed.contains(&p.tag))
-            .count() as i32,
-    );
-    ui.set_postponed(state.postponed.len() as i32);
-    let proposals = tags::cards(ui.get_cards(), state).filter(|_| show);
     ui.set_cards(rows(
         state
             .data
             .entries
             .iter()
             .filter(|e| shelf_group.is_empty() || e.group_id == shelf_group)
-            .map(card_with_art(ui.get_cards(), prior))
-            .chain(proposals),
+            .map(card_with_art(ui.get_cards(), prior)),
     ));
 }
 
@@ -286,8 +185,6 @@ fn present_with_art(app: &Trial, state: &State, prior: &Series) {
 enum Art {
     Peek(usize),
     Cover(usize, usize, usize),
-    Reference(usize),
-    Hero,
 }
 fn decode(app: &Trial, state: &State, work: Vec<(Art, Item)>) {
     if work.is_empty() {
@@ -296,22 +193,16 @@ fn decode(app: &Trial, state: &State, work: Vec<(Art, Item)>) {
     let weak = app.as_weak();
     let owner = state.owner.clone();
     let safe = state.safe;
-    let shelf = matches!(work.first(), Some((Art::Cover(..) | Art::Peek(_), _)));
-    let version = if shelf {
-        state.window.clone()
-    } else {
-        state.covers.clone()
-    };
+    let version = state.window.clone();
     let generation = version.load(Ordering::Relaxed);
     let ui = app.global::<SeriesHub>();
-    let target = ui.get_target().id.to_string();
     let scope = ui.get_filter().to_string();
     std::thread::spawn(move || {
         let (kinds, items): (Vec<_>, Vec<_>) = work.into_iter().unzip();
         let source = Images::catalog(items);
         let ids: Vec<_> = (0..kinds.len()).collect();
         let stale = || version.load(Ordering::Relaxed) != generation;
-        for batch in ids.chunks(if shelf { 8 } else { 1 }) {
+        for batch in ids.chunks(8) {
             if stale() {
                 return;
             }
@@ -322,12 +213,7 @@ fn decode(app: &Trial, state: &State, work: Vec<(Art, Item)>) {
             if decoded.is_empty() {
                 continue;
             }
-            let (owner, version, target, scope) = (
-                owner.clone(),
-                version.clone(),
-                target.clone(),
-                scope.clone(),
-            );
+            let (owner, version, scope) = (owner.clone(), version.clone(), scope.clone());
             if weak
                 .upgrade_in_event_loop(move |app| {
                     if version.load(Ordering::Relaxed) != generation
@@ -363,17 +249,6 @@ fn decode(app: &Trial, state: &State, work: Vec<(Art, Item)>) {
                                     cards.set_row_data(i, row);
                                 }
                             }
-                            Art::Reference(i)
-                                if ui.get_target().id.as_str() == target
-                                    && !ui.get_dialog().is_empty() =>
-                            {
-                                let refs = ui.get_refs();
-                                if let Some(mut row) = refs.row_data(i) {
-                                    row.cover = image;
-                                    refs.set_row_data(i, row);
-                                }
-                            }
-                            Art::Hero => ui.set_hero(image),
                             _ => {}
                         }
                     }
@@ -434,15 +309,10 @@ fn reset_shelf(app: &Trial, registered: bool) {
     ui.set_members(Default::default());
     ui.set_folder_ids(Default::default());
     ui.set_member_count(0);
-    ui.set_confirm_count(-1);
-    ui.set_has_extras(false);
-    ui.set_show_proposals(false);
     ui.set_groups(Default::default());
-    ui.set_refs(Default::default());
     ui.set_current(Default::default());
     ui.set_group_name(Default::default());
     ui.set_target(Default::default());
-    ui.set_hero(Default::default());
     ui.set_total(
         app.get_folders()
             .iter()
@@ -455,7 +325,6 @@ fn reset_shelf(app: &Trial, registered: bool) {
     ui.set_can_undo(false);
     ui.set_unclassified(-1);
     ui.set_needs_review(0);
-    ui.set_excluded(0);
     ui.set_editable(false);
 }
 
@@ -548,20 +417,14 @@ fn sync(
     *snapshot.lock().unwrap() = classification.clone();
     ui.invoke_extras_scope(Default::default());
     if !same {
-        st.proposals.clear();
-        ui.set_proposal_count(0);
         let actions = app.global::<AssetActions>();
         if !actions.get_group_undo().is_empty() {
             actions.set_group_undo(Default::default());
             actions.set_message(Default::default());
         }
-        st.proposals_open = false;
-        st.postponed.clear();
-        ui.set_postponed(0);
     }
     st.generation += 1;
     let generation = st.generation;
-    st.covers.fetch_add(1, Ordering::Relaxed);
     st.window.fetch_add(1, Ordering::Relaxed);
     if !same && !refreshing {
         st.owner = if registered {
@@ -617,16 +480,12 @@ fn sync(
         return Default::default();
     }
     ui.set_name(app.get_folder_name());
-    if same && !safe && app.get_allow_asset_edit() {
-        tags::load(app, library, shared.clone(), generation);
-    }
     let id = id.to_string();
     let state = shared.clone();
     let weak = app.as_weak();
     let (send, recv) = futures_channel::oneshot::channel();
     let (early, preview) = futures_channel::oneshot::channel();
     let (ranked, fallback) = futures_channel::oneshot::channel();
-    let library = library.clone();
     std::thread::spawn(move || {
         let mut stages = [early, ranked].into_iter();
         let _ = send.send(library::series(
@@ -643,7 +502,7 @@ fn sync(
     });
     slint::spawn_local(async move {
         if !same && !safe {
-            for (stage, rx) in [preview, fallback].into_iter().enumerate() {
+            for rx in [preview, fallback] {
                 let Ok(data) = rx.await else { break };
                 let Some(app) = weak.upgrade() else { return };
                 let ui = app.global::<SeriesHub>();
@@ -660,10 +519,6 @@ fn sync(
                 }
                 let prior = std::mem::replace(&mut st.data, data);
                 publish_shelf(&app, &st, &prior);
-                drop(st);
-                if stage == 0 && app.get_allow_asset_edit() {
-                    tags::load(&app, &library, state.clone(), generation);
-                }
             }
         }
         let result = recv.await;
@@ -696,16 +551,9 @@ fn sync(
         ui.set_estimated(data.estimated);
         ui.set_unclassified(data.unclassified);
         ui.set_needs_review(data.needs_review);
-        ui.set_excluded(data.excluded);
-        ui.set_auto_classify(data.auto_classify);
         ui.set_editable(app.get_allow_asset_edit() && !safe);
         options(&app);
         publish_shelf(&app, &st, &preview);
-        if let Some(hero) = &data.hero {
-            decode(&app, &st, vec![(Art::Hero, hero.clone())]);
-        } else {
-            ui.set_hero(Default::default());
-        }
         drop(st);
         app.global::<crate::Management>()
             .invoke_convert("arrived".into(), -1);
@@ -728,8 +576,9 @@ fn select(app: &Trial, kind: &str, id: &str) {
     let next = match kind {
         "group" => format!("group:{id}"),
         "character" | "extras" if !id.is_empty() => format!("target:{id}"),
-        "all" | "confirmed" | "estimated" | "unclassified" | "needs_review" | "excluded"
-        | "extras" => kind.to_owned(),
+        "all" | "confirmed" | "estimated" | "unclassified" | "needs_review" | "extras" => {
+            kind.to_owned()
+        }
         _ => return,
     };
     if ui.get_filter().as_str() == next {
@@ -750,7 +599,6 @@ fn reorder(app: &Trial, a: i32, b: i32, after: bool) {
         || from.id == to.id
         || from.group_id != to.group_id
         || from.kind == "extras"
-        || from.kind == "proposal"
     {
         return;
     }
@@ -777,6 +625,11 @@ fn reorder(app: &Trial, a: i32, b: i32, after: bool) {
 
 fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, value: String) {
     let ui = app.global::<SeriesHub>();
+    // The folder menu can name a series other than the open one.
+    let registering = matches!(
+        op.as_str(),
+        "register" | "unregister" | "unregister-preview"
+    );
     if !app.get_allow_asset_edit()
         || app.get_private_mode()
         || app.get_safe_only()
@@ -784,12 +637,12 @@ fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, 
         || app.get_loading()
         || app.get_folder_saving()
         || ui.get_saving()
-        || (app.get_series_loading() && op != "register")
+        || (app.get_series_loading() && !registering)
     {
         return;
     }
     let st = state.borrow();
-    let series = if op == "register" {
+    let series = if registering {
         st.register.clone()
     } else {
         if !ui.get_editable() || st.owner != app.get_folder_id().as_str() || app.get_area() != 0 {
@@ -800,67 +653,12 @@ fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, 
     if series.is_empty() {
         return;
     }
-    // A manual entry may have fewer than five references. Reuse the
-    // person picker before binding any selected group photos to it.
-    if op == "reference-add"
-        && ui.get_dialog() == "reference-add"
-        && ui.get_target().manual
-        && ui.get_target().enabled
-    {
+    if op == "recommend-preview" {
         drop(st);
-        reference::preview(
-            app,
-            library,
-            state,
-            "reference-add-preview",
-            series,
-            id,
-            &value,
-        );
+        reference::preview(app, library, state, series, id);
         return;
     }
-    if matches!(
-        op.as_str(),
-        "reference-preview"
-            | "reference-new-preview"
-            | "reference-add-preview"
-            | "recommend-preview"
-    ) {
-        drop(st);
-        reference::preview(app, library, state, &op, series, id, &value);
-        return;
-    }
-    let last_excluded = op == "include"
-        && ui.get_filter() == "excluded"
-        && st.selection.len() as i32 == ui.get_excluded();
     let payload = match op.as_str() {
-        "group-save" => {
-            let Some(draft) = &st.group_edit else {
-                return;
-            };
-            if series != draft.owner
-                || id != draft.id
-                || (!id.is_empty() && draft.revision.is_none())
-                || !matches!(ui.get_dialog().as_str(), "group" | "group-create")
-            {
-                ui.set_problem("그룹 정보 변경됨 · 다시 열기".into());
-                return;
-            }
-            let selected = ui
-                .get_group_choices()
-                .iter()
-                .filter(|r| r.checked)
-                .map(|r| r.id.to_string())
-                .collect::<Vec<_>>();
-            serde_json::json!({
-                "id":(!id.is_empty()).then_some(&id),
-                "seriesId":series,
-                "expectedRevision":draft.revision,
-                "name":value.trim(),
-                "targetIds":selected,
-            })
-            .to_string()
-        }
         "reinforce-undo" | "reinforce-ack" => {
             if ui.get_dialog() != "recommend"
                 || ui.get_target().id.as_str() != id
@@ -873,23 +671,11 @@ fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, 
             };
             run.to_owned()
         }
-        "reference-bind" | "reference-new" | "recommend" => {
-            let Some(data) = reference::selection(&ui, &st.preview, &op, &id) else {
+        "recommend" => {
+            let Some(data) = reference::selection(&ui, &st.preview, &id) else {
                 return;
             };
             data
-        }
-        "manual" => {
-            serde_json::json!({"displayName":value.trim(),"assetIds":st.selection}).to_string()
-        }
-        "include" | "exclude" | "reference-add" => serde_json::json!(st.selection).to_string(),
-        "reference-remove" => serde_json::json!([value]).to_string(),
-        "thumbnail" | "hero" if value == "selected" => {
-            let [one] = st.selection.as_slice() else {
-                ui.set_problem("이미지 한 장 선택".into());
-                return;
-            };
-            one.clone()
         }
         "convert" => serde_json::json!({"token":st.token,"confirmation":value}).to_string(),
         "move" => serde_json::json!({"token":st.token,"destinationId":value}).to_string(),
@@ -948,8 +734,6 @@ fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, 
                 return;
             }
             ui.invoke_close();
-            ui.set_selection_count(0);
-            state.borrow_mut().selection.clear();
             let folders = app.get_folders();
             if matches!(op.as_str(), "register" | "unregister") {
                 if let Some((i, mut f)) = folders
@@ -960,7 +744,7 @@ fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, 
                     f.series = op == "register";
                     folders.set_row_data(i, f);
                 }
-                if op == "unregister" {
+                if op == "unregister" && app.get_series_id().as_str() == series {
                     app.set_series_id(Default::default());
                 }
             }
@@ -975,12 +759,7 @@ fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, 
                 app.invoke_request_folders();
                 app.invoke_visit(2, series.as_str().into(), ui.get_register_name());
             } else {
-                if last_excluded {
-                    ui.set_filter("unclassified".into());
-                } else if matches!(
-                    op.as_str(),
-                    "move" | "convert" | "group-delete" | "group-remove"
-                ) {
+                if matches!(op.as_str(), "move" | "convert" | "group-remove") {
                     ui.set_filter("all".into());
                 }
                 app.invoke_reload_assets();
@@ -1031,7 +810,9 @@ fn attach_classification(app: &Trial, library: Rc<Library>) {
             app.get_series_id().to_string()
         };
         if op == "scan" {
-            app.global::<crate::Discovery>().invoke_show(series.into());
+            let ui = app.global::<crate::Organizer>();
+            ui.invoke_open("suggest".into(), series.into());
+            ui.set_looks(!ui.get_mode().is_empty());
             return;
         }
         let index = app.get_facts_index();
@@ -1115,8 +896,7 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
     attach_classification(app, library.clone());
     extras::attach(app, library.clone());
     let shared = Shared::default();
-    tags::attach(app, library.clone(), shared.clone());
-    group_editor(app, &shared);
+    tags::attach(app, library.clone());
     let ui = app.global::<SeriesHub>();
     ui.on_number(|n| {
         let mut digits = n.to_string();
@@ -1124,25 +904,6 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
             digits.insert(pos, ',');
         }
         digits.into()
-    });
-    ui.on_caption(|members, groups, extras, proposals, folders| {
-        let mut parts = Vec::new();
-        for (label, n) in [
-            ("캐릭터", members),
-            ("그룹", groups),
-            ("기타", i32::from(extras)),
-            ("제안", proposals),
-            ("폴더", folders),
-        ] {
-            if n > 0 {
-                parts.push(if label == "기타" {
-                    label.to_owned()
-                } else {
-                    format!("{label} {n}")
-                });
-            }
-        }
-        parts.join(" · ").into()
     });
     ui.on_folder_indices(|folders, ids| {
         let ids = ids.iter().collect::<std::collections::HashSet<_>>();
@@ -1158,10 +919,7 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
     app.set_series_loading(false);
     let (weak, state, source) = (app.as_weak(), shared.clone(), library.clone());
     let view = app.as_weak();
-    let preview = shared.clone();
-    ui.on_mark(move |index| reference::mark(&view.unwrap(), &preview, index));
-    let (view, preview, root) = (app.as_weak(), shared.clone(), library.root.clone());
-    ui.on_page(move |i| reference::page(&view.unwrap(), preview.clone(), root.clone(), i));
+    ui.on_mark(move |index| reference::mark(&view.unwrap(), index));
     let snapshot = references.snapshot.clone();
     app.on_sync_series(move || sync(&weak.unwrap(), &source, &state, &snapshot));
     let (weak, state) = (app.as_weak(), shared.clone());
@@ -1177,59 +935,22 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
         ui.invoke_ask("register".into());
     });
     let (weak, state) = (app.as_weak(), shared.clone());
-    let (view, draft) = (app.as_weak(), shared.clone());
-    ui.on_compose(move |selected| {
-        let app = view.unwrap();
-        let hub = app.global::<SeriesHub>();
-        if !hub.get_editable()
-            || hub.get_saving()
-            || app.get_loading()
-            || app.get_series_loading()
-            || app.get_private_mode()
-        {
+    app.on_unregister_series(move |id, name| {
+        let app = weak.unwrap();
+        if app.get_safe_only() {
+            notify(&app, "해제 전 등급 필터 해제 필요", vec![]);
             return;
         }
-        let ids = if selected {
-            if hub.get_dialog() != "selection" || draft.borrow().selection.is_empty() {
-                return;
-            }
-            draft.borrow().selection.clone()
-        } else {
-            vec![]
-        };
-        hub.invoke_close();
-        crate::promotion::create(
-            &app,
-            app.get_series_id().to_string(),
-            hub.get_selected_group().to_string(),
-            ids,
-            String::new(),
-            String::new(),
+        let ui = app.global::<SeriesHub>();
+        state.borrow_mut().register = id.to_string();
+        ui.set_register_name(name);
+        ui.set_summary(Default::default());
+        ui.invoke_ask("unregister".into());
+        ui.invoke_submit(
+            "unregister-preview".into(),
+            Default::default(),
             Default::default(),
         );
-    });
-    app.on_series_selection(move |indices| {
-        let app = weak.unwrap();
-        let ui = app.global::<SeriesHub>();
-        if !ui.get_editable()
-            || app.get_loading()
-            || app.get_private_mode()
-            || app.get_series_loading()
-        {
-            return;
-        }
-        let actions = app.global::<AssetActions>();
-        let ids = indices
-            .iter()
-            .map(|i| actions.invoke_asset_id(i).to_string())
-            .collect::<Vec<_>>();
-        if ids.is_empty() || ids.iter().any(String::is_empty) {
-            return;
-        }
-        ui.set_selection_count(ids.len() as i32);
-        state.borrow_mut().selection = ids;
-        ui.set_name(app.get_folder_name());
-        ui.invoke_ask("selection".into());
     });
     let (weak, state) = (app.as_weak(), shared.clone());
     let overview = references.overview.clone();
@@ -1302,28 +1023,16 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
     });
     let weak = app.as_weak();
     ui.on_reorder(move |a, b, after| reorder(&weak.unwrap(), a, b, after));
-    ui.on_search(|op, q, options, members| {
+    ui.on_search(|q, options| {
         let q = q.trim().to_lowercase();
-        let matches =
-            |i: usize, name: SharedString| name.to_lowercase().contains(&q).then_some(i as i32);
-        if op == "thumbnail" || op == "reference-add" {
-            rows(
-                members
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, r)| matches(i, r.name)),
-            )
-        } else {
-            rows(
-                options
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, r)| matches(i, r.name)),
-            )
-        }
+        rows(
+            options
+                .iter()
+                .enumerate()
+                .filter_map(|(i, r)| r.name.to_lowercase().contains(&q).then_some(i as i32)),
+        )
     });
     let (weak, state) = (app.as_weak(), shared.clone());
-    let path = library.root.clone();
     let peek_app = app.as_weak();
     app.global::<SeriesHub>().on_preview_group(move |id| {
         let app = peek_app.unwrap();
@@ -1364,7 +1073,6 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
         let cards = ui.get_cards();
         st.window.fetch_add(1, Ordering::Relaxed);
         let mut work = Vec::new();
-        let mut samples = Vec::new();
         let directory = ui.get_directory();
         let visible: std::collections::HashSet<_> = if directory {
             ui.get_visible_members().iter().collect()
@@ -1383,12 +1091,6 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
                     c.mosaic = Default::default();
                     cards.set_row_data(i, c);
                 }
-            } else if c.kind == "proposal" {
-                if c.cover.size().width == 0 {
-                    if let Some(p) = st.proposals.iter().find(|p| p.tag == c.id.as_str()) {
-                        samples.push((i, p.samples.clone()));
-                    }
-                }
             } else if let Some(entry) = st.data.entries.iter().find(|r| r.id == c.id.as_str()) {
                 for (slot, item) in entry.covers.iter().enumerate() {
                     if (slot == 0 && c.cover.size().width > 0)
@@ -1403,42 +1105,6 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
             }
         }
         decode(&app, &st, work);
-        tags::photos(&app, &st, path.clone(), samples);
-    });
-    let (weak, state) = (app.as_weak(), shared.clone());
-    ui.on_view_reference(move |i| weak.unwrap().invoke_open_reference(i));
-    let weak = app.as_weak();
-    ui.on_inspect(move |_, id| {
-        let app = weak.unwrap();
-        if app.get_private_mode() {
-            return;
-        }
-        let ui = app.global::<SeriesHub>();
-        let st = state.borrow();
-        let Some(entry) = st.data.entries.iter().find(|r| r.id == id.as_str()) else {
-            return;
-        };
-        references
-            .items
-            .lock()
-            .unwrap()
-            .clone_from(&entry.references);
-        ui.set_refs(rows(entry.references.iter().map(|r| SeriesOption {
-            id: r.id.as_str().into(),
-            name: r.title.as_str().into(),
-            ..Default::default()
-        })));
-        options(&app);
-        decode(
-            &app,
-            &st,
-            entry
-                .references
-                .iter()
-                .enumerate()
-                .map(|(i, r)| (Art::Reference(i), r.clone()))
-                .collect(),
-        );
     });
     let weak = app.as_weak();
     ui.on_submit(move |op, id, value| {

@@ -79,7 +79,7 @@ impl Draft {
         match m.get_op().as_str() {
             "organize-group" => {
                 let p = &self.data;
-                let text=format!("{}   ›   {}  {}\n\n캐릭터 유지  {}개   ·   그룹의 미등록으로  {}개\n{}\n정리 후 기존 폴더를 삭제합니다. 원본 파일은 유지됩니다.",
+                let text=format!("{}   ›   {}  {}\n\n캐릭터 유지  {}개   ·   그룹의 기타로  {}개\n{}\n정리 후 기존 폴더를 삭제합니다. 원본 파일은 유지됩니다.",
      field(p,"seriesName"),field(p,"groupName"),if p["groupId"].is_string(){"그룹 사용"}else{"그룹 만들기"},
      p["characterAssetCount"],p["unassignedAssetCount"],if p["otherAssetCount"]!=0{format!("나머지 {}개는 {} 폴더로 옮깁니다.",p["otherAssetCount"],field(p,"parentName"))}else{String::new()});
                 m.set_summary(text.into());
@@ -257,7 +257,7 @@ fn open_result(app: &Trial, out: Value, n: u8) {
                 open_result(app, out, n + 1);
             }
         } else if out["recommend"] == true {
-            hub.invoke_manage(hub.get_current());
+            hub.set_target(hub.get_current());
             hub.invoke_submit("recommend-preview".into(), id.into(), "".into());
         }
     } else if let Some(id) = out["groupId"].as_str() {

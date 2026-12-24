@@ -1,9 +1,8 @@
-//! Series extras use the existing name suggestions. Indices belong to the
-//! displayed page only, so preserve IDs until the chosen bucket has loaded.
-use super::{notify, rows, AssetActions, Library, SeriesHub, SeriesOption, Trial};
+//! Name suggestions for the images in a series' 기타 bucket.
+use super::{rows, Library, SeriesHub, SeriesOption, Trial};
 use crate::Promotion;
-use slint::{ComponentHandle, Model, SharedString};
-use std::{cell::RefCell, collections::HashSet, rc::Rc};
+use slint::{ComponentHandle, SharedString};
+use std::{cell::RefCell, rc::Rc};
 
 #[derive(Clone)]
 struct Suggestion {
@@ -17,7 +16,6 @@ struct State {
     source: String,
     generation: usize,
     names: Vec<Suggestion>,
-    pending: Option<Suggestion>,
 }
 
 fn editable(app: &Trial) -> bool {
@@ -29,31 +27,6 @@ fn editable(app: &Trial) -> bool {
         && !app.get_series_id().is_empty()
         && app.get_folder_id() == app.get_series_id()
         && app.global::<SeriesHub>().get_editable()
-}
-
-fn select(app: &Trial, source: &str, choice: Suggestion) {
-    let ui = app.global::<SeriesHub>();
-    if !editable(app) || app.get_loading() || ui.get_current().id != source {
-        return;
-    }
-    let actions = app.global::<AssetActions>();
-    let ids: HashSet<_> = choice.ids.iter().map(String::as_str).collect();
-    let indices: Vec<_> = (0..app.get_total())
-        .filter(|&i| ids.contains(actions.invoke_asset_id(i).as_str()))
-        .collect();
-    if indices.len() == ids.len() && ids.len() <= 200 {
-        app.invoke_mark_extras(rows(indices.into_iter()));
-        ui.set_suggested_tag(choice.tag.into());
-    } else {
-        // Some matches are outside the loaded batch or the current filters.
-        // Show the complete proposed selection before the user can save it.
-        app.global::<Promotion>().invoke_show(
-            app.get_series_id(),
-            source.into(),
-            rows(choice.ids.into_iter().map(SharedString::from)),
-            choice.tag.into(),
-        );
-    }
 }
 
 fn refresh(app: &Trial, target: Option<SharedString>) {
@@ -94,11 +67,9 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
             return;
         }
         ui.set_suggestions(Default::default());
-        ui.set_suggested_tag(Default::default());
         st.source = source.to_string();
         st.generation += 1;
         st.names.clear();
-        st.pending = None;
         if source.is_empty() || !editable(&app) {
             return;
         }
@@ -170,75 +141,17 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
         if !editable(&app) || app.get_loading() || app.get_series_loading() {
             return;
         }
-        let ui = app.global::<SeriesHub>();
-        let mut st = shared.borrow_mut();
-        let Some(choice) = st.names.get(i as usize).cloned() else {
+        let st = shared.borrow();
+        let Some(choice) = st.names.get(i as usize) else {
             return;
         };
-        let source = st.source.clone();
-        if ui.get_current().id.as_str() == source {
-            drop(st);
-            select(&app, &source, choice);
-        } else {
-            st.pending = Some(choice);
-            drop(st);
-            ui.invoke_select("extras".into(), source.into());
-        }
-    });
-    let weak = app.as_weak();
-    let shared = state.clone();
-    ui.on_arrived(move || {
-        let mut st = shared.borrow_mut();
-        let Some(choice) = st.pending.take() else {
-            return;
-        };
-        let source = st.source.clone();
+        let (source, tag) = (st.source.as_str().into(), choice.tag.as_str().into());
+        let ids = rows(choice.ids.iter().map(SharedString::from));
         drop(st);
-        select(&weak.unwrap(), &source, choice);
-    });
-    let weak = app.as_weak();
-    ui.on_promote(move |indices| {
-        let app = weak.unwrap();
-        let ui = app.global::<SeriesHub>();
-        let source = ui.get_current();
-        if !editable(&app)
-            || app.get_loading()
-            || app.get_series_loading()
-            || source.kind != "extras"
-        {
-            return;
-        }
-        if !(1..=200).contains(&indices.row_count()) {
-            notify(&app, "같은 캐릭터의 이미지 1~200장 선택", vec![]);
-            return;
-        }
-        let actions = app.global::<AssetActions>();
-        let mut ids: Vec<_> = indices.iter().map(|i| actions.invoke_asset_id(i)).collect();
-        if ids.iter().any(|id| id.is_empty()) {
-            return;
-        }
-        let mut tag = ui.get_suggested_tag();
-        let st = state.borrow();
-        if let Some(choice) = st.names.iter().find(|v| v.tag == tag.as_str()) {
-            let set: HashSet<_> = choice.ids.iter().map(String::as_str).collect();
-            if ids.len() != set.len() || ids.iter().any(|id| !set.contains(id.as_str())) {
-                tag = Default::default();
-            } else {
-                ids.sort_by_key(|id| choice.ids.iter().position(|v| v == id.as_str()));
-            }
-        } else {
-            tag = Default::default();
-        }
         app.invoke_cancel_peek();
-        app.global::<Promotion>().invoke_show(
-            app.get_series_id(),
-            source.id,
-            rows(ids.into_iter()),
-            tag,
-        );
+        app.global::<Promotion>()
+            .invoke_show(app.get_series_id(), source, ids, tag);
     });
-    let weak = app.as_weak();
-    ui.on_show_character(move |id| refresh(&weak.unwrap(), Some(id)));
     let weak = app.as_weak();
     app.global::<Promotion>()
         .on_updated(move || refresh(&weak.unwrap(), None));

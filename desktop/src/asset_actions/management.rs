@@ -168,11 +168,13 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
             m.invoke_convert(op, -1);
             return;
         }
-        if op == "register" || op == "series" {
+        if matches!(op.as_str(), "register" | "unregister" | "series") {
             let (id, name) = (m.get_subject(), m.get_name());
             clear(&app);
             if op == "register" {
                 app.invoke_register_series(id, name);
+            } else if op == "unregister" {
+                app.invoke_unregister_series(id, name);
             } else {
                 app.invoke_visit(2, id, name);
             }

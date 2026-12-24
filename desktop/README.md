@@ -1171,12 +1171,8 @@ image search is disabled there and remains out of scope.
 
 Open 유사 이미지 검토 or 휴지통 from the sidebar ellipsis or the command
 palette. Image review uses pairs that the gallery can display. Compare them
-side by side, alternate between them or drag the divider. Select 2–100
-videos in the gallery to start an analysis from 영상 비교 or right-click a
-video-only selection and choose 선택한 영상 비교. The video tab shows
-progress, matching frame counts, coverage and pending pairs. On Windows
-each card has a separate muted player. 확대 opens the larger viewer.
-Scans and decisions require asset editing.
+side by side, alternate between them or drag the divider. Decisions
+require asset editing.
 
 In 휴지통, restore assets individually or in batches. Emptying the trash
 requires confirmation of the entire unfiltered list, including unloaded
@@ -1184,7 +1180,7 @@ pages. Collection restores are queued for desktop sync. The 메모 tab uses
 the same account and editing permissions as the note board.
 
 With editing enabled, the viewer heart toggles a favorite. Confirming
-trash returns to the gallery with the undo action. On Windows, right-click
+trash moves to the next image and keeps the undo action. On Windows, right-click
 a playing or paused video and choose 이 프레임을 썸네일로 to save a custom
 poster at the current playback position. The desktop frame extractor needs
 FFmpeg. Temporary drops and same-post previews do not offer this command.
@@ -1204,12 +1200,13 @@ an earlier year and images unseen for over a year. Open a thumbnail to
 browse its set and close the viewer to return to the artist.
 
 In an editable library with the rating filter off, right-click a folder
-and choose 시리즈로 등록. Use 시리즈 설정 to change automatic classification,
-clear the hero image or review the effects of unregistering. Right-click
-a character or group to edit it. Drag siblings of the same kind to reorder
-them. In character settings, open a reference in the viewer and close it
-to return. Moving to another series and converting a character to a folder
-show a preview before saving. Conversion also requires the character name.
+and choose 시리즈로 등록. A registered series offers 시리즈 등록 해제 in the
+same menu and shows what moves before saving. Right-click a character or
+group anywhere for the same menu. 편집 opens one window for the name,
+portrait, group and references. Its 더보기 menu holds automatic recognition,
+tag names, moving to another series and conversion to a folder. The last
+two show a preview before saving. Conversion also requires the character
+name. Drag siblings of the same kind to reorder them.
 
 In a child folder menu, 캐릭터로 만들기 offers a new or existing character,
 an optional portrait, descendant inclusion and folder cleanup. Under a
@@ -1219,17 +1216,16 @@ each character. Review the shared images and any loss of references or
 automatic recognition before applying. A child series created during
 selection remains available even if you cancel conversion.
 
-Open 자동 태그 이름 in character settings to unlink a name or restore a
+Open 자동 태그 이름 from a character's menu to unlink a name or restore a
 previously removed link. Review the affected recommendations before
-unlinking. In 미정리, open a suggested character to register it, merge it
-with an existing character, postpone it for this visit or ignore the tag.
+unlinking.
 
-Within a series, open 분류 관리 from the toolbar, image menu or
-selection bar. With images selected, use 옮기기 to pick a destination.
-이동 replaces the original link after confirmation. 추가 keeps that
-link. The image menu offers the current group’s 기타 when applicable.
-Use the picker to target the series 기타. E uses the current group’s
-기타, falling back to the series 기타 when there is no group.
+Every assignment uses 분류 관리: the series toolbar, image menu, selection
+bar, information panel and viewer all open it, and C is its shortcut. Pick
+a destination and the change applies at once. 실행 취소 restores the earlier
+links, including the folder of an image that came from another series. 추가
+keeps the original link. The viewer stays on its image. E uses the current
+group's 기타, falling back to the series 기타 when there is no group.
 
 To merge two characters in the same series, choose the source in
 캐릭터 and enter the existing character’s name. Open 통합 검토 and
@@ -1241,12 +1237,12 @@ In the inspector or character selection bar, use 오분류 수정 to correct
 a mistake. Removing a link alone records no negative judgment. Remove
 or replace active references in character settings first.
 
-Open a 기타 card and select images, or choose an automatic name suggestion
-to select its matches. If some matches are outside the displayed results,
-the dialog previews the proposed set directly. Review up to 200 images,
-choose 캐릭터로, check the name, group, portrait and up to 25 references.
-Five or more references enable recognition. The result offers a separate
-refresh for older unclassified images when recognition is enabled.
+A 기타 bucket appears once something is assigned to it. Choose a name that
+the automatic tags read there to review its images and register a character.
+To turn other images from 기타 into a character, select them and create the
+character in 분류 관리. Five or more references enable recognition. The
+result offers a separate refresh for older unclassified images when
+recognition is enabled.
 
 For characters with automatic recognition enabled,
 open a reference to inspect the detected people and select the intended
@@ -1263,9 +1259,8 @@ For new images, see [active classification](../docs/agents/character-folders.md#
 The confirmation overview counts candidates. 추가 후보 expands the lower
 priority suggestions. In 자동 분류 확인, the remaining count is photos.
 Choose a name above the image to switch candidates and reference pictures.
-Use A/D for rejected/accepted, W for an incorrect detected region and X to
-exclude. When a move warning appears, both D and the available W action
-move the photo into the series. Z cannot undo that move. S skips all
+Use A/D for rejected/accepted and W for an incorrect detected region.
+When a move warning appears, both D and the available W action move the photo into the series. Z cannot undo that move. S skips all
 remaining candidates on the photo for this pass without saving a decision.
 The next candidate on the same photo needs no Enter. Enter switches
 to a suggested new scope or closes the final review summary.
@@ -1273,8 +1268,9 @@ to a suggested new scope or closes the final review summary.
 Z clears an eligible decision only if it is still current for that image
 and character.
 
-Open 새 캐릭터 제안 and choose 캐릭터 찾기 to review tag and appearance
-suggestions together. The configured desktop worker compares appearances
+캐릭터 제안 holds both kinds of suggestion. 이름 lists names from automatic
+tags and 외형 lists sets of similar images. They share the 숨긴 제안 list.
+The configured desktop worker compares appearances
 and names while the initial tag candidates are available. Review additional
 images, merge related groups, and register a new character or append to an
 existing one. Manually postponed sets are remembered in the native view
@@ -1437,15 +1433,10 @@ With `home-account` the PC check also creates an isolated catalog under the
 snapshot directory. It adds two generated images to an album through the
 picker, checks the saved membership, cancels a trash confirmation and
 then verifies trash and undo on both items. It checks image review across
-privacy mode, keeps both images, opens video review and restores the two
+privacy mode, keeps both images and restores the two
 assets from the trash after dismissing the empty confirmation. The fixture
 also exercises artist suggestions, a character decision and undo, cancelled
 file staging and a retry after video poster preparation fails.
-On Windows, set `LAKOMICS_COMPARE_VIDEOS=1` for the longer FFmpeg check
-that prepares one pending video while keeping it selected, leaves a failed
-item for manual retry, compares two copies with different container padding,
-checks both timestamps and the distance of each matched frame against the
-stored evidence and keeps both from the video review screen.
 
 ## Check desktop interactions
 
@@ -1468,9 +1459,9 @@ uses an in-memory clipboard and leaves the system clipboard untouched.
 The check also exercises a generated preview and a view preference round trip.
 With `home-account`, the PC check uses a disposable catalog for folder and
 album drops, importing a generated file and creating an empty album.
-The same check registers a series, creates and groups characters, opens
-a reference, restores an excluded item, moves an image to 미등록, promotes
-it and tests creation and link removal from the picker. Ctrl+Q checks cover
+The same check registers, unregisters and re-registers a series, creates
+and groups characters, opens the shared character menu and edit window,
+moves an image to 기타 and tests creation and link removal in 분류 관리. Ctrl+Q checks cover
 two characters with the same name in different series, parent navigation,
 groups and a specific 미등록 bucket. The fixture checks the restricted
 search directory with one rated image. Other steps preview a container

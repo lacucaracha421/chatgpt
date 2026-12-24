@@ -99,10 +99,9 @@ fn remap<K: std::hash::Hash + Eq>(
     )
 }
 
-// Session-local data shared by the series shelf, gallery and reference viewer.
+// Session-local data shared by the series shelf and gallery.
 #[derive(Clone, Default)]
 pub(crate) struct References {
-    pub items: Arc<Mutex<Vec<library::Item>>>,
     pub snapshot: Arc<Mutex<library::SeriesSnapshot>>,
     pub overview: Arc<Mutex<Option<library::Series>>>,
 }
@@ -137,7 +136,6 @@ fn display(
     more: bool,
     media: Media,
     previous: &Mutex<Option<Images>>,
-    references: References,
     initial: FirstPaint,
 ) {
     app.invoke_cancel_peek();
@@ -227,7 +225,6 @@ fn display(
         app.invoke_open_at(index as i32);
     }
     let weak = app.as_weak();
-    let return_to_settings = Cell::new(false);
     app.on_post_image(move |index| {
         let app = weak.unwrap();
         if index < 0 {
@@ -248,42 +245,11 @@ fn display(
                     report.set_open(true);
                 }
                 app.invoke_read_facts(app.get_facts_index());
-                if return_to_settings.replace(false)
-                    && !app.get_pending_refresh()
-                    && !app.get_private_mode()
-                {
-                    let ui = app.global::<crate::SeriesHub>();
-                    ui.invoke_manage(ui.get_target());
-                }
             }
             return;
         }
-        let ui = app.global::<crate::SeriesHub>();
         let post = if let Some(post) = revisit.take() {
             post
-        } else if ui.get_dialog() == "character" && !app.get_post_mode() {
-            let items = references.items.lock().unwrap();
-            if app.get_private_mode()
-                || app.get_loading()
-                || ui.get_saving()
-                || index as usize >= items.len()
-                || items.len() != ui.get_refs().row_count()
-            {
-                return;
-            }
-            app.set_siblings(model(
-                ui.get_refs()
-                    .iter()
-                    .map(|r| crate::PostImage {
-                        title: r.name,
-                        cover: r.cover,
-                        active: false,
-                    })
-                    .collect(),
-            ));
-            ui.invoke_close();
-            return_to_settings.set(true);
-            Images::catalog(items.clone())
         } else {
             if app.get_facts_index() < 0
                 || app.get_facts_index() != app.get_facts_owner()
@@ -645,7 +611,6 @@ pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
                 bench,
             },
             &previous,
-            Default::default(),
             Vec::new(),
         );
     });
@@ -997,12 +962,8 @@ pub fn library_session(app: &Trial, root: PathBuf, interactive: bool) {
                     page.more,
                     Media::Catalog(root, Default::default()),
                     &previous,
-                    references,
                     initial,
                 );
-                if app.get_listing_error().is_empty() {
-                    app.global::<crate::SeriesHub>().invoke_arrived();
-                }
             });
         });
     });

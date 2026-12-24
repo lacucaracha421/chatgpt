@@ -103,6 +103,13 @@ impl Panel {
             .iter()
             .find(|r| !id.is_empty() && key(r) == id)
     }
+    /// The character to edit when no images are being moved.
+    fn profile(&self) -> String {
+        self.row(&self.source)
+            .filter(|r| self.ids.is_empty() && r["kind"] == "character")
+            .map(|_| self.source.clone())
+            .unwrap_or_default()
+    }
     /// The series of an image selection made outside a series page.
     fn locate(&mut self, folder: &str) {
         let folders = list(&self.choices, "folders");
@@ -364,7 +371,8 @@ impl Controller {
         let page = !home.is_empty()
             && matches!(current.kind.as_str(), "character" | "extras")
             && !hub.get_at_root();
-        let source = match source {
+        let edit = kind.strip_prefix("edit:");
+        let source = match source.or(edit) {
             Some(id) => id.to_owned(),
             None if page => current.id.to_string(),
             None => String::new(),
@@ -440,7 +448,7 @@ impl Controller {
         ui.set_count(s.ids.len() as i32);
         ui.set_mode(
             if s.ids.is_empty() {
-                if requested_group.is_some() || current.kind == "group" {
+                if requested_group.is_some() || (edit.is_none() && current.kind == "group") {
                     "groups"
                 } else {
                     "character"
@@ -551,20 +559,12 @@ impl Controller {
                 }
                 s.show_groups(&app);
                 s.render(&app);
-                let id = s.source.clone();
+                let id = s.profile();
                 drop(s);
                 if kind == "extra" || kind == "group-extra" {
                     owner.run(&app, &kind, -1);
                 } else if ui.get_mode() == "character" {
-                    owner.form(
-                        &app,
-                        if app.global::<SeriesHub>().get_current().kind == "character" {
-                            &id
-                        } else {
-                            ""
-                        },
-                        "",
-                    );
+                    owner.form(&app, &id, "");
                 }
             },
         );
@@ -1063,13 +1063,7 @@ impl Controller {
                     .into(),
                 );
                 if i == 1 && !p.get_open() {
-                    let id = if s.ids.is_empty()
-                        && app.global::<SeriesHub>().get_current().kind == "character"
-                    {
-                        s.source.clone()
-                    } else {
-                        String::new()
-                    };
+                    let id = s.profile();
                     drop(s);
                     self.form(app, &id, "");
                     return;

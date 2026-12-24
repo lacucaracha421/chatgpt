@@ -473,14 +473,8 @@ pub fn attach(
     writer: impl Fn() -> Option<Arc<Editor>> + 'static,
     recognition: Rc<RefCell<Option<Arc<Editor>>>>,
 ) {
-    let held = Rc::new(RefCell::new(None::<Arc<Editor>>));
-    let fallback = held.clone();
     let active = recognition.clone();
-    let writer = Rc::new(move || {
-        writer()
-            .or_else(|| fallback.borrow().clone())
-            .or_else(|| active.borrow().clone())
-    });
+    let writer = Rc::new(move || writer().or_else(|| active.borrow().clone()));
     let get = writer.clone();
     crate::release_hub::attach(app, root.clone(), move || get());
     #[cfg(feature = "home-account")]
@@ -498,9 +492,11 @@ pub fn attach(
         crate::background::attach(app, root.clone(), move || get(), recognition.clone());
     }
     let get = writer.clone();
-    crate::organizer::attach(app, root.clone(), move || get(), recognition);
+    let session = crate::organizer::attach(app, root.clone(), move || get(), recognition);
     let get = writer.clone();
-    crate::discovery::attach(app, root.clone(), move || get());
+    crate::discovery::attach(app, root.clone(), move || {
+        session.borrow().clone().or_else(|| get())
+    });
     let get = writer.clone();
     crate::promotion::attach(app, root.clone(), move || get());
     let get = writer.clone();
@@ -546,7 +542,7 @@ pub fn attach(
     let get = writer.clone();
     crate::library::asset_trash::attach(app, root.clone(), move || get());
     let get = writer.clone();
-    crate::recovery::attach(app, root.clone(), move || get(), held);
+    crate::recovery::attach(app, root.clone(), move || get());
     let get = writer.clone();
     crate::viewer_actions::attach(app, root.clone(), move || get());
     let get = writer.clone();

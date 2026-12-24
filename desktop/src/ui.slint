@@ -57,7 +57,7 @@ import { Options, GalleryStatus } from "options.slint";
 import { TagFilters, TagFilter } from "tag_filters.slint";
 import { Organizer, ReviewSection, OrganizeOption, ProposalCard, OrganizerDialog, OrganizerBar } from "organizer.slint";
 export { Organizer, ReviewSection, OrganizeOption, ProposalCard }
-import { Discovery, DiscoveryTile, DiscoveryDialog } from "discovery.slint";
+import { Discovery, DiscoveryTile } from "discovery.slint";
 export { Discovery, DiscoveryTile }
 import { HomeDiscovery, HomeDiscoveryItem, LinkChoice, HomeDiscoveryDialog } from "home_discovery.slint";
 export { HomeDiscovery, HomeDiscoveryItem, LinkChoice }
@@ -140,7 +140,7 @@ export component Trial inherits Window {
     in property <bool> can-play-drop;
     in-out property <bool> drop-video;
     callback play-drop-video(string);
-    out property <bool> can-drop: !WorkEdit.opened && cleanup-page == 0 && !settings-open && !server-panel && !more-menu && !Promotion.open && !HomeDiscovery.dialog-open && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && menu-index < 0 && !options-open && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && !Metadata.tag-open && AssetActions.op == "" && !Archive.opened && !comics-open && !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
+    out property <bool> can-drop: !WorkEdit.opened && cleanup-page == 0 && !settings-open && !server-panel && !more-menu && !Promotion.open && !HomeDiscovery.dialog-open && Organizer.mode == "" && SeriesHub.dialog == "" && menu-index < 0 && !options-open && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && !Metadata.tag-open && AssetActions.op == "" && !Archive.opened && !comics-open && !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
     changed can-drop => { if (!can-drop) { hover-drop = false; } }
     public function begin-drop() {
         cancel-peek();
@@ -688,9 +688,8 @@ export component Trial inherits Window {
     callback request-folders();
     callback sync-series() -> string;
     callback display-series(string);
-    callback series-selection([int]);
-    callback mark-extras([int]);
     callback register-series(string,string);
+    callback unregister-series(string,string);
     in-out property <string> series-id;
     in-out property <bool> series-loading;
     in property <int> analysis-count;
@@ -1056,15 +1055,7 @@ export component Trial inherits Window {
         else if op == "clear" {clear-selection();}
         else if op == "all" {select-page();}
         else if op == "refresh" {folders-ready = false; request-counts(); reload-assets();}
-        else if op == "compare-video" {show-cleanup(2);}
         else if op=="classify" || (in-series && SeriesHub.editable && (op=="quick-extra" || op=="group-extra")) {SeriesHub.classify-batch(rows,op);}
-        else if in-series && SeriesHub.editable && !series-loading && !SeriesHub.saving &&
-                (op=="restore-classification" || op=="exclude-classification") {
-            series-selection(rows);
-            if SeriesHub.dialog=="selection" {SeriesHub.submit(op=="restore-classification"?"include":"exclude","","");}
-        }
-        else if op == "promote" && in-series {SeriesHub.promote(rows);}
-        else if op == "series" && in-series {series-selection(rows);}
         else {AssetActions.begin(op,rows);}
     }
     function toggle-info() {
@@ -1126,6 +1117,16 @@ export component Trial inherits Window {
     private property <length> displayed-grid-top:52px;
     changed next-grid-top => {if !loading {displayed-grid-top=next-grid-top;}}
     changed loading => {if !loading {displayed-grid-top=next-grid-top;}}
+    // Closing the edit window can reload the page. The chosen step then opens after it.
+    private property <string> step-series;
+    private property <bool> page-ready: !loading && !series-loading;
+    changed page-ready => {continue-step();}
+    function continue-step() {
+        if SeriesHub.next-step=="" || !page-ready {return;}
+        let op = SeriesHub.next-step;
+        SeriesHub.next-step = "";
+        if step-series==series-id && !private-mode {SeriesHub.step(op,true);}
+    }
     in-out property <bool> refreshed;
     in property <bool> refreshing;
     pure callback day-at(length) -> int;
@@ -1299,7 +1300,6 @@ export component Trial inherits Window {
         Classification.docked=false;
         if Classification.opened {Classification.run("privacy",-1);}
         else if Promotion.open {Promotion.close();}
-        if Discovery.open {Discovery.close();}
         Organizer.dismiss();
         SeriesHub.close();
         ArtistHub.close();
@@ -1414,7 +1414,7 @@ export component Trial inherits Window {
     private property <bool> keyboard-peek;
     private property <length> anchor-x;
     private property <length> anchor-y;
-    private property <bool> can-peek: !WorkEdit.opened && cleanup-page == 0 && !settings-open && !server-panel && !more-menu && !Promotion.open && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && !Metadata.tag-open && AssetActions.op == "" && !Archive.opened && !comics-open && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
+    private property <bool> can-peek: !WorkEdit.opened && cleanup-page == 0 && !settings-open && !server-panel && !more-menu && !Promotion.open && Organizer.mode == "" && SeriesHub.dialog == "" && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && !Metadata.tag-open && AssetActions.op == "" && !Archive.opened && !comics-open && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
     out property <bool> peeking: can-peek && peek-id >= 0 && peek-image.width > 0;
     callback peek(int);
     changed can-peek => { if (!can-peek) { cancel-peek(); } }
@@ -1465,12 +1465,12 @@ export component Trial inherits Window {
         else if cleanup-page==5 {if !board-open {show-board();} NoteUI.scope(3);}
         else if safe-only {return;}
         else if cleanup-page==1 {Similarity.load();}
-        else if cleanup-page==2 || cleanup-page==4 {Recovery.run("load",-1);}
+        else if cleanup-page==4 {Recovery.run("load",-1);}
     }
     function suspend-cleanup() {
         if cleanup-page==3 {TrashHub.close();}
         else if cleanup-page==1 {Similarity.leave();}
-        else if cleanup-page==2 || cleanup-page==4 {Recovery.leave();}
+        else if cleanup-page==4 {Recovery.leave();}
     }
     public function show-exchange() {
         if !PcTools.available || PcTools.busy || safe-only || private-mode {return;}
@@ -1526,7 +1526,6 @@ export component Trial inherits Window {
             if cleanup-busy {return;}
             if TrashHub.confirm {TrashHub.confirm=false;}
             else if TrashHub.policy {TrashHub.policy=false;}
-            else if Recovery.confirm!="" {Recovery.confirm="";}
             else if private-mode {cleanup-page=0; if changed-assets {pending-refresh=true; changed-assets=false;}}
             else {show-cleanup(0);}
             return;
@@ -1540,12 +1539,7 @@ export component Trial inherits Window {
         }
         if Classification.opened {Classification.back();return;}
         if Promotion.open {Promotion.back(); if !Promotion.open {keys.focus();} return;}
-        if Discovery.open {
-            if Discovery.zoom || Discovery.picker != "" {Discovery.run("back",0);}
-            else if !Discovery.saving {Discovery.close();keys.focus();}
-            return;
-        }
-        if Organizer.mode != "" {Organizer.close();keys.focus();return;}
+        if Organizer.mode != "" {Organizer.close();if Organizer.mode=="" {keys.focus();}return;}
         if SeriesHub.dialog != "" {if !SeriesHub.saving {SeriesHub.close();keys.focus();}return;}
         if ArtistHub.dialog != "" {ArtistHub.close();keys.focus();return;}
         if Transfer.open || Transfer.dragging {Transfer.cancel();return;}
@@ -1635,7 +1629,7 @@ export component Trial inherits Window {
                 else if event.text==Key.F8 {root.toggle-privacy();}
                 return accept;
             }
-            if ArtistHub.dialog != "" || SeriesHub.dialog != "" || Promotion.open || HomeDiscovery.dialog-open || Discovery.open || Organizer.mode != "" {
+            if ArtistHub.dialog != "" || SeriesHub.dialog != "" || Promotion.open || HomeDiscovery.dialog-open || Organizer.mode != "" {
                 if event.text == Key.F8 {root.toggle-privacy();}
                 else if event.text == Key.Escape {root.navigate-back();}
                 else if Organizer.mode=="confirm" && event.text==Key.Return && !event.repeat
@@ -2058,7 +2052,7 @@ export component Trial inherits Window {
         folder: root.private-mode ? "" : root.overview-open && root.area == 1 ? ArtistHub.title : root.indexed || root.area == 4 ? root.group-name : root.folder-name;
         direct-only: root.direct-only;
         people:root.people-visible;
-        hide-media: root.people-visible || (series-shelf.visible && SeriesHub.filter == "excluded");
+        hide-media: root.people-visible;
         media-busy: root.folder-saving || (series-shelf.visible && (root.series-loading || SeriesHub.saving));
         custom-title: series-shelf.visible && !SeriesHub.cross;
         scope(direct) => { root.direct-only = direct; root.browse(root.query,root.favorite,root.oldest,0); }
@@ -2567,12 +2561,12 @@ export component Trial inherits Window {
         open-marked(i) => {root.subset-position = i; root.open-at(root.marked-indices[i]);}
         clear-marks => {root.clear-selection(); keys.focus();}
         toggle-like => {root.asset-command(root.likes[root.info-index] ? "unlike" : "like",root.info-index);}
-        classification: root.allow-asset-edit && !root.safe-only && !root.private-mode && (!root.in-series || (SeriesHub.editable && SeriesHub.filter != "excluded")) && !root.post-mode && !root.series-loading && !root.loading;
+        classification: root.allow-asset-edit && !root.safe-only && !root.private-mode && (!root.in-series || SeriesHub.editable) && !root.post-mode && !root.series-loading && !root.loading;
         classify(op,id) => {
             if root.multi-info {
                 Classification.start(root.marked-indices,id);
             } else if root.reveal-info && root.facts-owner == root.info-index {
-                if op=="character-edit" {SeriesHub.revise(id);}
+                if op=="character-edit" {SeriesHub.classify-batch([],"edit:"+id);}
                 else {Classification.start([root.info-index],id);}
             }
         }
@@ -3118,7 +3112,6 @@ export component Trial inherits Window {
         privacy=>{root.toggle-privacy();}
     }
     if root.cleanup-page>0 && !root.private-mode && !root.drop-open: RecoveryPage {
-        videos:Recovery.videos(root.marked-indices,root.video-lengths)==root.marked-count ? root.marked-count : 0;
         page:root.cleanup-page; rail:sidebar.width; busy:root.cleanup-busy; safe-only:root.safe-only;
         expanded:root.maximized; writable:root.allow-asset-edit;
         back=>{root.navigate-back();}
@@ -3234,9 +3227,6 @@ export component Trial inherits Window {
     if !Classification.opened && (Promotion.open || Organizer.mode=="preview") && !root.private-mode: PromotionDialog {
         privacy=>{root.toggle-privacy();}
     }
-    if Discovery.open && !root.private-mode: DiscoveryDialog {
-        privacy=>{root.toggle-privacy();}
-    }
     if Organizer.mode!="" && Organizer.mode!="preview" && !root.private-mode: OrganizerDialog {
         privacy=>{root.toggle-privacy();}
     }
@@ -3246,7 +3236,7 @@ export component Trial inherits Window {
     }
     if SeriesHub.popover && !SeriesHub.pair-menu && !root.private-mode: SeriesMenu {
         finished=>{keys.focus();}
-        unfold=>{series-shelf.unfold();}
+        leave=>{root.step-series=root.series-id;Classification.run("close",-1);root.continue-step();}
         privacy=>{root.toggle-privacy();}
     }
     if SeriesHub.dialog != "" && !SeriesHub.popover && !root.private-mode: SeriesDialog {

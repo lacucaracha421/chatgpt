@@ -4,7 +4,7 @@ use super::MemoEditor;
 use crate::library::{
     character_groups::GroupDraft,
     character_hub::Series,
-    character_workflow::{ManualCharacterRequest, SeriesAssetExclusionRequest},
+    character_workflow::ManualCharacterRequest,
     characters::{CharacterSettingsDraft, Error, Result, Target, TargetDraft},
     Library,
 };
@@ -117,7 +117,7 @@ fn apply(lib: &Library, op: &str, series: &str, id: &str, value: &str) -> Result
         })?;
         return Ok("시리즈 등록 완료".into());
     }
-    let mut current = registered.ok_or(Error::Stale)?;
+    registered.ok_or(Error::Stale)?;
     let status = match op {
         "unregister-preview" | "unregister" => {
             let preview = lib.character_series_unregister_preview(series)?;
@@ -125,7 +125,7 @@ fn apply(lib: &Library, op: &str, series: &str, id: &str, value: &str) -> Result
                 return Err(Error::Invalid(if !preview.collisions.is_empty() {
                     "상위 시리즈에 같은 이름의 캐릭터나 그룹이 있습니다. 먼저 이름을 변경하십시오."
                 } else {
-                    "이동할 상위 시리즈가 없습니다. 캐릭터와 미등록 이미지를 먼저 옮기십시오."
+                    "이동할 상위 시리즈가 없습니다. 캐릭터와 기타 이미지를 먼저 옮기십시오."
                 }));
             }
             let mut summary = format!(
@@ -134,7 +134,7 @@ fn apply(lib: &Library, op: &str, series: &str, id: &str, value: &str) -> Result
             );
             if let Some(destination) = preview.destination_name {
                 summary.push_str(&format!(
-                    "\n「{}」로 캐릭터 {}명, 그룹 {}개, 미등록 이미지 {}장을 옮깁니다.",
+                    "\n「{}」로 캐릭터 {}명, 그룹 {}개, 기타 이미지 {}장을 옮깁니다.",
                     destination,
                     preview.character_count,
                     preview.group_count,
@@ -149,15 +149,6 @@ fn apply(lib: &Library, op: &str, series: &str, id: &str, value: &str) -> Result
             }
             lib.unregister_character_series(series)?;
             "시리즈 등록 해제 완료"
-        }
-        "auto-on" | "auto-off" | "hero" => {
-            if op == "hero" {
-                current.hero_asset_id = optional(value).map(str::to_owned);
-            } else {
-                current.auto_classify = op == "auto-on";
-            }
-            lib.save_character_series(current)?;
-            "시리즈 설정 저장 완료"
         }
         "reference-new-preview" | "reference-new" => {
             return references::register(lib, series, id, op, value)
@@ -196,18 +187,6 @@ fn apply(lib: &Library, op: &str, series: &str, id: &str, value: &str) -> Result
                 lib.create_manual_character_in_group(request, id)?;
             }
             "선택한 이미지로 캐릭터 등록 완료"
-        }
-        "include" | "exclude" => {
-            lib.set_character_series_asset_excluded(SeriesAssetExclusionRequest {
-                series_id: series.into(),
-                asset_ids: selection(value)?,
-                excluded: op == "exclude",
-            })?;
-            "캐릭터 분류 범위 변경 완료"
-        }
-        "extras" => {
-            lib.ensure_character_extras(series, optional(id))?;
-            "미등록 추가 완료"
         }
         "group-order" => {
             lib.reorder_character_groups(series, &serde_json::from_str::<Vec<String>>(value)?)?;

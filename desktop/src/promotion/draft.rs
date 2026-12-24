@@ -52,7 +52,6 @@ impl Draft {
         let before = &value["before"];
         if initial && editing {
             ui.set_name(text(before, "displayName").into());
-            ui.set_description(text(before, "description").into());
             ui.set_recognize(before["enabled"] == true);
             self.group = text(before, "groupId").to_owned();
             self.regions = serde_json::from_value(before["regions"].clone())
@@ -308,7 +307,6 @@ impl Draft {
     fn entered(&self, ui: &Promotion) -> Value {
         json!([
             ui.get_name().trim(),
-            ui.get_description().as_str(),
             ui.get_recognize(),
             self.series,
             self.groups.get(ui.get_group_index() as usize),
@@ -361,7 +359,7 @@ impl Draft {
         let new_group = ui.get_new_group();
         Ok(
             json!({"seriesId":self.series,"targetId":self.source,"expectedFingerprint":self.fingerprint,"replaceFrom":self.replacement,
-            "before":before,"editId":self.edit_id,"clearedRegions":cleared,"enabled":ui.get_recognize(),"description":ui.get_description().as_str(),
+            "before":before,"editId":self.edit_id,"clearedRegions":cleared,"enabled":ui.get_recognize(),"description":text(before,"description"),
             "displayName":name.trim(),"assetIds":self.ids,"thumbnailAssetId":self.ids.get(ui.get_cover() as usize),
             "referenceAssetIds":refs,"regions":regions,"tag":(!self.tag.is_empty()).then_some(&self.tag),
             "groupId":(!group.is_empty() && new_group.is_empty()).then_some(group),"newGroup":new_group.as_str(),

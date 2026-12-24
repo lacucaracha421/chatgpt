@@ -41,7 +41,7 @@ Mira's gallery answers “show me Mira.” Game A answers “show me everything 
 
 1. In Assets, expand the registered folder in the left sidebar. Character groups appear as child rows alongside the real folder hierarchy. The sidebar's folder finder searches names in this combined list, including collapsed branches. With focus in the folder index, Ctrl+F opens the finder and Esc closes it.
 2. Select the series itself to browse its scope. The gallery already has a horizontal shelf above the grid. At the series level it can show group cards, ungrouped characters, series Extras and ordinary child folders. The shelf can also show proposals while organizing images.
-3. Select a group in the sidebar or shelf to open that group within the same series. Use **그룹 전체** for the group as a whole, or select a member or its Extras to narrow the grid. Use the character picker to find a person by name when assigning images.
+3. Select a group in the sidebar or shelf to open that group within the same series. Use **그룹 전체** for the group as a whole, or select a member or its Extras to narrow the grid. Use **분류 관리** to find a person by name when assigning images.
 
 Real folders and group rows share a visual style but support different actions. A real folder is a file drop destination and can be pinned as a folder. The group row supports group editing and ordering. Dropping a file onto a group row is not a way to establish game membership. A right-click on a group opens its group controls.
 
@@ -53,7 +53,6 @@ Real folders and group rows share a visual style but support different actions. 
 | Unorganized (미정리) | Items in scope with no membership or reference for this series. Nested series, blocked folders and series exclusions are left out of this work queue. |
 | Extras tab (기타) | A combined view of accepted Extras assignments from the series and all its groups, subject to scope and exclusions. It is not a single destination. |
 | Extras card inside Game A | Only Game A's own bucket. This is the clearest place to start a correction or promotion when more than one bucket exists. |
-| Excluded images (제외한 이미지) | In-scope images explicitly excluded from this series' classification workflow. They remain in the library. |
 | Review (확인) | Pending tag decisions and unresolved partial results. A pending tag can bring an image from outside the series subtree to review. |
 
 These counts do not form a partition. A picture of Mira and a second character in Game A counts once for each character and once for the group. A crossover can appear in two groups. An image filed only in the parent can contribute to All without contributing to any group. Visibility settings and active filters can further narrow results.
@@ -65,11 +64,11 @@ For precise membership, the Rust character gallery combines accepted links, asse
 | User intent | Current route and result |
 | --- | --- |
 | Save a picture for later | Import it into the library. An import without a folder, such as a direct Lite Clip save, has no game assignment. Filing it in the series brings it into that folder's scope. |
-| Track just one favourite from Game A | Create or use Game A as a group and add Mira to it. Select images and use **캐릭터** to assign Mira. The same images become reachable through Game A. A separate real folder for Mira is unnecessary. |
-| Know the game but want no named character | Create a group with **그룹 만들기** if needed. It may start with only Extras. In the character picker, check the destination path and choose **Other Games → Game B → 기타**. The picker can offer a bucket before it exists and create it on confirmation. |
+| Track just one favourite from Game A | Create or use Game A as a group and add Mira to it. Select images and use **분류 관리** to assign Mira. The same images become reachable through Game A. A separate real folder for Mira is unnecessary. |
+| Know the game but want no named character | Create a group with **그룹 만들기** if needed. It may start with only Extras. In **분류 관리**, check the destination path and choose **Other Games → Game B → 기타**. The window offers a bucket before it exists and creates it on assignment. |
 | Know only the broader series | Use **Other Games → 기타** to deliberately set the image aside at series level. Leave it in **미정리** if it still needs attention. |
 | Correct a series-level Extras assignment | Open the specific source bucket and use **옮기기** to choose the intended destination. Check the full path. A shortcut that sends an image to Extras derives its destination from the current context or source character. |
-| Remove an association without teaching a negative | Use **이 캐릭터에서 빼기**, **기타에서 빼기** or **연결 해제**. Removing a link preserves the asset. A wrong identification, a classification exclusion and an ordinary unlink carry different review meanings. |
+| Remove an association without teaching a negative | Use **이 캐릭터에서 빼기**, **기타에서 빼기** or **연결 해제**. Removing a link preserves the asset. A wrong identification and an ordinary unlink carry different review meanings. |
 
 ### Active classification
 
@@ -82,17 +81,17 @@ The [first-import policy](../../_tools/app/src-tauri/src/library/character_activ
 
 Automatic filing changes the classification link and records the initial folder. The original file stays in place. A virtual group is reached through its members. It is never the destination of a folder move.
 
-### Reading the assignment picker
+### Reading the assignment window
 
-The picker shows a path so that identically named characters and Extras buckets can be distinguished. Recommended and recent choices can appear separately. Groups with more than three named characters can fold their remaining choices under a heading. This rule belongs to the picker. It does not limit the sidebar.
+**분류 관리** is the only assignment window. It shows a path so that identically named characters and Extras buckets can be distinguished. Recommended and recent choices can appear separately.
 
-Use Ctrl+click to select multiple characters. Check for **폴더 이동** (move folder) when choosing a destination outside the current series. Assigning an image across series can change where it is filed. Reordering a group inside the same series only changes presentation.
+A choice applies at once and can be undone. To link several characters, use **추가** once for each. Assigning an image across series moves it to that series' folder, and undo returns it. Reordering a group inside the same series only changes presentation.
 
 **An important limit for crossover art.** Accepting a named character clears that image's Extras membership in the same series, even if the character belongs to a different group. This is a neutral removal. For example, an image filed in Game B's Extras can lose that route when Mira from Game A is accepted. The current model cannot promise an independent, lasting game label through Extras. This matters if a future design offers a direct game picker.
 
 ### From Extras to a named character
 
-Open a specific Extras bucket, select the relevant images and choose **캐릭터로**. Promotion creates a character, accepts the selected images, and removes them from Extras in one transaction. Other images stay in the bucket. A group bucket initially passes its group to the new character. A series bucket initially creates an ungrouped character.
+Open a specific Extras bucket, select the relevant images and create the character in **분류 관리**, or choose a suggested name above the grid. Promotion creates a character, accepts the selected images, and removes them from Extras in one transaction. Other images stay in the bucket. A group bucket initially passes its group to the new character. A series bucket initially creates an ungrouped character.
 
 The dialog also lets the user choose a different group. That change runs after creation. If creation fails, the original state is preserved. If only the group change fails, the character already exists and the app reports that outcome. Check its group before trying again.
 
@@ -101,7 +100,7 @@ Two separate rules use the number five.
 - **Suggestion.** An unlinked, non-ignored PixAI character tag scoring at least 0.85 on five distinct eligible images in the same bucket can produce a suggestion. The suggestion does not create a character.
 - **Recognition after promotion.** Five or more chosen references enable recognition for the new character. Fewer references produce a manual character. Promotion alone does not schedule a historical comparison. Refreshing older unorganized images is a separate action.
 
-Named characters can have descriptions, artwork, references and mappings to automatic tag names. The organizer supports new-character proposals, linking a proposal to an existing character, and confirming automatic decisions. A suggestion, an accepted assignment and a reference serve different purposes. A user can keep a small collection manual.
+Named characters can have artwork, references and mappings to automatic tag names. The organizer supports new-character proposals, linking a proposal to an existing character, and confirming automatic decisions. A suggestion, an accepted assignment and a reference serve different purposes. A user can keep a small collection manual.
 
 ### Structural changes
 
@@ -129,4 +128,4 @@ No sidebar threshold, ranking rule, automatic regrouping or new game entity has 
 
 The description above follows the Rust sidebar, series shelf, gallery queries, character picker and shared group and promotion rules. A read-only check on 2026-12-19 found nine groups under Other Games, including one with no named characters and another with one. The example names and arrangement are illustrative. This was a documentation review, not a fresh interaction test or a device sync check.
 
-Optional references for maintainers are the [sidebar](../../desktop/src/index_tree.rs), [series membership queries](../../desktop/src/library/series.rs), [assignment picker](../../desktop/src/asset_actions/picker.rs), [group rules](../../_tools/app/src-tauri/src/library/character_groups.rs), [Extras rules](../../_tools/app/src-tauri/src/library/character_extras.rs) and [tablet contract](mobile-character-contract.md).
+Optional references for maintainers are the [sidebar](../../desktop/src/index_tree.rs), [series membership queries](../../desktop/src/library/series.rs), [assignment window](../../desktop/src/asset_actions/classification.rs), [group rules](../../_tools/app/src-tauri/src/library/character_groups.rs), [Extras rules](../../_tools/app/src-tauri/src/library/character_extras.rs) and [tablet contract](mobile-character-contract.md).

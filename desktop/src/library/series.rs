@@ -1,8 +1,6 @@
 //! Read a registered series and its shelf without opening an editor. The same
 //! membership predicates drive the strip counts and the paged gallery.
-use super::{
-    gallery_eligibility, item_columns, local_root, open, read_item, Item, Query, CATALOG_ERROR,
-};
+use super::{item_columns, local_root, open, read_item, Item, Query, CATALOG_ERROR};
 use rusqlite::{Connection, OptionalExtension};
 use std::{
     collections::{HashMap, HashSet},
@@ -12,8 +10,6 @@ use std::{
 
 #[derive(Clone, Default)]
 pub struct Series {
-    pub hero: Option<Item>,
-    pub auto_classify: bool,
     pub entries: Vec<SeriesEntry>,
     pub folders: Vec<String>,
     pub all: i32,
@@ -425,26 +421,15 @@ fn load(
     classification: &SeriesSnapshot,
     mut preview: impl FnMut(Series),
 ) -> rusqlite::Result<Series> {
-    let (auto_classify, hero_id): (bool, Option<String>) = db.query_row(
-        "SELECT auto_classify,hero_asset_id FROM character_series WHERE classification_id=?1",
+    // Fails for a folder that is not a registered series.
+    db.query_row(
+        "SELECT 1 FROM character_series WHERE classification_id=?1",
         [id],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |_| Ok(()),
     )?;
-    let eligible = gallery_eligibility(safe_only);
     let columns = item_columns();
-    let hero = db
-        .query_row(
-            &format!("SELECT {columns} FROM assets asset WHERE asset.id=?1 AND {eligible}"),
-            [hero_id],
-            |row| read_item(root, row),
-        )
-        .optional()?;
     let eligible = super::listing_eligibility(safe_only);
-    let mut data = Series {
-        auto_classify,
-        hero,
-        ..Default::default()
-    };
+    let mut data = Series::default();
     // Match character_series_folders: linked character folders already have cards.
     data.folders = db
         .prepare(

@@ -144,7 +144,7 @@ fn choice_rows(
                     "count":t.usable_references().count(),"ready":t.ready});
             }
         }
-        rows.push(json!({"id":t.id,"name":if t.is_extras(){"미등록"}else{t.display_name.as_str()},
+        rows.push(json!({"id":t.id,"name":if t.is_extras(){"기타"}else{t.display_name.as_str()},
             "seriesId":s,"seriesName":title,"groupId":group.map(|g|&g.id),"groupName":group.map(|g|&g.name),
             "kind":t.role,"fingerprint":t.fingerprint,"blocked":protected,
             "matched":suggestions.get(&t.id).copied().unwrap_or(0),
@@ -156,7 +156,7 @@ fn choice_rows(
         for group in grouped.chain(std::iter::once(None)) {
             let id = group.map(|g| g.id.clone());
             if !extras.contains(&(key.clone(), id.clone())) {
-                rows.push(json!({"id":"","name":"미등록","seriesId":key,"seriesName":name,"groupId":id,
+                rows.push(json!({"id":"","name":"기타","seriesId":key,"seriesName":name,"groupId":id,
                     "groupName":group.map(|g|&g.name),"kind":"extras","fingerprint":"","matched":0,"blocked":false}));
             }
         }
@@ -386,7 +386,7 @@ impl MemoEditor {
         Some(items.into_iter().map(|v| (v.tag, v.asset_ids)).collect())
     }
 
-    /// Read-only list of 5+ image suggestions across all 미등록 buckets for Home.
+    /// Read-only list of 5+ image suggestions across all 기타 buckets for Home.
     pub fn home_extras_suggestions(reader: &rusqlite::Connection) -> Vec<HomeExtrasSuggestion> {
         Library::all_extras_suggestions_in(reader).unwrap_or_default()
     }

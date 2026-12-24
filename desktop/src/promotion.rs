@@ -122,8 +122,6 @@ impl Dialog {
         ui.set_new_group(Default::default());
         ui.set_group_input(Default::default());
         ui.set_name(Default::default());
-        ui.set_description(Default::default());
-        ui.set_description_input(Default::default());
         ui.set_recognize(true);
         ui.set_editing(false);
         ui.set_leaving(false);
@@ -522,18 +520,6 @@ impl Dialog {
         let tiles = ui.get_tiles();
         let idx = i as usize;
         match op {
-            "manage" if ui.get_editing() => {
-                if draft.unsaved(&ui) {
-                    ui.set_problem("변경 사항을 저장하거나 취소한 후 고급 관리를 여십시오.".into());
-                    return;
-                }
-                let hub = app.global::<crate::SeriesHub>();
-                let item = hub.get_target();
-                drop(draft);
-                self.clear(app);
-                hub.invoke_manage(item);
-                return;
-            }
             "zoom" => {
                 drop(draft);
                 self.zoom(app, idx);

@@ -179,7 +179,6 @@ impl State {
         ui.set_held(held.len() as i32);
         ui.set_deferred(self.held);
 
-        ui.set_ignored(cat.ignored.len() as i32);
         self.rows[0] = if self.held { held } else { ready };
         self.rows[1].clear();
         self.rows[2].clear();
@@ -196,14 +195,6 @@ impl State {
             ui.set_name(Default::default());
         }
         ui.set_picker(self.picker.clone().into());
-        if self.picker == "ignored" {
-            ui.set_options(model(
-                cat.ignored
-                    .iter()
-                    .map(|t| format!("{}  ·  {}", label(t), t).into())
-                    .collect(),
-            ));
-        }
         let Some(g) = groups.get(self.current) else {
             ui.set_groups(Default::default());
             ui.set_peers(Default::default());
@@ -582,7 +573,7 @@ impl Controller {
         let root = self.root.clone();
         self.background(
             app,
-            matches!(op, "register" | "ignore" | "restore"),
+            matches!(op, "register" | "ignore"),
             move || {
                 #[cfg(feature = "home-account")]
                 {
@@ -791,7 +782,7 @@ impl Controller {
         } else if op == "edit" {
             s.drafts.entry(c).or_default().name = Some(ui.get_name().to_string());
             return;
-        } else if matches!(op, "register" | "ignore" | "restore") {
+        } else if matches!(op, "register" | "ignore") {
             let data = if op == "register" {
                 if s.request.is_null() {
                     return;
@@ -807,22 +798,16 @@ impl Controller {
                 }
                 data["displayName"] = name.into();
                 data
-            } else if op == "ignore" {
+            } else {
                 let Some(group) = s.catalog.groups.get(c) else {
                     return;
                 };
                 json!({"tag":group.tag})
-            } else {
-                let Some(tag) = s.catalog.ignored.get(i) else {
-                    return;
-                };
-                json!({"tag":tag})
             };
             drop(s);
             ui.set_saving(true);
             let op = match op {
                 "ignore" => "ignore",
-                "restore" => "restore",
                 _ => "register",
             };
             self.query(app, op, data, move |owner, app, result| {
@@ -837,6 +822,8 @@ impl Controller {
                                 owner.state.borrow_mut().registered(v);
                                 owner.render(app);
                             } else {
+                                let list = app.global::<crate::Organizer>();
+                                list.set_ignored_count(list.get_ignored_count() + 1);
                                 owner.start(app);
                             }
                         }
@@ -930,7 +917,7 @@ impl Controller {
                         _ => d.recommended = !d.recommended,
                     }
                 }
-                "folders" | "targets" | "ignored" => s.picker = op.into(),
+                "folders" | "targets" => s.picker = op.into(),
                 "pick" => {
                     let dest = i.checked_sub(1).and_then(|n| s.options.get(n)).copied();
                     let target = s.picker == "targets";

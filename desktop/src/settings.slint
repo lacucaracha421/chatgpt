@@ -126,7 +126,7 @@ component PersonalDecisions inherits Rectangle {
     Hint {y:40px; text:root.history?"개인 분류로 적용한 항목 중 현재 되돌릴 수 있는 기록만 표시":
         root.artist?"그림체와 태그가 비슷한 작가 · 75점 이상 개별 확인":
         root.folder?"상위 폴더에서 하위 작품으로 이동 · 95점 이상 자동 분류":
-        "캐릭터 미지정 및 자동 미등록 이미지 · 50점 이상 자동 분류";}
+        "캐릭터 미지정 및 자동 기타 이미지 · 50점 이상 자동 분류";}
     if Automation.decision-total==0: Rectangle {
         y:80px; height:parent.height - self.y;
         Heading {y:0px;label:"분석 환경";}
