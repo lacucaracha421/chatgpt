@@ -1,6 +1,6 @@
 # Server tests on Windows
 
-The Cloud API is developed and tested on Windows. Production still runs on Linux, and `posix_catalog.py` and `posix_encoder.py` run only there. [A GitHub run](../../../.github/workflows/server-tests.yml) covers them: it tests the server on Linux whenever a push to `main` changes the server or its shared fixtures, and GitHub reports a failure to the person who pushed. A deployment from work that is not pushed yet still needs the Linux stage check. [requirements-test.txt](../requirements-test.txt) lists the packages that run needs. Use a prepared Windows Python environment and a local volume that supports hard links and byte-range locking. Catalog writers take shared locks. Cleanup takes an exclusive lock and retains files in use for a later pass. Run tests against disposable fixtures.
+The Cloud API is developed and tested on Windows. Production still runs on Linux, and `posix_catalog.py` and `posix_encoder.py` run only there. Check them on the Linux stage before a deployment. [A GitHub run](../../../.github/workflows/server-tests.yml) can test the server on Linux too, but only when started by hand, and a billing lock on the account stopped it on 2026-12-25. [requirements-test.txt](../requirements-test.txt) lists the packages that run needs. Use a prepared Windows Python environment and a local volume that supports hard links and byte-range locking. Catalog writers take shared locks. Cleanup takes an exclusive lock and retains files in use for a later pass. Run tests against disposable fixtures.
 
 From the repository root in PowerShell 7.2 or later, run
 
@@ -9,6 +9,18 @@ pwsh -NoProfile -File scripts/check-project.ps1 -Suite server
 ```
 
 The runner uses `server/lakomics-api/.venv/Scripts/python.exe` unless `SERVER_PYTHON` is set. It runs `tests.parallel`, which spreads the test files over four processes and lists the slowest files. For a focused check in `server/lakomics-api` use `.\.venv\Scripts\python.exe -X utf8 -B -m unittest tests.test_catalog_auto_prune`, or `-m tests.parallel` followed by several modules (`-j 2` lowers the load).
+
+## Automatic run after a commit
+
+A commit that changes the server or its shared fixtures starts the whole suite in the background at low priority. It tests an export of the commit, so unfinished edits do not matter. A failure shows a Windows notification, and the next commit prints it again. The result and log are `last.json` and `log.txt` in `.git/server-tests/`. Install the hook once per clone from the repository root:
+
+```powershell
+server/lakomics-api/.venv/Scripts/python.exe -X utf8 scripts/server_tests_after_commit.py install
+```
+
+Delete `.git/hooks/post-commit` to turn it off.
+
+## Test setup
 
 `tests/__init__.py` turns off SQLite's disk sync for the throwaway databases. Locks, journals and WAL stay as shipped.
 

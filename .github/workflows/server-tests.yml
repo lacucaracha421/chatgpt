@@ -1,15 +1,8 @@
 name: Server tests
 
+# Manual only: the account's billing lock stops GitHub from starting jobs
+# (2026-12-25). scripts/server_tests_after_commit.py runs the tests locally.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "server/lakomics-api/**"
-      - "tests/fixtures/**"
-      - "_tools/app/src-tauri/src/library/fixtures/**"
-      - "_tools/app/src-tauri/src/library/folder_appearance.rs"
-      - "_tools/app/src/collections/avLimits.json"
-      - ".github/workflows/server-tests.yml"
   workflow_dispatch:
 
 permissions:
