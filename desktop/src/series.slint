@@ -518,6 +518,9 @@ export component SeriesShelf inherits Rectangle {
     init => { load(); }
     private property <bool> listing: SeriesHub.directory;
     changed listing => { if !listing { load(); } }
+    // The first listing can finish behind Home, where load() asks for nothing.
+    private property <bool> shown: self.visible;
+    changed shown => { if shown { load(); } }
     changed range => { load(); }
     changed shelf-scope => { SeriesHub.fold(); suggestion-scroll = 0px; scroll = 0px; cursor = 0; drag.cancel(); }
     changed effective-rows => { scroll = clamp(scroll, 0px, limit); drag.cancel(); }
