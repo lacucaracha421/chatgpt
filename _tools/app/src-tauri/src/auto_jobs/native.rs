@@ -1,7 +1,7 @@
 //! PC job controls. The shared reservation owns all lifecycle and history
 //! updates, including completions delegated to the long-lived character worker.
 use super::*;
-use crate::library::MemoEditor;
+use crate::library::{collection_updates::CollectionUpdateStatus, MemoEditor};
 use std::{
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
@@ -24,6 +24,25 @@ fn attempt<T>(result: Result<T, LibraryError>) -> Result<Option<T>, ()> {
     }
 }
 
+/// Run short batches until nothing is due or the provider asks for a wait.
+/// A batch that leaves as much work as before ends the pass.
+fn batches(
+    mut left: u64,
+    pause: std::time::Duration,
+    mut run: impl FnMut() -> Option<CollectionUpdateStatus>,
+) {
+    while left > 0 {
+        let Some(status) = run() else { return };
+        if status.busy || status.retry_at.is_some() || status.remaining >= left {
+            return;
+        }
+        left = status.remaining;
+        if left > 0 {
+            std::thread::sleep(pause);
+        }
+    }
+}
+
 impl MemoEditor {
     /// The webview window requests the same two steps hourly. Both do nothing
     /// when today's backup exists and no Trash item has passed its retention.
@@ -42,6 +61,36 @@ impl MemoEditor {
             },
             deleted: trash.ok().flatten().map_or(0, |r| r.deleted_count),
         }
+    }
+
+    /// Daily new-volume checks for works linked to MangaDex. The server checks
+    /// Kakao and the wishlist. Each work keeps its own next check time, so an
+    /// hourly call only asks about the works that are due.
+    pub fn pc_release_checks(&self) {
+        const PROVIDER: &str = "mangadex";
+        let library = self.pc_library();
+        if library.server_release_checks_enabled(PROVIDER) {
+            return;
+        }
+        let Ok(status) = library.local_collection_update_status(PROVIDER) else {
+            return;
+        };
+        let waiting = status
+            .retry_at
+            .as_deref()
+            .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+            .is_some_and(|at| at > chrono::Utc::now());
+        if waiting {
+            return;
+        }
+        batches(status.remaining, std::time::Duration::from_secs(1), || {
+            if crate::workload::is_restricted() {
+                return None;
+            }
+            library
+                .run_collection_updates(PROVIDER, Ok(String::new()))
+                .ok()
+        });
     }
 
     /// Weekly game metadata, for a window that has been inactive. The cache
@@ -302,5 +351,38 @@ impl MemoEditor {
                 Err(message)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn left(remaining: u64) -> CollectionUpdateStatus {
+        CollectionUpdateStatus {
+            remaining,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn release_batches_end_when_done_cooling_down_or_stuck() {
+        let count = |start, results: Vec<CollectionUpdateStatus>| {
+            let mut results = results.into_iter();
+            let mut calls = 0;
+            batches(start, Default::default(), || {
+                calls += 1;
+                results.next()
+            });
+            calls
+        };
+        assert_eq!(count(0, vec![left(0)]), 0);
+        assert_eq!(count(20, vec![left(12), left(4), left(0), left(0)]), 3);
+        assert_eq!(count(20, vec![left(20), left(12)]), 1);
+        let cooling = CollectionUpdateStatus {
+            retry_at: Some("2026-12-25T00:00:00Z".into()),
+            ..left(12)
+        };
+        assert_eq!(count(20, vec![cooling, left(4)]), 1);
     }
 }

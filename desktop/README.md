@@ -1360,6 +1360,9 @@ creator fields changed while the form was open, reopen it before saving.
   An editable session prepares pending videos one at a time when idle.
   Existing failures still require 다시 시도. Choose 미리보기 준비 to request
   a specific pending clip. Read-only sessions do not start automatic jobs.
+  An editable session with a sync connection also checks hourly for new
+  volumes of works linked to MangaDex. Each work is checked once a day.
+  The server checks Kakao.
   With 유휴 시간에 에셋 정리 enabled, leave Home or Assets open and switch
   away from the window for two minutes. The PC checks the original desktop
   inbox using its saved folder and performance profile (five minutes on

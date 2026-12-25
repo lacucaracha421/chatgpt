@@ -309,6 +309,7 @@ fn upkeep(app: &Trial, state: &Rc<Session>) {
     let root = state.root.clone();
     let owner = (state.writer)().or_else(|| state.jobs.owner.borrow().clone());
     let still_idle = own.idle.clone();
+    let shared = owner.clone();
     let (tx, rx) = futures_channel::oneshot::channel();
     std::thread::spawn(move || {
         let result = editor(Some(root), owner).ok().map(|writer| {
@@ -321,7 +322,13 @@ fn upkeep(app: &Trial, state: &Rc<Session>) {
             }
             done
         });
+        let checked = result.as_ref().is_some_and(Option::is_some);
         let _ = tx.send(result);
+        // Minutes of network waits. Only the editor that stays open does this,
+        // so the pass never keeps the library from another one.
+        if let Some(writer) = shared.filter(|_| checked) {
+            writer.inner.pc_release_checks();
+        }
     });
     let weak = app.as_weak();
     let state = state.clone();
