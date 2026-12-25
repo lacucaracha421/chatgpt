@@ -402,12 +402,11 @@ const marks = window.marks = {}, mark_ = n => { marks[n] = Math.round(performanc
 // Card face directions. The old faces stay up until the whole new set is ready.
 const FACES = { now: (c, im, k) => CardPrint.compose(c, im, k), ...window.CardFaces }; let facing = 0;
 async function reface(name) {
-  if (!FACES[name]) name = 'mixed'; const turn = ++facing, next = {}; for (const b of $('face').children) b.setAttribute('aria-pressed', b.dataset.face === name);
+  if (!FACES[name]) name = 'mixed'; const turn = ++facing, next = {};
   for (const d of TIERS.flatMap(t => POOL[t])) { const c = FACES[name](d, images, 1.5); next[d.id] = Object.fromEntries(['bg', 'frame', 'subject', 'front', 'mask'].map(k => [k, c[k] ? R.texture(c[k]) : null])); await new Promise(r => setTimeout(r)); if (turn !== facing) return wipe(next); }
   const old = faces; faces = next; wipe(old); if (frozen) draw();
 }
 const wipe = set => { for (const f of Object.values(set)) for (const t of Object.values(f)) if (t) R.gl.deleteTexture(t.tex || t); };
-$('face').onclick = e => { const b = e.target.closest('button'); if (b && R) reface(b.dataset.face); };
 window.showFace = reface;
 async function start() {
   const deck = TIERS.flatMap(t => POOL[t]), names = [...new Set([...deck.flatMap(c => [c.art, c.cut]), ...['scene', 'back', 'hero', 'left', 'right'].map(k => COVER[k])])].filter(Boolean);

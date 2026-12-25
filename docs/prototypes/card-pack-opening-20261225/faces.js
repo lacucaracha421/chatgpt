@@ -210,10 +210,9 @@ const ink = {
     shade(o.front, 540, 800, .86, '58,28,2'); o.front.fillStyle = 'rgba(58,28,2,.86)'; o.front.fillRect(0, 800, W, 80); fill([[o.front, '#fff4d6'], [o.mask, 'rgb(150,210,90)']], c.name, [70, 672, W - 140, 130], { max: 1.2, align: .5, base: .5 }); meta(o, c, 50, 834, 420, 'rgba(255,244,214,.9)'); text(o, 'LR', W - 48, 836, F(900, 46), '#fff4d6', { align: 'right', m: LEAF });
   },
 };
-const named = pick => { const by = Object.fromEntries(Object.entries({ latin: TYPES.latin, ...KOREAN }).map(([k, t]) => [k, set(lettering, t)])); return (c, im, k) => by[c.en ? 'latin' : pick(c)](c, im, k); };
 const set = (by, type = HANGUL) => (c, im, k) => { TYPE = type.latin && !c.en ? TYPES.serif : type; const o = layers(k); by[c.tier](c, im, k, o); return done(o); };
+const named = Object.fromEntries(Object.entries({ latin: TYPES.latin, ...KOREAN }).map(([k, t]) => [k, set(lettering, t)]));
 return { type: set(lettering), serif: set(lettering, TYPES.serif), latin: set(lettering, TYPES.latin),
-  mixed: named(c => BY_TIER[c.tier]), partial: named(() => 'partial'), gasoek: named(() => 'gasoek'), goje: named(() => 'goje'),
-  hangul: (family, weight = 400, tall = 1.3, track = 0) => set(lettering, { font: `${weight} 200px "${family}"`, track: `${track}px`, word: c => c.name, tall }),
+  mixed: (c, im, k) => named[c.en ? 'latin' : BY_TIER[c.tier]](c, im, k),
   quiet: set(lettering, TYPES.quiet), frame: set(frame), ink: set(ink) };
 })();

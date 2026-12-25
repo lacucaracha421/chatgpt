@@ -2,7 +2,7 @@
 @font-face{font-family:"Noto Sans KR";src:url(../../../_tools/app/src/styles/fonts/NotoSansKR-700-korean.woff2) format("woff2");font-weight:700}
 @font-face{font-family:Anton;src:url(../../../_tools/app/src/styles/fonts/Anton-Regular.ttf)}
 @font-face{font-family:Cinzel;src:url(../../../_tools/app/src/styles/fonts/CinzelVariable.ttf);font-weight:400 900}
-/* Candidates for Korean-only names, loaded from the web while the choice is open. */
+/* Korean-only names. From the web: Partial Sans KR may not be redistributed, so no copy lives here. */
 @font-face{font-family:"Partial Sans KR";src:url(https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2307-1@1.1/PartialSansKR-Regular.woff2) format("woff2")}
 @font-face{font-family:"Gasoek One";src:url(https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/gasoekone/GasoekOne-Regular.ttf)}
 @font-face{font-family:"Baekrokdang Goje";src:url(https://cdn.jsdelivr.net/gh/Project-Noonnu/2612021131@baekrokdanggojae-regular/baekrokdanggojae-regular/BaekrokdangGojae-Regular.woff2) format("woff2")}
@@ -39,8 +39,6 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-acti
 #done{position:absolute;left:0;right:0;bottom:78px;margin:0;text-align:center;font-size:18px;opacity:0;transition:opacity .3s;pointer-events:none;text-shadow:0 1px 8px #000}
 #done.on{opacity:1}
 #trial{position:absolute;right:16px;top:14px;color:var(--soft);font-size:13px;display:flex;align-items:center;gap:8px}
-#face{position:absolute;left:16px;top:14px}
-@media(max-width:640px){#face{left:50%;transform:translateX(-50%);white-space:nowrap}#face button{padding:0 9px}#trial{top:58px}}
 #trial select{height:32px;font-size:13px;padding:0 8px}
 #spots{position:absolute;inset:0;pointer-events:none}
 #spots button{position:absolute;padding:0;background:none;border-radius:8px;pointer-events:auto;display:block}

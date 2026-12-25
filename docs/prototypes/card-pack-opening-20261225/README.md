@@ -40,7 +40,11 @@ A script that sets `window.REAL = { cards, pack }` and `window.ART` (name to dat
 - B frame (`frame`): the window opens tier by tier until the figure steps out of it.
 - C ink (`ink`): one ink, tinted inks, full colour with a spot plate, foil, gold on black, engraved gold.
 
-The lettering direction was picked. A card with `en` sets it in Anton with the Korean name in reading size; `en` comes from the linked tag without its brackets. Korean-only names use one of three candidate fonts, switched in the top left or with `?face=`: `partial` (Partial Sans KR), `gasoek` (Gasoek One), `goje` (Baekrokdang Goje) or `mixed`, which gives each tier its own (N, R Gasoek; SR, SSR, LR Partial; UR Goje). They load from the web until one is chosen, with Noto Serif KR standing in offline. Partial Sans KR must not be redistributed, so its file stays out of the repository. `?face=type`, `serif`, `latin`, `quiet`, `frame`, `ink` and `now` still open the earlier faces, and `CardFaces.hangul(family)` tries any loaded font.
+The lettering direction was picked. A card with `en` sets it in Anton with the Korean name in reading size; `en` comes from the linked tag without its brackets. Korean-only names take a font per tier (user, 2026-12-25): Gasoek One for N and R, Partial Sans KR for SR, SSR and LR, Baekrokdang Goje slightly thickened for UR. The mockup loads them from the web, with Noto Serif KR standing in offline.
+
+Font terms, read on 2026-12-25: Gasoek One and Baekrokdang Goje are under the SIL Open Font License, so the app can bundle them with their licence text. Partial Sans KR allows every commercial use and, per noonnu's summary, embedding in programs, but not redistributing the font file. Keep that file out of this public repository. Whether an installer may carry it is not stated.
+
+`?face=type`, `serif`, `latin`, `quiet`, `frame`, `ink` and `now` still open the earlier faces.
 
 ## Files
 
