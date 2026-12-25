@@ -77,6 +77,21 @@ fn daily_batches_update_unwatched_works_and_resume_without_rechecking() {
     assert!(library.list_release_inbox().unwrap().is_empty());
 }
 #[test]
+fn a_work_the_provider_does_not_list_is_never_due() {
+    let (_temp, library) = library();
+    binding(&library, "unlinked_m", "mangadex");
+    binding(&library, "m", "mangadex");
+    let mut asked = Vec::new();
+    let status = library
+        .run_collection_updates_with("mangadex", |id| {
+            asked.push(id.to_owned());
+            synced(&library, id, "mangadex")
+        })
+        .unwrap();
+    assert_eq!(asked, ["m"]);
+    assert_eq!((status.failed, status.remaining), (0, 0));
+}
+#[test]
 fn rate_limit_cools_down_one_provider_and_other_provider_can_continue() {
     let (_temp, library) = library();
     binding(&library, "m", "mangadex");

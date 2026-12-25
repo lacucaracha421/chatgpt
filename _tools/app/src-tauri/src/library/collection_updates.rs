@@ -71,13 +71,15 @@ fn worker_event_count(
         )?)
     }
 }
+/// Works to check now. An `unlinked_` id marks a work the provider does not
+/// list, such as one with no published volumes, so there is nothing to ask.
 fn due(
     connection: &rusqlite::Connection,
     provider: &str,
     now: &str,
     force: bool,
 ) -> Result<Vec<String>, LibraryError> {
-    let mut statement=connection.prepare("SELECT b.collection_id FROM collection_external_bindings b JOIN collections c ON c.id=b.collection_id LEFT JOIN collection_update_attempts a ON a.collection_id=b.collection_id AND a.provider=b.provider WHERE c.type='manga' AND b.provider=?1 AND (?3 OR b.last_synced_at IS NULL OR julianday(b.last_synced_at) IS NULL OR julianday(b.last_synced_at)<=julianday(?2)-1) AND (a.retry_at IS NULL OR julianday(a.retry_at)<=julianday(?2)) ORDER BY COALESCE(b.last_synced_at,''),b.collection_id")?;
+    let mut statement=connection.prepare("SELECT b.collection_id FROM collection_external_bindings b JOIN collections c ON c.id=b.collection_id LEFT JOIN collection_update_attempts a ON a.collection_id=b.collection_id AND a.provider=b.provider WHERE c.type='manga' AND b.provider=?1 AND b.external_id NOT GLOB 'unlinked_*' AND (?3 OR b.last_synced_at IS NULL OR julianday(b.last_synced_at) IS NULL OR julianday(b.last_synced_at)<=julianday(?2)-1) AND (a.retry_at IS NULL OR julianday(a.retry_at)<=julianday(?2)) ORDER BY COALESCE(b.last_synced_at,''),b.collection_id")?;
     let rows = statement
         .query_map(params![provider, now, force], |row| row.get(0))?
         .collect::<Result<Vec<_>, _>>()?;
