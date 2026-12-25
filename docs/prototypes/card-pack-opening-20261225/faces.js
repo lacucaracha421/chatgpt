@@ -36,18 +36,39 @@ const LEAF = 'rgb(40,176,120)', METAL = 'rgb(60,176,255)', FOIL = 'rgb(255,170,1
 const code = c => `${c.set}-${c.no}`, up = c => c.tier.toUpperCase();
 const rgb = v => { const x = document.createElement('canvas').getContext('2d'); x.fillStyle = v; x.fillRect(0, 0, 1, 1); return x.getImageData(0, 0, 1, 1).data; };
 
+// How the big lettering is set. `word` picks what it says, `tone` how loud it is.
+const HANGUL = { font: '900 200px Pretendard', track: '-6px', word: c => c.name };
+const TYPES = {
+  gothic: HANGUL,
+  serif: { font: '900 200px "Noto Serif KR"', track: '-14px', word: c => c.name, tall: 1.9, serif: true },
+  latin: { font: '400 200px Anton', track: '0px', word: c => (c.en || c.name).toUpperCase(), latin: true, tall: 1.5, serif: true },
+  quiet: { ...HANGUL, quiet: true },
+};
+let TYPE = HANGUL;
+const small = (w, s) => TYPE.serif ? `900 ${s}px "Noto Serif KR"` : F(w, s);   // the name in reading size
+
 // Letters stretched to fill a box by their real ink bounds. `max` limits the distortion.
 function fill(xs, s, [l, t, w, h], { max = 1.5, line = 0, align = 0, base = 1 } = {}) {
-  const m = xs[0][0]; m.save(); m.font = F(900, 200); m.letterSpacing = '-6px'; m.textAlign = 'left'; const b = m.measureText(s), bw = b.actualBoundingBoxLeft + b.actualBoundingBoxRight, bh = b.actualBoundingBoxAscent + b.actualBoundingBoxDescent; m.restore();
+  const m = xs[0][0]; m.save(); m.font = TYPE.font; m.letterSpacing = TYPE.track; m.textAlign = 'left'; const b = m.measureText(s), bw = b.actualBoundingBoxLeft + b.actualBoundingBoxRight, bh = b.actualBoundingBoxAscent + b.actualBoundingBoxDescent; m.restore();
   let sx = w / bw, sy = h / bh; if (sy > sx * max) sy = sx * max; if (sx > sy * 1.12) sx = sy * 1.12;
   const x0 = l + (w - bw * sx) * align, y0 = t + (h - bh * sy) * base;
-  for (const [x, style] of xs) { x.save(); x.font = F(900, 200); x.letterSpacing = '-6px'; x.textAlign = 'left'; x.translate(x0 + b.actualBoundingBoxLeft * sx, y0 + b.actualBoundingBoxAscent * sy); x.scale(sx, sy); if (line) { x.strokeStyle = style; x.lineWidth = line / Math.sqrt(sx * sy); x.lineJoin = 'round'; x.strokeText(s, 0, 0); } else { x.fillStyle = style; x.fillText(s, 0, 0); } x.restore(); }
+  if (line) {                                // outer contour only: variable fonts overlap their strokes inside
+    for (const [x, style] of xs) {
+      const c = document.createElement('canvas'), q = c.getContext('2d'), z = 1.5; c.width = Math.ceil((bw * sx + line * 4) * z); c.height = Math.ceil((bh * sy + line * 4) * z); q.scale(z, z); q.translate(line * 2 + b.actualBoundingBoxLeft * sx, line * 2 + b.actualBoundingBoxAscent * sy); q.scale(sx, sy);
+      q.font = TYPE.font; q.letterSpacing = TYPE.track; q.strokeStyle = style; q.fillStyle = '#000'; q.lineJoin = 'round'; q.lineWidth = line * 2 / Math.sqrt(sx * sy); q.strokeText(s, 0, 0); q.globalCompositeOperation = 'destination-out'; q.fillText(s, 0, 0); x.drawImage(c, x0 - line * 2, y0 - line * 2, c.width / z, c.height / z);
+    }
+    return [x0, y0, bw * sx, bh * sy];
+  }
+  for (const [x, style] of xs) { x.save(); x.font = TYPE.font; x.letterSpacing = TYPE.track; x.textAlign = 'left'; x.translate(x0 + b.actualBoundingBoxLeft * sx, y0 + b.actualBoundingBoxAscent * sy); x.scale(sx, sy); x.fillStyle = style; x.fillText(s, 0, 0); x.restore(); }
   return [x0, y0, bw * sx, bh * sy];
 }
 // One character per row, filling a column.
 function column(xs, s, [l, t, w, h], opt = {}) { const list = Array.from(s.replace(/\s/g, '')), gap = 12, each = Math.min((h - gap * (list.length - 1)) / list.length, w * 1.5); list.forEach((ch, i) => fill(xs, ch, [l, t + i * (each + gap), w, each], { max: 1.6, align: .5, base: 0, ...opt })); return list.length * (each + gap) - gap; }
 // The name repeated down the card like a wall of posters.
-function wall(xs, s, from, to, { line = 0, gap = 14, rows = 4 } = {}) { const h = (to - from - gap * (rows - 1)) / rows; for (let i = 0; i < rows; i++) fill(xs, s, [16, from + i * (h + gap), W - 32, h], { max: 1.7, line, base: 0 }); }
+function wall(xs, s, from, to, { line = 0, gap = 14, rows = 4 } = {}) {
+  if (TYPE.latin || TYPE.tall > 1.6) { const m = xs[0][0]; m.save(); m.font = TYPE.font; m.letterSpacing = TYPE.track; const b = m.measureText(s); m.restore(); const h = (W - 32) * (b.actualBoundingBoxAscent + b.actualBoundingBoxDescent) / (b.actualBoundingBoxLeft + b.actualBoundingBoxRight) * 1.3; rows = Math.max(2, Math.min(7, Math.round((to - from + gap) / (h + gap)))); }
+  const h = (to - from - gap * (rows - 1)) / rows; for (let i = 0; i < rows; i++) fill(xs, s, [16, from + i * (h + gap), W - 32, h], { max: 2.2, line, base: 0 });
+}
 const lines = s => s.includes(' ') ? s.split(' ') : [s];
 // Reprint the picture in two inks. `keep(x, y)` gives the share of original colour left.
 function inks(x, k, dark, light, { gain = 1.15, keep, mid } = {}) {
@@ -68,40 +89,43 @@ const meta = (o, c, x, y, w, ink, align = 'left') => text(o, [c.series, `Lv.${c.
 // A. Lettering. The name grows with the tier until it is the scenery the figure stands in.
 const lettering = {
   n(c, im, k, o) {
-    const p = 56; cover(o.bg, im[c.art], p - 10, p - 10, W - p * 2 + 20, 560, .05); stock(o, [p, p, W - p * 2, 540], 3, PAPER, 'rgb(0,128,0)');
-    text(o, c.name, p - 3, 706, F(800, 78), INK, { track: -3, fit: 430 }); text(o, 'N', W - p, 706, F(500, 62), 'rgba(23,22,26,.45)', { align: 'right' }); meta(o, c, p, 812, W - p * 2, 'rgba(23,22,26,.6)');
+    const p = 56, big = TYPE.word(c); cover(o.bg, im[c.art], p - 10, p - 10, W - p * 2 + 20, 560, .05); stock(o, [p, p, W - p * 2, 540], 3, PAPER, 'rgb(0,128,0)');
+    text(o, big, p - 3, 706, TYPE.font.replace('200px', TYPE.latin ? '84px' : '78px'), TYPE.quiet ? 'rgba(23,22,26,.72)' : INK, { track: TYPE.latin ? 0 : -3, fit: 430 }); text(o, 'N', W - p, 706, F(500, 62), 'rgba(23,22,26,.45)', { align: 'right' });
+    if (TYPE.latin) text(o, c.name, p, 758, small(600, 27), INK); meta(o, c, p, 812, W - p * 2, 'rgba(23,22,26,.6)');
   },
   r(c, im, k, o) {
-    const s = 158; cover(o.bg, im[c.art], s - 12, -10, W - s + 22, H + 20, .05); o.frame.fillStyle = SILVER; o.frame.fillRect(0, 0, s, H); o.mask.fillStyle = 'rgb(30,128,235)'; o.mask.fillRect(0, 0, s, H);
-    shade(o.front, 760, H, .7); o.front.clearRect(0, 760, s, 120); column([[o.front, INK], [o.mask, 'rgb(0,60,0)']], c.name, [24, 28, s - 48, 640], { max: 1.35 }); text(o, 'R', s / 2, 850, F(900, 84), INK, { align: 'center' });
+    const s = 158, ink = TYPE.quiet ? '#7d828b' : INK, xs = [[o.front, ink], [o.mask, TYPE.quiet ? 'rgb(30,60,235)' : 'rgb(0,60,0)']]; cover(o.bg, im[c.art], s - 12, -10, W - s + 22, H + 20, .05); o.frame.fillStyle = SILVER; o.frame.fillRect(0, 0, s, H); o.mask.fillStyle = 'rgb(30,128,235)'; o.mask.fillRect(0, 0, s, H);
+    shade(o.front, 700, H, .78); o.front.clearRect(0, 700, s, 180);
+    if (TYPE.latin) { for (const [x, f] of xs) { x.save(); x.translate(s, 28); x.rotate(Math.PI / 2); fill([[x, f]], TYPE.word(c), [0, 26, 690, s - 52], { max: 1.4, base: .5 }); x.restore(); } } else column(xs, TYPE.word(c), [24, 28, s - 48, 640], { max: 1.35 });
+    text(o, 'R', s / 2, 850, F(900, 84), INK, { align: 'center' }); if (TYPE.word(c) !== c.name || TYPE.quiet) text(o, c.name, W - 28, 812, small(800, 34), '#fff', { align: 'right' });
     text(o, `${c.series}   Lv.${c.level}   ${c.first}`, W - 28, 846, F(600, 21), '#fff', { align: 'right' });
   },
   sr(c, im, k, o) {
-    const y = 640, col = hsl(c.tint, 48, .95); cover(o.bg, im[c.art], 0, 0, W, y + 20, .04); foil(o, 190, 60); o.frame.fillStyle = col; o.frame.fillRect(0, y, W, H - y); o.mask.fillStyle = 'rgb(215,128,160)'; o.mask.fillRect(0, y, W, H - y);
-    fill([[o.front, '#fff'], [o.mask, 'rgb(60,200,0)']], c.name, [24, y - 52, W - 48, 218], { max: 1.55 });
-    text(o, 'SR', W - 28, 852, F(900, 54), '#fff', { align: 'right', track: -1 }); meta(o, c, 28, 846, 430, 'rgba(255,255,255,.86)');
+    const y = 640, col = hsl(c.tint, 48, .95), quiet = TYPE.quiet; cover(o.bg, im[c.art], 0, 0, W, y + 20, .04); foil(o, 190, 60); o.frame.fillStyle = col; o.frame.fillRect(0, y, W, H - y); o.mask.fillStyle = 'rgb(215,128,160)'; o.mask.fillRect(0, y, W, H - y);
+    fill([[o.front, quiet ? hsl(c.tint, 38, .95) : '#fff'], [o.mask, 'rgb(60,200,0)']], TYPE.word(c), quiet ? [24, y + 18, W - 48, 150] : TYPE.latin ? [24, y - 64, W - 48, 202] : [24, y - 52, W - 48, 218], { max: TYPE.tall || 1.55 });
+    text(o, 'SR', W - 28, 852, F(900, 54), '#fff', { align: 'right', track: -1 }); if (TYPE.latin || quiet) text(o, c.name, 28, quiet ? 812 : 816, small(800, quiet ? 46 : 32), '#fff', { track: -.5, fit: 380 }); meta(o, c, 28, 848, 430, 'rgba(255,255,255,.86)');
   },
   ssr(c, im, k, o) {
-    const cut = im[c.cut]; cover(o.bg, im[c.art], 0, 0, W, H); foil(o, 225, 100); subject(o, cut, 0, 0);
-    if (cut) { o.bg.fillStyle = 'rgba(14,14,20,.42)'; o.bg.fillRect(0, 0, W, H); wall([[o.frame, '#fff'], [o.mask, 'rgb(255,190,150)']], c.name, 20, 860, { rows: c.name.length > 3 ? 5 : 4 }); }
-    else { const n = c.name.replace(/\s/g, '').length, w = Math.min(230, 900 / n); column([[o.front, '#fff'], [o.mask, 'rgb(255,200,120)']], c.name, [W - w - 22, 26, w, 690], { line: 5 }); }
-    shade(o.front, 640, H, .82); text(o, c.name, 28, 818, F(800, 40), '#fff', { track: -.6, fit: 380 }); meta(o, c, 30, 850, 400, 'rgba(255,255,255,.8)'); text(o, 'SSR', W - 26, 850, F(900, 76), '#fff', { align: 'right', track: -3, m: FOIL });
+    const cut = im[c.cut], big = TYPE.word(c), quiet = TYPE.quiet; cover(o.bg, im[c.art], 0, 0, W, H); foil(o, 225, 100); subject(o, cut, 0, 0);
+    if (cut) { o.bg.fillStyle = 'rgba(14,14,20,.42)'; o.bg.fillRect(0, 0, W, H); wall([[o.frame, quiet ? 'rgba(255,255,255,.20)' : '#fff'], [o.mask, 'rgb(255,190,150)']], big, 20, 860, { rows: big.length > 3 ? 5 : 4 }); }
+    else if (TYPE.latin) for (const [x, f] of [[o.front, '#fff'], [o.mask, 'rgb(255,200,120)']]) { x.save(); x.translate(W - 20, 26); x.rotate(Math.PI / 2); fill([[x, f]], big, [0, 0, 700, 190], { max: 1.5, line: 5, base: 0 }); x.restore(); }
+    else { const n = big.replace(/\s/g, '').length, w = Math.min(230, 900 / n); column([[o.front, quiet ? 'rgba(255,255,255,.42)' : '#fff'], [o.mask, 'rgb(255,200,120)']], big, [W - w - 22, 26, w, 690], { line: quiet ? 3 : 5 }); }
+    shade(o.front, 640, H, .82); text(o, c.name, 28, 818, small(800, 40), '#fff', { track: -.6, fit: 380 }); meta(o, c, 30, 850, 400, 'rgba(255,255,255,.8)'); text(o, 'SSR', W - 26, 850, F(900, 76), '#fff', { align: 'right', track: -3, m: FOIL });
   },
   ur(c, im, k, o) {
-    const cut = im[c.cut], rows = lines(c.name); cover(o.bg, im[c.art], 0, 0, W, H); foil(o, 225, 70);
-    if (cut) {
-      inks(o.bg, k, '#08080a', '#3a3638'); subject(o, cut, 0, 0); wall([[o.frame, GOLD], [o.mask, METAL]], c.name, 20, 860, { rows: 4 });
-      shade(o.front, 560, H, .96, '10,9,12'); text(o, c.name, 28, 812, F(800, 46), GILT, { track: -.8, fit: 380, m: LEAF });
-    } else {
-      shade(o.front, 330, 720, .97, '10,9,12'); o.front.fillStyle = 'rgba(10,9,12,.97)'; o.front.fillRect(0, 720, W, 160); const h = rows.length > 1 ? 122 : 236; rows.forEach((r, i) => fill([[o.front, GOLD], [o.mask, METAL]], r, [24, 580 + i * (h + 12), W - 48, h - 8], { max: 1.6 }));
+    const cut = im[c.cut], big = TYPE.word(c), rows = lines(big), quiet = TYPE.quiet, own = cut || TYPE.latin || quiet; cover(o.bg, im[c.art], 0, 0, W, H); foil(o, 225, 70);
+    if (cut) { inks(o.bg, k, '#08080a', '#3a3638'); subject(o, cut, 0, 0); wall([[o.frame, quiet ? 'rgba(217,178,97,.34)' : GOLD], [o.mask, METAL]], big, 20, 860, { rows: 4 }); shade(o.front, 560, H, .96, '10,9,12'); }
+    else {
+      shade(o.front, 330, 720, .97, '10,9,12'); o.front.fillStyle = 'rgba(10,9,12,.97)'; o.front.fillRect(0, 720, W, 160); const top = own ? 545 : 580, h = (own ? 212 : 244) / rows.length - (rows.length > 1 ? 0 : 8);
+      rows.forEach((r, i) => fill([[o.front, quiet ? 'rgba(217,178,97,.34)' : GOLD], [o.mask, METAL]], r, [24, top + i * (h + 6), W - 48, h - 8], { max: TYPE.tall || 1.6 }));
     }
+    if (own) text(o, c.name, 28, 812, small(800, 46), GILT, { track: -.8, fit: 380, m: LEAF });
     meta(o, c, 30, 850, 400, 'rgba(243,213,140,.78)'); text(o, 'UR', W - 26, 852, F(900, cut ? 100 : 40), GOLD, { align: 'right', track: -3, m: METAL });
   },
   lr(c, im, k, o) {
-    const cut = im[c.cut]; cover(o.bg, im[c.art], 0, 0, W, H); inks(o.bg, k, '#7d5412', '#ffeec0', { gain: 1.35, keep: cut ? null : (x, y) => Math.min(1, Math.max(0, 1.7 - Math.hypot(x - W / 2, y - 380) / 230)) });
-    engrave(o, k, 50, 235); subject(o, cut, 0, 0); const col = '#8c1512';
-    if (cut) wall([[o.frame, col], [o.mask, 'rgb(0,200,0)']], c.name, 20, 860, { rows: 3 });
-    shade(o.front, 640, H, .72, '44,20,4'); text(o, c.name, W / 2, 808, F(900, 72), '#ffe9b0', { align: 'center', track: 6, fit: 480, m: LEAF }); meta(o, c, 30, 850, 400, 'rgba(255,233,176,.86)'); text(o, 'LR', W - 28, 850, F(900, 46), '#ffe9b0', { align: 'right', m: LEAF });
+    const cut = im[c.cut], quiet = TYPE.quiet; cover(o.bg, im[c.art], 0, 0, W, H); inks(o.bg, k, '#7d5412', '#ffeec0', { gain: 1.35, keep: cut ? null : (x, y) => Math.min(1, Math.max(0, 1.7 - Math.hypot(x - W / 2, y - 380) / 230)) });
+    engrave(o, k, 50, 235); subject(o, cut, 0, 0); if (cut) wall([[o.frame, quiet ? 'rgba(122,74,10,.42)' : '#8c1512'], [o.mask, quiet ? 'rgb(40,190,235)' : 'rgb(0,200,0)']], TYPE.word(c), 20, 860, { rows: 3 });
+    shade(o.front, 640, H, .72, '44,20,4'); text(o, c.name, W / 2, 808, small(900, 72), '#ffe9b0', { align: 'center', track: 6, fit: 480, m: LEAF }); meta(o, c, 30, 850, 400, 'rgba(255,233,176,.86)'); text(o, 'LR', W - 28, 850, F(900, 46), '#ffe9b0', { align: 'right', m: LEAF });
   },
 };
 
@@ -178,6 +202,6 @@ const ink = {
     shade(o.front, 540, 800, .86, '58,28,2'); o.front.fillStyle = 'rgba(58,28,2,.86)'; o.front.fillRect(0, 800, W, 80); fill([[o.front, '#fff4d6'], [o.mask, 'rgb(150,210,90)']], c.name, [70, 672, W - 140, 130], { max: 1.2, align: .5, base: .5 }); meta(o, c, 50, 834, 420, 'rgba(255,244,214,.9)'); text(o, 'LR', W - 48, 836, F(900, 46), '#fff4d6', { align: 'right', m: LEAF });
   },
 };
-const set = by => (c, im, k) => { const o = layers(k); by[c.tier](c, im, k, o); return done(o); };
-return { type: set(lettering), frame: set(frame), ink: set(ink) };
+const set = (by, type = HANGUL) => (c, im, k) => { TYPE = type; const o = layers(k); by[c.tier](c, im, k, o); return done(o); };
+return { type: set(lettering), serif: set(lettering, TYPES.serif), latin: set(lettering, TYPES.latin), quiet: set(lettering, TYPES.quiet), frame: set(frame), ink: set(ink) };
 })();
