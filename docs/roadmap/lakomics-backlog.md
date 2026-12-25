@@ -15,6 +15,11 @@ Use the [tracking guide](../agents/issue-tracker.md) for new requests. See the [
 - **One favourite character per game.** When nearly every saved image from a game features one character, make that character easy to reach without requiring a separate game folder and a nearly identical character view. Preserve the game association.
 - **Minor characters with a known game.** Make it obvious how to assign a character filed under Other to a specific game without creating a dedicated character group. Explore showing the game name alongside its existing Other group and letting people choose the game directly.
 
+<a id="favorite-characters-001"></a>
+## FAVORITE-CHARACTERS-001 — Redesign the favorite characters screen in Collections (2026-12-25)
+
+`PLANNED` — Requested by the user. The present screen shows four move arrows under every card, square thumbnails and a second rail, and a card opens the edit form instead of a profile. The [mockup](../prototypes/fav-characters-20261225/index.html) offers two layouts: A, a portrait card grid with a profile panel and drag reordering (recommended), and B, a one-character stage with a filmstrip. Wait for the user's choice, then build the PC screen first and bring the tablet along.
+
 <a id="theme-cassettepunk-001"></a>
 ## THEME-CASSETTEPUNK-001 — Pure Charcoal Cassettepunk theme & Top Deck shell (2026-12-02)
 

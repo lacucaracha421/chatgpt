@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>최애 캐릭터 화면 시안</title>
+<meta name="claude:search" content="Interactive mockup of a favourite characters screen in a dark desktop media library app. Two layouts can be switched: a portrait card grid with a profile panel, and a full stage with a filmstrip. Cards can be filtered, dragged to reorder and opened.">
+<link rel="stylesheet" href="../../../_tools/app/src/styles/tokens.css">
+<link rel="stylesheet" href="../../../_tools/app/src/styles/controls.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-design="graphite">
+<header class="note">
+  <h1>최애 캐릭터 화면 시안</h1>
+  <div class="seg" role="group" aria-label="시안 선택">
+    <button data-plan="a">A  격자와 프로필</button><button data-plan="b">B  무대</button>
+  </div>
+  <p id="lead"></p>
+</header>
+<div class="port"><div class="frame" id="frame">
+  <aside class="side">
+    <strong class="logo">Lakomics</strong>
+    <div class="areas"><span>홈</span><span>에셋</span><span class="on">컬렉션</span><span>망가</span><span>서고</span></div>
+    <nav><b>전체 작품</b><b>만화</b><b>게임</b><b>영화</b><hr><b class="on">최애 캐릭터<i>12</i></b><b>발매 캘린더</b></nav>
+  </aside>
+  <main>
+    <div class="bar">
+      <button class="ic" aria-label="이전 목록"><svg viewBox="0 0 16 16"><path d="M7 2L1 8L7 14M1 8H15"/></svg></button>
+      <strong>최애 캐릭터</strong><span class="n" id="count"></span>
+      <div class="seg small" id="scopes" role="group" aria-label="분류함"></div>
+      <button class="tool" id="series"></button>
+      <span class="grow"></span>
+      <button class="tool filled" id="add">추가</button>
+      <span class="win"><i>–</i><i>□</i><i>×</i></span>
+    </div>
+    <section id="page"></section>
+    <div class="menu" id="menu" hidden></div>
+  </main>
+</div></div>
+<p class="foot">그림과 이름은 예시예요. 카드 누르기, 끌어서 순서 바꾸기, 오른쪽 클릭, 필터, 추가 메뉴가 실제로 움직여요.</p>
+<script src="app.js"></script>
+</body>
+</html>
