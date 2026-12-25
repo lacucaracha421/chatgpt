@@ -66,7 +66,7 @@ function fill(xs, s, [l, t, w, h], { max = 1.5, line = 0, align = 0, base = 1 } 
 function column(xs, s, [l, t, w, h], opt = {}) { const list = Array.from(s.replace(/\s/g, '')), gap = 12, each = Math.min((h - gap * (list.length - 1)) / list.length, w * 1.5); list.forEach((ch, i) => fill(xs, ch, [l, t + i * (each + gap), w, each], { max: 1.6, align: .5, base: 0, ...opt })); return list.length * (each + gap) - gap; }
 // The name repeated down the card like a wall of posters.
 function wall(xs, s, from, to, { line = 0, gap = 14, rows = 4 } = {}) {
-  if (TYPE.latin || TYPE.tall > 1.6) { const m = xs[0][0]; m.save(); m.font = TYPE.font; m.letterSpacing = TYPE.track; const b = m.measureText(s); m.restore(); const h = (W - 32) * (b.actualBoundingBoxAscent + b.actualBoundingBoxDescent) / (b.actualBoundingBoxLeft + b.actualBoundingBoxRight) * 1.3; rows = Math.max(2, Math.min(7, Math.round((to - from + gap) / (h + gap)))); }
+  if (TYPE.latin || TYPE.tall) { const m = xs[0][0]; m.save(); m.font = TYPE.font; m.letterSpacing = TYPE.track; const b = m.measureText(s); m.restore(); const h = (W - 32) * (b.actualBoundingBoxAscent + b.actualBoundingBoxDescent) / (b.actualBoundingBoxLeft + b.actualBoundingBoxRight) * Math.min(1.3, TYPE.tall); rows = Math.max(2, Math.min(7, Math.round((to - from + gap) / (h + gap)))); }
   const h = (to - from - gap * (rows - 1)) / rows; for (let i = 0; i < rows; i++) fill(xs, s, [16, from + i * (h + gap), W - 32, h], { max: 2.2, line, base: 0 });
 }
 const lines = s => s.includes(' ') ? s.split(' ') : [s];
@@ -108,7 +108,7 @@ const lettering = {
   ssr(c, im, k, o) {
     const cut = im[c.cut], big = TYPE.word(c), quiet = TYPE.quiet; cover(o.bg, im[c.art], 0, 0, W, H); foil(o, 225, 100); subject(o, cut, 0, 0);
     if (cut) { o.bg.fillStyle = 'rgba(14,14,20,.42)'; o.bg.fillRect(0, 0, W, H); wall([[o.frame, quiet ? 'rgba(255,255,255,.20)' : '#fff'], [o.mask, 'rgb(255,190,150)']], big, 20, 860, { rows: big.length > 3 ? 5 : 4 }); }
-    else if (TYPE.latin) for (const [x, f] of [[o.front, '#fff'], [o.mask, 'rgb(255,200,120)']]) { x.save(); x.translate(W - 20, 26); x.rotate(Math.PI / 2); fill([[x, f]], big, [0, 0, 700, 190], { max: 1.5, line: 5, base: 0 }); x.restore(); }
+    else if (TYPE.latin) for (const [x, f] of [[o.front, '#fff'], [o.mask, 'rgb(255,200,120)']]) { x.save(); x.translate(W - 20, 26); x.rotate(Math.PI / 2); const rows = lines(big), h = rows.length > 1 ? 112 : 190; rows.forEach((r, i) => fill([[x, f]], r, [0, i * (h + 14), 700, h], { max: 1.5, line: rows.length > 1 ? 4 : 5, base: 0 })); x.restore(); }
     else { const n = big.replace(/\s/g, '').length, w = Math.min(230, 900 / n); column([[o.front, quiet ? 'rgba(255,255,255,.42)' : '#fff'], [o.mask, 'rgb(255,200,120)']], big, [W - w - 22, 26, w, 690], { line: quiet ? 3 : 5 }); }
     shade(o.front, 640, H, .82); text(o, c.name, 28, 818, small(800, 40), '#fff', { track: -.6, fit: 380 }); meta(o, c, 30, 850, 400, 'rgba(255,255,255,.8)'); text(o, 'SSR', W - 26, 850, F(900, 76), '#fff', { align: 'right', track: -3, m: FOIL });
   },
@@ -203,5 +203,7 @@ const ink = {
   },
 };
 const set = (by, type = HANGUL) => (c, im, k) => { TYPE = type.latin && !c.en ? TYPES.serif : type; const o = layers(k); by[c.tier](c, im, k, o); return done(o); };
-return { type: set(lettering), serif: set(lettering, TYPES.serif), latin: set(lettering, TYPES.latin), quiet: set(lettering, TYPES.quiet), frame: set(frame), ink: set(ink) };
+return { type: set(lettering), serif: set(lettering, TYPES.serif), latin: set(lettering, TYPES.latin),
+  hangul: (family, weight = 400, tall = 1.3, track = 0) => set(lettering, { font: `${weight} 200px "${family}"`, track: `${track}px`, word: c => c.name, tall }),
+  quiet: set(lettering, TYPES.quiet), frame: set(frame), ink: set(ink) };
 })();

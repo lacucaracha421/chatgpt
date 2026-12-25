@@ -40,7 +40,7 @@ A script that sets `window.REAL = { cards, pack }` and `window.ART` (name to dat
 - B frame (`frame`): the window opens tier by tier until the figure steps out of it.
 - C ink (`ink`): one ink, tinted inks, full colour with a spot plate, foil, gold on black, engraved gold.
 
-The lettering direction was picked. It has four settings, switched in the top left or with `?face=`: `type` (Pretendard), `serif` (Noto Serif KR, taken from the installed Windows font), `latin` (the English name in Anton with the Korean name in reading size; a card without `en` falls back to `serif`) and `quiet` (tonal Hangul). `?face=frame`, `ink` and `now` still open the other faces.
+The lettering direction was picked. It has four settings, switched in the top left or with `?face=`: `type` (Pretendard), `serif` (Noto Serif KR, taken from the installed Windows font), `latin` (the English name in Anton with the Korean name in reading size; a card without `en` falls back to `serif`) and `quiet` (tonal Hangul). `CardFaces.hangul(family)` sets the Korean-only cards in any loaded font, for trying candidates. `?face=frame`, `ink` and `now` still open the other faces.
 
 ## Files
 
