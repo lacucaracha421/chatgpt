@@ -1616,49 +1616,49 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     let hub = app.global::<super::SeriesHub>();
     let manager = app.global::<super::Management>();
     let folder_row = app.get_folders().iter().find(|f| f.id == id).unwrap();
-    manager.invoke_open(
-        false,
-        id.clone(),
-        folder_row.name.clone(),
-        "".into(),
-        "".into(),
-        false,
-        false,
-        40.,
-        200.,
-    );
-    manager.invoke_action("register".into());
+    // Registration lives in 설정 › 라이브러리 › 시리즈 관리, not in the folder menu.
+    let click =
+        |x, y| super::desktop_check::click(app, x, y, slint::platform::PointerEventButton::Left);
+    app.invoke_visit(5, "settings".into(), Default::default());
+    delay(80).await;
+    click(92., 144.);
+    delay(80).await;
+    click(917., 236.);
+    delay(80).await;
+    for letter in folder_row.name.chars() {
+        let text = slint::SharedString::from(letter);
+        app.window()
+            .dispatch_event(slint::platform::WindowEvent::KeyPressed { text });
+    }
+    delay(80).await;
+    capture(app, &folder.join("series-settings.jpg"));
+    click(1088., 235.);
     assert_eq!(hub.get_dialog(), "register");
+    delay(80).await;
     capture(app, &folder.join("series-register.jpg"));
-    save(app, "register", "", "").await;
-    assert_eq!(app.get_series_id(), id);
-    // The folder menu can also undo the registration.
-    manager.invoke_open(
-        false,
-        id.clone(),
-        folder_row.name.clone(),
-        "".into(),
-        "".into(),
-        false,
-        false,
-        40.,
-        200.,
-    );
-    delay(200).await;
-    capture(app, &folder.join("series-menu.jpg"));
-    manager.invoke_action("unregister".into());
+    let registered = |on: bool| {
+        !hub.get_saving()
+            && !app.get_loading()
+            && app.get_folders_ready()
+            && app.get_folders().iter().any(|f| f.id == id && f.series == on)
+    };
+    hub.invoke_submit("register".into(), Default::default(), Default::default());
+    wait_for(app, "registered from settings", || registered(true)).await;
+    assert!(app.get_settings_open() && hub.get_dialog().is_empty());
+    delay(80).await;
+    capture(app, &folder.join("series-settings-registered.jpg"));
+    click(1088., 235.);
     assert_eq!(hub.get_dialog(), "unregister");
     wait_for(app, "registration effects", || !hub.get_saving()).await;
     assert!(!hub.get_summary().is_empty(), "{}", hub.get_problem());
     capture(app, &folder.join("series-unregister.jpg"));
     hub.invoke_submit("unregister".into(), Default::default(), Default::default());
-    wait_for(app, "plain folder", || {
-        !hub.get_saving()
-            && !app.get_loading()
-            && app.get_folders_ready()
-            && app.get_series_id().is_empty()
-    })
-    .await;
+    wait_for(app, "plain folder", || registered(false)).await;
+    assert!(app.get_settings_open());
+    click(1094., 86.);
+    press(app, Key::Escape);
+    assert!(!app.get_settings_open(), "one Escape leaves settings");
+    wait_for(app, "gallery after settings", || !app.get_loading()).await;
     app.invoke_register_series(id.clone(), folder_row.name.clone());
     save(app, "register", "", "").await;
     assert_eq!(app.get_series_id(), id);

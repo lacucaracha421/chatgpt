@@ -17,6 +17,8 @@ export global Transfer {
     in-out property <string> key;
     in-out property <string> destination;
     in-out property <bool> album;
+    // The series of a character group. Empty for a folder or an album.
+    in-out property <string> owner;
     callback start([int]);
     callback release();
     callback outside();
@@ -43,6 +45,7 @@ export component TransferTarget inherits Rectangle {
     in property <bool> album;
     in property <string> key;
     in property <string> label;
+    in property <string> owner;
     private property <bool> over: Transfer.dragging && active
         && Transfer.px >= self.absolute-position.x && Transfer.px < self.absolute-position.x + self.width
         && Transfer.py >= self.absolute-position.y && Transfer.py < self.absolute-position.y + self.height;
@@ -51,6 +54,7 @@ export component TransferTarget inherits Rectangle {
             Transfer.key = key;
             Transfer.destination = label;
             Transfer.album = album;
+            Transfer.owner = owner;
         } else if Transfer.dragging && Transfer.key == key && Transfer.album == album {
             Transfer.key = "";
             Transfer.destination = "";
@@ -68,7 +72,8 @@ component TransferDialog inherits Rectangle {
     private property <bool> importing: Transfer.filename != "";
     private property <bool> can-preview: importing && Transfer.count == 1;
     private property <bool> busy: Transfer.saving || Transfer.collecting;
-    private property <string> action: importing ? "가져오기" : Transfer.album ? "추가" : "이동";
+    private property <bool> group: !importing && Transfer.owner != "";
+    private property <string> action: importing ? "가져오기" : Transfer.album ? "추가" : group ? "넣기" : "이동";
     private property <length> panel-w: importing ? min(404px, root.width - 24px) : Transfer.album ? 288px : 304px;
     private property <length> panel-h: (importing ? 194px : 138px) + error.height;
     private property <bool> anchored: !importing && (Transfer.px > 0px || Transfer.py > 0px);
@@ -105,7 +110,7 @@ component TransferDialog inherits Rectangle {
             height: root.importing ? 26px : 24px;
             width: parent.width - (root.importing ? 40px : 66px);
             text: root.importing ? "파일 " + Transfer.count + "개 가져오기"
-                : Transfer.album ? "앨범에 추가" : "폴더로 이동";
+                : Transfer.album ? "앨범에 추가" : root.group ? "그룹에 넣기" : "폴더로 이동";
             font-size: root.importing ? Graphite.heading : Graphite.body;
             font-weight: 600; color: Graphite.ink; vertical-alignment: center; overflow: elide;
         }
@@ -125,8 +130,8 @@ component TransferDialog inherits Rectangle {
             x: root.importing ? 20px : 14px; y: root.importing ? 80px : 60px;
             height: root.importing ? 22px : 20px; width: parent.width - (root.importing ? 40px : 28px);
             text: root.importing ? Transfer.filename + (Transfer.count > 1 ? " 외 " + (Transfer.count - 1) + "개" : "")
-                : Transfer.album ? "기존 앨범 유지" : "기존 폴더 지정이 변경됩니다.";
-            color: root.importing || Transfer.album ? Graphite.secondary : Graphite.ochre;
+                : Transfer.album ? "기존 앨범 유지" : root.group ? "그룹의 기타에 넣습니다. 캐릭터는 나중에 지정합니다." : "기존 폴더 지정이 변경됩니다.";
+            color: root.importing || Transfer.album || root.group ? Graphite.secondary : Graphite.ochre;
             font-size: root.importing ? Graphite.label : Graphite.meta; overflow: elide; vertical-alignment: center;
         }
         Text {

@@ -756,7 +756,10 @@ fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, 
             app.invoke_finish_asset_command();
             if op == "register" {
                 app.invoke_request_folders();
-                app.invoke_visit(2, series.as_str().into(), ui.get_register_name());
+                // Registering from the list in 설정 keeps that list open.
+                if !app.get_settings_open() {
+                    app.invoke_visit(2, series.as_str().into(), ui.get_register_name());
+                }
             } else {
                 if matches!(op.as_str(), "move" | "convert" | "group-remove") {
                     ui.set_filter("all".into());

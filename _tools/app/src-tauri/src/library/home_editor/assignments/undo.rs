@@ -143,6 +143,52 @@ impl Before {
 }
 
 impl MemoEditor {
+    /// Put images dropped on a group in its 기타, to be named later. An image
+    /// of one of its characters is already there. Returns how many were added.
+    pub fn drop_into_group(&self, series: &str, group: &str, ids: &[String]) -> Result<usize> {
+        let new = {
+            let db = self.0.connection()?;
+            let mut here = db.prepare(
+                "SELECT EXISTS(SELECT 1 FROM character_relations r
+                   JOIN character_group_members m ON m.target_id=r.target_id
+                   WHERE m.group_id=?1 AND r.asset_id=?2)",
+            )?;
+            let mut new = Vec::new();
+            for id in ids {
+                if !here.query_row([group, id.as_str()], |r| r.get::<_, bool>(0))? {
+                    new.push(id);
+                }
+            }
+            if new.is_empty() {
+                return Ok(0);
+            }
+            if new.len() > 200 {
+                return Err(Error::Invalid(
+                    "그룹에는 한 번에 200장까지 넣을 수 있습니다.",
+                ));
+            }
+            serde_json::json!(new)
+        };
+        let added = new.as_array().map_or(0, Vec::len);
+        let extras = self
+            .0
+            .character_groups(series)?
+            .into_iter()
+            .find(|g| g.id == group)
+            .ok_or(Error::Stale)?
+            .extras_target_id;
+        let target = match extras {
+            Some(id) => {
+                let t = self.0.get_character_target(&id)?;
+                serde_json::json!({"targetId":id,"expectedFingerprint":t.fingerprint})
+            }
+            None => serde_json::json!({"kind":"extras","seriesId":series,"groupId":group}),
+        };
+        self.assign_in_series(&serde_json::json!({"seriesId":series,"assetIds":new,
+            "source":null,"targets":[target],"follow":true}))?;
+        Ok(added)
+    }
+
     /// Images already in the destination series keep their folder. With `follow`,
     /// images from elsewhere move into it. The single destination may be an empty (virtual) 기타. Resolve it in
     /// the same transaction, so a stale move cannot leave a partial edit.

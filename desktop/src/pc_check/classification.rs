@@ -1,6 +1,8 @@
 //! Generated catalog only. Exercise the desktop event handlers and Slint window.
 use super::{capture, delay, press, wait_for};
-use crate::{AssetActions, Classification, Promotion, SeriesHub, Trial};
+use crate::{
+    AssetActions, Classification, IndexTree, Management, Promotion, SeriesHub, Transfer, Trial,
+};
 use slint::platform::Key;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::path::Path;
@@ -209,7 +211,133 @@ pub(super) async fn check(
     capture(app, &folder.join("v3-ungrouped-review.jpg"));
     c.invoke_back();
     c.invoke_run("close".into(), -1);
+    group_drop(app, folder, db, &series).await;
     println!("V3 hover, move confirmation, undo and ungrouped merge review passed");
+}
+
+/// Make a group from the folder menu, then drop an image on it in the sidebar.
+async fn group_drop(app: &Trial, folder: &Path, db: &rusqlite::Connection, series: &str) {
+    let m = app.global::<Management>();
+    let row = |id: &str| app.get_folders().iter().find(|f| f.id == id).unwrap();
+    wait_for(app, "folder menu ready", || {
+        !app.get_loading() && app.get_folders_ready()
+    })
+    .await;
+    let name = row(series).name;
+    let blank = slint::SharedString::default;
+    m.invoke_open(
+        false,
+        series.into(),
+        name,
+        blank(),
+        blank(),
+        false,
+        false,
+        40.,
+        200.,
+    );
+    delay(80).await;
+    capture(app, &folder.join("series-menu.jpg"));
+    m.invoke_action("create-group".into());
+    wait_for(app, "characters for a group", || {
+        !m.get_members_loading() && m.get_members().row_count() > 1
+    })
+    .await;
+    let people = m.get_members();
+    assert!(people.iter().all(|p| p.name != "몰디르"), "already grouped");
+    m.invoke_pick_member(0);
+    m.invoke_pick_member(1);
+    assert_eq!(m.get_picked(), 2);
+    m.set_value("리글로스".into());
+    delay(80).await;
+    capture(app, &folder.join("group-create.jpg"));
+    m.invoke_submit();
+    wait_for(app, "saved group", || {
+        m.get_op().is_empty() && !app.get_loading() && app.get_folders_ready()
+    })
+    .await;
+    let group: String = db
+        .query_row(
+            "SELECT g.id FROM character_groups g JOIN character_group_members m ON m.group_id=g.id
+             WHERE g.name='리글로스' GROUP BY g.id HAVING count(*)=2",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+
+    // Drag an image out of another folder with the pointer, then repeat the
+    // drop on the group that already holds it.
+    let (outside, place): (String, String) = db
+        .query_row(
+            "SELECT asset_id,classification_id FROM asset_classifications WHERE classification_id<>?1",
+            [series],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let place = row(&place);
+    app.invoke_visit(2, place.id, place.name);
+    wait_for(app, "outside image", || {
+        !app.get_loading() && app.get_total() == 1
+    })
+    .await;
+    let tree = app.global::<IndexTree>();
+    let opened = ModelRc::new(VecModel::from(vec![series.into()]));
+    tree.set_opened_folders(opened.clone());
+    delay(300).await;
+    let shown = tree.invoke_sidebar(app.get_folders(), tree.get_groups());
+    let line = tree
+        .invoke_project(shown.clone(), opened, blank())
+        .iter()
+        .position(|r| shown.row_data(r.source as usize).unwrap().group_key == group.as_str())
+        .expect("group in the sidebar");
+    let t = app.global::<Transfer>();
+    let target = (76., 243. + line as f32 * 34.);
+    crate::desktop_check::drag_folder(app, (280., 155.), target, false).await;
+    assert!(t.get_open() && t.get_count() == 1);
+    assert_eq!(
+        (t.get_key().as_str(), t.get_owner().as_str()),
+        (group.as_str(), series)
+    );
+    for message in ["그룹에 넣음", "이미 이 그룹에"] {
+        if !t.get_open() {
+            app.invoke_visit(5, "0".into(), Default::default());
+            wait_for(app, "all images", || {
+                !app.get_loading() && app.get_total() == 2
+            })
+            .await;
+            let index = (0..2)
+                .find(|i| app.global::<AssetActions>().invoke_asset_id(*i) == outside.as_str())
+                .unwrap();
+            // The pointer still rests on the first drop.
+            t.set_px(0.);
+            t.set_py(0.);
+            t.invoke_start(ModelRc::new(VecModel::from(vec![index])));
+            t.set_key(group.as_str().into());
+            t.set_owner(series.into());
+            t.invoke_release();
+            wait_for(app, "group drop prompt", || t.get_open()).await;
+        }
+        delay(80).await;
+        if message == "그룹에 넣음" {
+            capture(app, &folder.join("group-drop.jpg"));
+        }
+        t.invoke_confirm();
+        wait_for(app, "group drop", || !t.get_saving() && !app.get_loading()).await;
+        assert!(!t.get_open(), "{}", t.get_problem());
+        let shown = app.global::<AssetActions>().get_message();
+        assert!(shown.contains(message), "{shown}");
+        let (extras, moved): (i32, bool) = db
+            .query_row(
+                "SELECT (SELECT count(*) FROM character_relations r JOIN character_targets t ON t.id=r.target_id
+                   WHERE t.role='extras' AND t.extras_group_id=?1 AND r.asset_id=?2),
+                 EXISTS(SELECT 1 FROM asset_classifications WHERE asset_id=?2 AND classification_id=?3)",
+                [group.as_str(), outside.as_str(), series],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((extras, moved), (1, true));
+    }
+    println!("Group from the folder menu and a drop on it passed");
 }
 
 // Exercise the real pointer destinations and editor against a large generated

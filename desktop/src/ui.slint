@@ -1526,6 +1526,7 @@ export component Trial inherits Window {
         if pairing-mode!=0 {pair(0);return;}
         if settings-open && PcTools.page!="" {PcTools.back();return;}
         if settings-open && Connection.page!=0 {Connection.back();return;}
+        if settings-open && SeriesHub.dialog != "" {if !SeriesHub.saving {SeriesHub.close();keys.focus();}return;}
         if settings-open {settings-open=false;keys.focus();return;}
         if drop-open && cleanup-page!=0 {clear-drop();return;}
         if more-menu {more-menu=false;keys.focus();return;}
@@ -3139,6 +3140,9 @@ export component Trial inherits Window {
         app-version:root.app-version; app-zoom:root.app-zoom; effective-zoom:root.effective-zoom;
         has-error-log:root.has-error-log; open-error-log=>{root.open-error-log();}
         choose-zoom(value) => {root.apply-zoom(value);}
+        folders:root.folders;
+        register-series(id,name)=>{root.register-series(id,name);}
+        unregister-series(id,name)=>{root.unregister-series(id,name);}
         location:root.library-location; counts:root.sidebar-counts; writable:root.allow-asset-edit;
         server-enabled:root.server-enabled; ready:root.server-ready; status:root.server-status;
         sync=>{root.sync-now();}

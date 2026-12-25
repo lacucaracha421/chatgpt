@@ -2,8 +2,17 @@ import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
 import { ContextPanel, Action, TextField } from "controls.slint";
 import { FolderGlyph } from "series_icon.slint";
+import { ListView } from "std-widgets.slint";
+
+export struct GroupPick { id:string, name:string, chosen:bool }
+export struct SeriesRow { id:string, name:string, place:string, series:bool }
 
 export global Management {
+    // Characters without a group, offered while making one.
+    in property <[GroupPick]> members;
+    in property <int> picked;
+    in property <bool> members-loading;
+    callback pick-member(int);
     in-out property <bool> editable;
     in-out property <bool> saving;
     in-out property <bool> album;
@@ -207,20 +216,23 @@ export component ManagementLayer inherits Rectangle {
     save-progress := BusyDelay { active: Management.saving; }
     callback privacy();
     private property <string> op: Management.op;
-    private property <string> noun: op == "new-series" ? "시리즈" : Management.album ? "앨범" : "폴더";
+    private property <bool> grouping: op == "create-group";
+    private property <string> noun: grouping ? "그룹" : op == "new-series" ? "시리즈" : Management.album ? "앨범" : "폴더";
     private property <string> child: Management.subject == "" ? "새 " + noun : "하위 " + noun + " 만들기";
-    private property <bool> naming: op == "new-series" || op == "create" || op == "rename";
-    private property <string> title: op == "new-series" ? "시리즈 만들기" : op == "create" ? child : op == "rename" ? "이름 바꾸기" : op == "move" ? noun + " 이동" :
+    private property <bool> naming: op == "new-series" || op == "create" || op == "rename" || grouping;
+    private property <string> title: grouping ? "그룹 만들기" : op == "new-series" ? "시리즈 만들기" : op == "create" ? child : op == "rename" ? "이름 바꾸기" : op == "move" ? noun + " 이동" :
         op == "appearance" ? "아이콘 및 색상" : op == "delete" ? noun + " 삭제" :
         op == "container" ? "분류함으로 쓰기" : op == "uncontainer" ? "분류함 해제" : op == "pin" ? "고정" : "고정 해제";
+    // Few folders are a series, so 설정 › 라이브러리 › 시리즈 관리 registers them.
+    // A series offers the group its characters need instead.
     private property <[string]> actions: Management.album ? ["create","rename","appearance","move","delete"] :
         Management.container ? ["uncontainer",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
-        Management.can-container && Management.series ? ["series","container",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","unregister","delete"] :
-        Management.can-container ? ["register","container",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
-        Management.can-group ? ["register","make-character","organize-group",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
-        Management.can-character ? ["register","make-character",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
-        Management.series ? ["series",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","unregister","delete"] :
-        ["register",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"];
+        Management.can-container && Management.series ? ["series","create-group","container",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
+        Management.series ? ["series","create-group",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
+        Management.can-container ? ["container",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
+        Management.can-group ? ["make-character","organize-group",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
+        Management.can-character ? ["make-character",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
+        [Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"];
     private property <int> cursor;
     private property <int> choice: -1;
     private property <length> scroll;
@@ -229,8 +241,10 @@ export component ManagementLayer inherits Rectangle {
     private property <bool> protected-modal: op == "delete" || conversion;
     private property <length> problem-h: Management.problem == "" ? 0px : 26px;
     private property <length> move-list-h: max(34px, min(238px, Management.paths.length * 34px));
-    private property <length> pop-w: op == "appearance" ? 404px : op == "move" ? 316px : op == "uncontainer" ? 288px : 300px;
-    private property <length> pop-h: (op == "appearance" ? 370px : op == "move" ? 114px + move-list-h : op == "uncontainer" ? 128px : 148px) + problem-h;
+    private property <length> pop-w: op == "appearance" ? 404px : op == "move" ? 316px : op == "uncontainer" ? 288px : grouping ? 320px : 300px;
+    // Keep the height while the characters load, so the panel never jumps.
+    private property <length> group-list-h: clamp(root.height - 260px,102px,306px);
+    private property <length> pop-h: (grouping ? 190px + group-list-h : op == "appearance" ? 370px : op == "move" ? 114px + move-list-h : op == "uncontainer" ? 128px : 148px) + problem-h;
     private property <bool> has-anchor: Management.menu-x > 0px || Management.menu-y > 0px;
     background: protected-modal ? #00000066 : transparent;
     function key(e:KeyEvent) -> EventResult {
@@ -297,16 +311,15 @@ export component ManagementLayer inherits Rectangle {
                     : item == "delete" ? "M2 4H14 M6 2H10 M4 4L5 14H11L12 4 M7 6V12 M9 6V12"
                     : item == "pin" || item == "unpin" ? "M7 2L14 9 M8 3L5 6L2 7L9 14L10 11L13 8 M5.5 10.5L1 15"
                     : item == "container" || item == "uncontainer" ? "M2 6H14V14H2Z M3 4H13 M5 2H11"
+                    : item == "create-group" ? "M4 5A2.5 2.5 0 1 1 9 5A2.5 2.5 0 1 1 4 5 M1.5 14Q2 9 6.5 9L8.5 9.5 M12 8V14 M9 11H15"
                     : item == "make-character" ? "M3 5A3 3 0 1 1 9 5A3 3 0 1 1 3 5 M1 14Q2 9 6 9L9 10 M12 8V14 M9 11H15"
-                    : item == "unregister" ? "M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 11H15"
-                    : item == "register" ? "M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 11H15 M12 8V14"
                     : "M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 9H14V14H9Z";
             }
             label := Text {
                 x: 31px; width: parent.width - 39px; font-size: Graphite.body; font-weight: 500; overflow: elide;
                 color: item == "delete" ? Graphite.danger : Graphite.ink; vertical-alignment: center;
-                text: item == "make-character" ? "캐릭터로 만들기" : item == "organize-group" ? "그룹으로 정리" :
-                    item == "register" ? "시리즈로 등록" : item == "unregister" ? "시리즈 등록 해제" : item == "series" ? "시리즈 열기" : item == "create" ? root.child : item == "rename" ? "이름 변경" : item == "move" ? root.noun + " 이동" :
+                text: item == "create-group" ? "그룹 만들기" : item == "make-character" ? "캐릭터로 만들기" : item == "organize-group" ? "그룹으로 정리" :
+                    item == "series" ? "시리즈 열기" : item == "create" ? root.child : item == "rename" ? "이름 변경" : item == "move" ? root.noun + " 이동" :
                     item == "appearance" ? "아이콘 및 색상" : item == "delete" ? "삭제" : item == "pin" ? "상단에 고정" :
                     item == "unpin" ? "고정 해제" : item == "container" ? "분류함으로 쓰기" : "분류함 해제";
             }
@@ -381,6 +394,43 @@ export component ManagementLayer inherits Rectangle {
             edited => {Management.problem = "";}
             shortcut(e) => {root.key(e)}
         }
+        if root.grouping: Rectangle {
+            x: 14px; y: 98px; width: parent.width - 28px; height: 30px + root.group-list-h;
+            Text {
+                x: 0px; y: 0px; height: 26px; width: parent.width; overflow: elide; vertical-alignment: center;
+                text: "넣을 캐릭터" + (Management.picked > 0 ? "   " + Management.picked + "명" : "");
+                color: Graphite.muted; font-size: Graphite.meta;
+            }
+            if !Management.members-loading && Management.members.length == 0: Text {
+                x: 0px; y: 30px; height: 34px; text: "그룹 없는 캐릭터 없음"; vertical-alignment: center;
+                color: Graphite.muted; font-size: Graphite.label;
+            }
+            ListView {
+                x: 0px; y: 28px; width: parent.width; height: root.group-list-h;
+                for person[i] in Management.members: Rectangle {
+                    height: 34px;
+                    Action {
+                        x: 0px; y: 1px; width: parent.width - 10px; height: 32px;
+                        label: person.name; icon-only: true; checkable: true; active: person.chosen; busy: Management.saving;
+                        trigger => {Management.pick-member(i);}
+                        shortcut(e) => {root.key(e)}
+                        Rectangle {
+                            x: 8px; width: 16px; height: 16px; border-radius: 4px; border-width: 1px;
+                            border-color: person.chosen ? Graphite.accent : Graphite.border-hover;
+                            background: person.chosen ? Graphite.accent : transparent;
+                            if person.chosen: Path {
+                                width: 10px; height: 10px; viewbox-width: 10; viewbox-height: 10; fill: transparent;
+                                stroke: Graphite.on-accent; stroke-width: 1.6px; commands: "M1.5 5.5L4 8L8.5 2.5";
+                            }
+                        }
+                        Text {
+                            x: 34px; width: parent.width - 42px; text: person.name; overflow: elide; vertical-alignment: center;
+                            color: Graphite.ink; font-size: Graphite.label;
+                        }
+                    }
+                }
+            }
+        }
         if root.op == "appearance": Appearance {
             x: 14px; y: 42px; width: parent.width - 28px; height: 274px;
             shortcut(e) => {root.key(e)}
@@ -429,7 +479,7 @@ export component ManagementLayer inherits Rectangle {
         }
         Action {
             x: parent.width - 80px; y: parent.height - 42px; width: 68px; height: Graphite.row-height;
-            label: save-progress.shown && Management.saving ? "저장 중…" : root.op == "move" ? "이동" : root.op == "uncontainer" ? "해제" : root.op == "create" || root.op == "new-series" ? "만들기" : "저장";
+            label: save-progress.shown && Management.saving ? "저장 중…" : root.op == "move" ? "이동" : root.op == "uncontainer" ? "해제" : root.op == "create" || root.op == "new-series" || root.grouping ? "만들기" : "저장";
             primary: true; busy: Management.saving; enabled: root.op != "move" || root.choice >= 0;
             trigger => {Management.submit();}
             shortcut(e) => {root.key(e)}

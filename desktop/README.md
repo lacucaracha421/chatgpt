@@ -1233,9 +1233,13 @@ When available, 다시보기 on the artist page shows saves from this date in
 an earlier year and images unseen for over a year. Open a thumbnail to
 browse its set and close the viewer to return to the artist.
 
-In an editable library with the rating filter off, right-click a folder
-and choose 시리즈로 등록. A registered series offers 시리즈 등록 해제 in the
-same menu and shows what moves before saving. Right-click a character or
+In an editable library with the rating filter off, 설정 › 라이브러리 › 시리즈
+관리 lists the registered series and finds folders to register. 등록 해제
+shows what moves before saving. In the right-click menu of a series, 그룹
+만들기 names a group and picks its members from the characters without one.
+Drop images on a group in the sidebar to put them in its 기타, for at most
+200 at a time. Images from elsewhere also move into the series folder.
+Right-click a character or
 group anywhere for the same menu. 편집 opens one window for the name,
 portrait, group and references. Its 더보기 menu holds automatic recognition,
 tag names, moving to another series and conversion to a folder. The last

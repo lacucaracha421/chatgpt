@@ -1,5 +1,5 @@
 import { Group } from "artists.slint";
-import { Management } from "management.slint";
+import { Management, SeriesRow } from "management.slint";
 import { Transfer, TransferTarget } from "transfer.slint";
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
@@ -26,6 +26,8 @@ export global IndexTree {
     pure callback sibling([TreeRow], int, int) -> int;
     pure callback slot-of([Folder], [int], string) -> int;
     pure callback series-parent([Folder],string) -> bool;
+    // Registered series, or every folder that matches the search.
+    pure callback series-list([Folder],string) -> [SeriesRow];
     pure callback pins([Folder]) -> [int];
     pure callback project([Folder], [string], string) -> [TreeRow];
     pure callback branches([Folder]) -> [string];
@@ -465,8 +467,9 @@ export component FolderIndex inherits Rectangle {
                     activate => { root.choose(node.source); }
                 }
                 TransferTarget {
-                    x: link.x; width: link.width; key: folder.id; label: folder.name;
-                    active: folder.group-key=="" && Transfer.py >= root.absolute-position.y + root.list-y && Transfer.py < root.absolute-position.y + root.height;
+                    x: link.x; width: link.width; label: folder.name;
+                    key: folder.group-key == "" ? folder.id : folder.group-key; owner: folder.group-key == "" ? "" : folder.owner;
+                    active: Transfer.py >= root.absolute-position.y + root.list-y && Transfer.py < root.absolute-position.y + root.height;
                 }
                 if node.branch && !node.folded: Rectangle {
                     x: link.x + 12px; y: parent.height / 2 + 9px;

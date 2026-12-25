@@ -1,0 +1,56 @@
+import { Graphite } from "graphite.slint";
+import { Action, TextField } from "controls.slint";
+import { ListView } from "std-widgets.slint";
+import { Folder, IndexTree } from "folder_index.slint";
+import { SeriesRow } from "management.slint";
+
+// Only a handful of folders become a series, so this stays out of the folder menu.
+export component SeriesSettings inherits Rectangle {
+    in property <[Folder]> folders;
+    in property <bool> ready;
+    callback back();
+    callback privacy();
+    callback register(string,string);
+    callback unregister(string,string);
+    private property <[SeriesRow]> rows: IndexTree.series-list(folders,find.text);
+    function key(e: KeyEvent) -> EventResult {
+        if e.text==Key.F8 {privacy(); return accept;}
+        if e.text==Key.Escape {
+            if find.text!="" {find.text="";} else {back();}
+            return accept;
+        }
+        return reject;
+    }
+    init=>{find.focus();}
+    Text {x:0px; y:0px; height:34px; text:"시리즈 관리"; color:Graphite.ink; font-size:Graphite.body; font-weight:600; vertical-alignment:center;}
+    Action {filled:true;x:parent.width - 100px; y:0px; width:100px; height:32px; label:"라이브러리"; icon:"M7 2L1 8L7 14 M1 8H15"; trigger=>{root.back();}}
+    Text {
+        x:0px; y:36px; width:parent.width; height:24px; text:"시리즈는 작품이나 세계관 폴더에 쓰고, 그 안의 묶음은 폴더 우클릭 메뉴의 그룹 만들기로 만듭니다.";
+        color:Graphite.muted; font-size:Graphite.meta; vertical-alignment:center; overflow:elide;
+    }
+    find := TextField {x:0px; y:70px; width:parent.width; search:true; hint:"등록할 폴더 검색"; shortcut(e)=>{root.key(e)}}
+    Text {
+        x:0px; y:112px; height:28px; vertical-alignment:center; color:Graphite.muted; font-size:Graphite.meta;
+        text:find.text!="" ? "검색 결과   "+root.rows.length : "등록된 시리즈   "+root.rows.length;
+    }
+    if root.rows.length==0: Text {
+        x:0px; y:146px; height:36px; text:find.text!="" ? "맞는 폴더 없음" : "등록된 시리즈 없음"; color:Graphite.muted;
+        font-size:Graphite.label; vertical-alignment:center;
+    }
+    ListView {
+        y:142px; width:parent.width; height:max(0px,parent.height - self.y - 16px);
+        for row in root.rows: Rectangle {
+            height:46px;
+            Text {x:0px; y:row.place=="" ? 0px : 4px; height:row.place=="" ? 45px : 20px; width:parent.width - 116px; text:row.name;
+                color:Graphite.ink; font-size:Graphite.body; vertical-alignment:center; overflow:elide;}
+            if row.place!="": Text {x:0px; y:23px; height:18px; width:parent.width - 116px; text:row.place;
+                color:Graphite.muted; font-size:Graphite.meta; vertical-alignment:center; overflow:elide;}
+            Action {
+                filled:true; x:parent.width - self.width - 12px; width:88px; height:Graphite.row-height;
+                label:row.series ? "등록 해제" : "등록"; enabled:root.ready;
+                trigger=>{if row.series {root.unregister(row.id,row.name);} else {root.register(row.id,row.name);}}
+            }
+            Rectangle {y:parent.height - 1px; height:1px; background:Graphite.border;}
+        }
+    }
+}

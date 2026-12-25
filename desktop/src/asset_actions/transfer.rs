@@ -16,6 +16,8 @@ struct Batch {
     files: Vec<PathBuf>,
     report: results::Report,
     target: String,
+    // The series when the target is one of its character groups.
+    owner: String,
 }
 type Pending = Rc<RefCell<Batch>>;
 
@@ -28,6 +30,7 @@ fn clear(app: &Trial, pending: &Pending) {
     ui.set_dragging(false);
     ui.set_album(false);
     ui.set_key(Default::default());
+    ui.set_owner(Default::default());
     ui.set_destination(Default::default());
     ui.set_filename(Default::default());
     ui.set_problem(Default::default());
@@ -286,6 +289,7 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, picker: super::Shared) {
             {
                 let mut batch = state.borrow_mut();
                 batch.target = ui.get_key().to_string();
+                batch.owner = ui.get_owner().to_string();
             }
             ui.set_dragging(false);
             ui.set_open(true);

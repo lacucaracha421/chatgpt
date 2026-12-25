@@ -59,6 +59,26 @@ type Saved = Result<(String, Option<Report>), &'static str>;
 
 #[cfg(feature = "home-account")]
 fn save(editor: &Editor, batch: Batch, view: slint::Weak<Trial>) -> Saved {
+    if batch.files.is_empty() && !batch.owner.is_empty() {
+        use app_lib::library::characters::Error;
+        let added = editor
+            .inner
+            .drop_into_group(&batch.owner, &batch.target, &batch.ids)
+            .map_err(|e| match e {
+                Error::Invalid(message) => message,
+                Error::Stale | Error::NotFound => "그룹 변경 감지 · 다시 시도",
+                _ => "그룹에 넣기 실패 · 다시 시도",
+            })?;
+        let same = batch.ids.len() - added;
+        return Ok((
+            match (added, same) {
+                (0, _) => "이미 이 그룹에 있는 에셋".into(),
+                (n, 0) => format!("에셋 {n}개 그룹에 넣음"),
+                (n, same) => format!("에셋 {n}개 그룹에 넣음 · {same}개는 이미 있음"),
+            },
+            None,
+        ));
+    }
     if batch.files.is_empty() {
         editor.inner.manage_assets("folder-move", &batch.ids, &batch.target)?;
         return Ok((format!("에셋 {}개를 폴더로 이동 완료", batch.ids.len()), None));
