@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>카드팩 개봉 목업</title>
+<meta name="claude:search" content="라코믹스 카드팩 개봉 목업. 진열 상자에서 부스터 팩을 꺼내 은박을 뜯고, 카드 다섯 장을 한 장씩 넘겨 마지막 카드를 쪼아 본 뒤 보관할 카드를 고르는 3D 화면. 여섯 등급의 카드 디자인도 나란히 볼 수 있다. Trading card booster pack opening mockup.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>오늘의 카드</h1>
+  <div class="seg" role="group" aria-label="화면">
+    <button data-view="open" aria-pressed="true">팩 열기</button><button data-view="cards" aria-pressed="false">카드 디자인</button>
+  </div>
+  <button id="sound" class="icon" aria-pressed="true" aria-label="소리" title="소리 끄기"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8v4h3l4 3.5v-11L6 8z"/><path class="wave" d="M12.8 7.2a4 4 0 0 1 0 5.6M15 5a7 7 0 0 1 0 10"/><path class="cut" d="M13 7.8l4.4 4.4M17.4 7.8L13 12.2"/></svg></button>
+</header>
+<main>
+  <canvas id="stage" aria-label="카드팩 개봉 무대"></canvas>
+  <div id="spots" hidden></div>
+  <p id="hint" aria-live="polite"></p>
+  <p id="done" role="status"></p>
+  <div class="bar">
+    <button id="turn" hidden>뒷면 보기</button>
+    <button id="act" class="main" hidden></button>
+    <button id="skip" hidden>연출 건너뛰기</button>
+    <div id="choose" hidden><button id="all">전체 선택</button><button id="keep" class="main"></button></div>
+  </div>
+  <label id="trial" hidden>시안용 결과 <select id="best"><option value="lr">LR 포함</option><option value="ur">UR 포함</option><option value="ssr">SSR까지</option><option value="sr">SR까지</option></select></label>
+  <p id="loading">팩을 준비하는 중</p>
+</main>
+<script src="sound.js"></script>
+<script src="gl.js"></script>
+<script src="print.js"></script>
+<script src="cards.js"></script>
+<script src="stage.js"></script>
+</body>
+</html>

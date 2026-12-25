@@ -1,0 +1,42 @@
+# Card pack opening (2026-12-25)
+
+Mockup of the redesigned booster pack, card faces and opening sequence for the card collection. Claude built the 3D stage, pack print and interactions. Gemini (Antigravity, Neon) made the character art, card print and sounds. All art here is generated for the mockup and nothing comes from the production library.
+
+## Open it
+
+Serve the repository root, because WebGL cannot read images from `file://`:
+
+```powershell
+python -m http.server 8792 --bind 127.0.0.1
+```
+
+Then open `http://127.0.0.1:8792/docs/prototypes/card-pack-opening-20261225/index.html`.
+
+## Flow
+
+1. **Box**: drag a pack up out of the display box.
+2. **Pack in hand**: it tilts with the pointer. Drag sideways to see the back. Drag along the top from left to right to tear it. The torn line follows the pointer.
+3. **Open pack**: pull the cards up. They come out with their backs to the player and turn over together.
+4. **Stack**: slide the cards aside from the lowest tier up. The edge of the next SSR shines while the top card moves.
+5. **Last card**: stays covered. Peel any edge or corner to peek, and pull further to turn it.
+6. **Reveal**: UR and LR dim the table and light the card from behind.
+7. **Result**: pick the cards to keep. They go into an album page.
+
+Every gesture also has a button. `연출 건너뛰기` jumps to the result. `prefers-reduced-motion` drops particles and the light sweep.
+
+The `카드 디자인` tab shows all six tiers. Hover to tilt, click to enlarge and click again to flip.
+
+`#tear`, `#peel-lr`, `#show-ur`, `#result`, `#cards-ssr` and similar anchors open one state. `?still` freezes it for a screenshot. The `시안용 결과` picker is only for the mockup.
+
+## Files
+
+| File | Content |
+| --- | --- |
+| `gl.js` | WebGL2 layer and shaders: foil pack, bending and peeling card, per-tier foils, mat, lights |
+| `print.js` | Pack, display box, album page and mat print |
+| `cards.js` | Card faces and back: `CardPrint.compose(card, images, scale)`, `CardPrint.back(scale)` |
+| `stage.js` | Scene states, motion and input |
+| `sound.js` | Synthesised sounds, no audio files |
+| `img/` | Generated art. `*-cut` files have a transparent background |
+
+The shaders use no library, so they can move to the PC app's `glow` pass (`desktop/src/gl_video.rs`). That port has not been tried.

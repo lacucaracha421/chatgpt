@@ -1,0 +1,49 @@
+@font-face{font-family:Pretendard;src:url(../../../_tools/app/src/styles/fonts/PretendardVariable.woff2) format("woff2");font-weight:45 920}
+@font-face{font-family:"Noto Sans KR";src:url(../../../_tools/app/src/styles/fonts/NotoSansKR-700-korean.woff2) format("woff2");font-weight:700}
+@font-face{font-family:Anton;src:url(../../../_tools/app/src/styles/fonts/Anton-Regular.ttf)}
+@font-face{font-family:Cinzel;src:url(../../../_tools/app/src/styles/fonts/CinzelVariable.ttf);font-weight:400 900}
+/* The stage is a dark room in every theme; values follow Graphite. */
+:root{color-scheme:dark;--bg:#131314;--panel:#1b1b1d;--raised:#2a2a2d;--hover:#363639;--line:#38383c;--ink:#eeede9;--soft:#b6b4ae;--main:#eeeae0;--danger:#ff8a78}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:14px/1.4 Pretendard,"Malgun Gothic",sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+[hidden]{display:none!important}
+.sr{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+header{height:52px;flex:none;display:flex;align-items:center;gap:16px;padding:0 16px 0 24px;background:var(--panel);border-bottom:1px solid var(--line)}
+h1{font-size:16px;font-weight:650;margin:0;white-space:nowrap}
+.icon{margin-left:auto}
+button,select{font:500 14px/1 Pretendard,"Malgun Gothic",sans-serif;color:var(--ink);background:var(--raised);border:0;border-radius:7px;height:36px;padding:0 14px;cursor:pointer;white-space:nowrap}
+button:hover,select:hover{background:var(--hover)}
+:focus-visible{outline:2px solid #8db4ff;outline-offset:2px}
+.seg{display:flex;padding:2px;border-radius:8px;background:#111112}
+.seg button{height:28px;padding:0 12px;background:none;color:var(--soft);font-size:13px}
+.seg button[aria-pressed=true]{background:var(--raised);color:var(--ink);font-weight:600}
+.icon{width:36px;padding:0;background:none}
+.icon svg{width:20px;height:20px;display:block;margin:auto;fill:var(--ink)}
+.icon .wave,.icon .cut{fill:none;stroke:var(--ink);stroke-width:1.5;stroke-linecap:round}
+.icon[aria-pressed=true] .cut,.icon[aria-pressed=false] .wave{display:none}
+main{position:relative;flex:1;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.bar{position:absolute;left:16px;right:16px;bottom:20px;display:flex;justify-content:center;gap:8px;pointer-events:none}
+.bar button{height:40px;padding:0 18px;pointer-events:auto;box-shadow:0 4px 14px #0007}
+.bar .main{background:var(--main);color:#1a1917;font-weight:650}
+.bar .main:hover{background:#fff}
+.bar .danger,.bar .danger:hover{background:var(--danger);color:#2a0c06}
+#choose{display:flex;gap:8px}
+#hint{position:absolute;left:0;right:0;bottom:74px;margin:0;text-align:center;font-size:15px;font-weight:500;color:var(--ink);text-shadow:0 1px 8px #000,0 0 2px #000;opacity:0;transform:translateY(5px);transition:opacity .25s,transform .25s;pointer-events:none}
+#hint.on{opacity:1;transform:none;transition-delay:2.4s}
+#done{position:absolute;left:0;right:0;bottom:78px;margin:0;text-align:center;font-size:18px;opacity:0;transition:opacity .3s;pointer-events:none;text-shadow:0 1px 8px #000}
+#done.on{opacity:1}
+#trial{position:absolute;right:16px;top:14px;color:var(--soft);font-size:13px;display:flex;align-items:center;gap:8px}
+#trial select{height:32px;font-size:13px;padding:0 8px}
+#spots{position:absolute;inset:0;pointer-events:none}
+#spots button{position:absolute;padding:0;background:none;border-radius:8px;pointer-events:auto;display:block}
+#spots i{position:absolute;left:0;right:0;bottom:4px;text-align:center;font-style:normal;font-size:13px;color:var(--soft);text-shadow:0 1px 6px #000}
+#spots b{position:absolute;right:-7px;top:-9px;width:26px;height:26px;border-radius:50%;background:var(--main);display:grid;place-items:center;transform:scale(.4);opacity:0;transition:.18s ease-out}
+#spots [aria-pressed=true] b{transform:none;opacity:1}
+#spots [aria-pressed=true] i{color:var(--ink);font-weight:600}
+#spots svg{width:16px;fill:none;stroke:#1a1917;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#loading{position:absolute;inset:0;margin:0;display:grid;place-items:center;background:var(--bg);color:var(--soft);transition:opacity .35s}
+#loading.gone{opacity:0;pointer-events:none}
+@media(max-width:620px){header{padding:0 8px 0 16px;gap:10px}.bar button{padding:0 14px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
