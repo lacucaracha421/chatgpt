@@ -89,6 +89,19 @@ fn group_options(root: &Path, series: &str) -> Result<Vec<Value>> {
     }
     Ok(groups)
 }
+/// Character id to its group's id and name, for one series.
+#[cfg(feature = "home-account")]
+pub(crate) fn target_groups(
+    db: &rusqlite::Connection,
+    series: &str,
+) -> rusqlite::Result<std::collections::HashMap<String, (String, String)>> {
+    db.prepare(
+        "SELECT m.target_id,g.id,g.name FROM character_group_members m
+         JOIN character_groups g ON g.id=m.group_id WHERE g.series_id=?1",
+    )?
+    .query_map([series], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?
+    .collect()
+}
 #[cfg(feature = "home-account")]
 fn review_series(root: &Path) -> Result<Vec<(String, String)>> {
     let (db, _guards) = crate::library::account_connection(root).ok_or(STALE)?;
@@ -135,7 +148,10 @@ fn attach_review_picker(app: &Trial, root: Option<PathBuf>) {
                 Ok(rows) => {
                     let folders: Vec<_> = rows
                         .into_iter()
-                        .map(|(id, name)| OrganizeOption { name: name.into(), detail: id.into() })
+                        .map(|(id, name)| OrganizeOption {
+                            name: name.into(),
+                            detail: id.into(),
+                        })
                         .collect();
                     if folders.is_empty() {
                         ui.set_review_note("등록된 시리즈 없음".into());
@@ -686,7 +702,27 @@ impl State {
                     return Err("레퍼런스는 최대 8장까지 지정 가능");
                 }
             }
-            "groups" | "targets" => self.mode = op.into(),
+            "groups" => self.mode = op.into(),
+            "targets" => {
+                // The group picked for the new character says where to look first.
+                let (db, _guards) = crate::library::account_connection(root).ok_or(STALE)?;
+                let groups =
+                    target_groups(&db, text(&self.preview, "series")).map_err(|_| STALE)?;
+                let chosen = self.group["id"].as_str();
+                let rows = self.preview["targets"].as_array_mut().ok_or(STALE)?;
+                for (i, row) in rows.iter_mut().enumerate() {
+                    let group = groups.get(text(row, "id"));
+                    let first = chosen.is_some() && group.map(|g| g.0.as_str()) == chosen;
+                    let name = group.map_or("", |g| g.1.as_str());
+                    row["detail"] = json!(name);
+                    row["first"] = json!(first);
+                    if row["order"].is_null() {
+                        row["order"] = json!(i);
+                    }
+                }
+                rows.sort_by_key(|row| (row["first"] != true, row["order"].as_u64()));
+                self.mode = op.into();
+            }
             "cancel-picker" => self.mode = "preview".into(),
             "create-child" if self.mode == "children" => {
                 let id = editor.inner.create_child_series(
@@ -1685,6 +1721,12 @@ pub fn attach(
     });
     let (weak, owner) = (app.as_weak(), control.clone());
     ui.on_run(move |op, index| owner.run(&weak.unwrap(), op.to_string(), index));
+    ui.on_matching(|options, query| {
+        ModelRc::new(VecModel::from(crate::find::name_hits(
+            options.iter().map(|o| o.name),
+            &query,
+        )))
+    });
     let weak = app.as_weak();
     ui.on_dismiss(move || control.clear(&weak.unwrap()));
     session

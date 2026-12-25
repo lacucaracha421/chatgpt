@@ -78,6 +78,7 @@ export global Organizer {
     in property <image> main;
     in property <[image]> refs;
     in property <[OrganizeOption]> options;
+    pure callback matching([OrganizeOption],string) -> [int];
     in-out property <string> name;
     callback open(string,string);
     callback proposal(string,string,string);
@@ -543,8 +544,10 @@ export component OrganizerDialog inherits Rectangle {
         else {return reject;}
         return accept;
     }
+    // Filters the characters offered by "기존 캐릭터에 연결"; empty elsewhere.
+    private property <string> link-query;
     init=>{keys.focus();}
-    changed mode=>{keys.focus();}
+    changed mode=>{link-query="";if mode!="targets" {keys.focus();}}
     changed intermission=>{if root.intermission {keys.focus();}}
     keys:=FocusScope {width:0px;key-pressed(e)=>{root.key(e)}}
     TouchArea {clicked=>{Organizer.close();}scroll-event(_)=>{return accept;}}
@@ -660,14 +663,24 @@ export component OrganizerDialog inherits Rectangle {
                 trigger=>{Organizer.run("create-child",-1);}shortcut(e)=>{root.key(e)}}
         }
         if !root.show-photo && root.mode!="status" && root.mode!="scope": Rectangle {
-            y:root.mode=="children"?110px:58px;height:parent.height - self.y - 40px;
+            private property <[int]> found:Organizer.matching(Organizer.options,root.link-query);
+            y:root.mode=="children"?110px:root.mode=="targets"?104px:58px;height:parent.height - self.y - 40px;
+            if root.mode=="targets":TextField {
+                x:12px;y:-40px;width:parent.width - 24px;search:true;hint:"캐릭터 이름 검색";text<=>root.link-query;
+                init=>{self.focus();}
+                shortcut(e)=>{root.key(e)}
+            }
+            if !Organizer.busy && Organizer.options.length>0 && found.length==0:Text {
+                text:"검색 결과 없음";vertical-alignment:center;horizontal-alignment:center;color:Graphite.muted;
+            }
             if !Organizer.busy && Organizer.options.length==0 && Organizer.problem=="": Text {
                 text:root.mode=="children"?"등록된 하위 시리즈 없음":root.mode=="series" || root.mode=="pick" ? "등록된 시리즈 없음" :root.mode=="targets"?"연결할 캐릭터 없음":"선택할 그룹 없음";
                 vertical-alignment:center;horizontal-alignment:center;color:Graphite.muted;
             }
             ListView {
                 x:12px;width:parent.width - 24px;
-                for item[i] in Organizer.options:Rectangle {
+                for i in parent.found:Rectangle {
+                    private property <OrganizeOption> item:Organizer.options[i];
                     height:54px;width:parent.width;
                     Text {x:6px;width:parent.width - 186px;y:item.detail==""?0px:2px;height:item.detail==""?52px:26px;text:item.name;
                         color:Graphite.ink;vertical-alignment:center;overflow:elide;}

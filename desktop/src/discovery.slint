@@ -30,6 +30,7 @@ export global Discovery {
     in property <string> problem;
     in property <string> notice;
     in property <string> picker;
+    pure callback matching([string],string) -> [int];
     in property <string> heading;
     in property <string> hint;
     in property <bool> finding;
@@ -159,8 +160,15 @@ export component DiscoveryOverlay inherits Rectangle {
             TouchArea {}
             Copy {x:16px;y:4px;height:48px;text:Discovery.picker=="folders"?"그룹":"등록 대상";font-weight:600;}
             Tool {filled:true;x:parent.width - 78px;y:12px;width:64px;label:"닫기";op:"back";}
-            ListView {x:12px;y:54px;width:parent.width - 24px;height:parent.height - 68px;
-                for v[i] in Discovery.options:Tool {width:parent.width;label:v;pos:i;op:"pick";}
+            private property <string> query;
+            private property <bool> searching:Discovery.picker=="targets";
+            private property <[int]> found:Discovery.matching(Discovery.options,query);
+            if searching:TextField {x:12px;y:54px;width:parent.width - 24px;search:true;hint:"캐릭터 이름 검색";text<=>query;
+                init=>{self.focus();}
+                shortcut(e)=>{if e.text==Key.Escape {Discovery.run("back",0);return accept;} return reject;}}
+            if found.length==0:Copy {x:16px;y:100px;height:32px;text:"검색 결과 없음";}
+            ListView {x:12px;y:searching?94px:54px;width:parent.width - 24px;height:parent.height - self.y - 14px;
+                for i in parent.found:Tool {width:parent.width;label:Discovery.options[i];pos:i;op:"pick";}
             }
         }
     }

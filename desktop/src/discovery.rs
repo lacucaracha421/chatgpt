@@ -397,8 +397,17 @@ impl State {
                 .enumerate()
                 .filter_map(|(i, v)| (v["seriesId"] == g.series).then_some(i))
                 .collect();
+            let group = |i: usize| {
+                cat.folders
+                    .iter()
+                    .find(|f| list(f, "targetIds").iter().any(|id| *id == source[i]["id"]))
+            };
             if targets {
-                self.options.sort_by_key(|&i| text(&source[i], "name"));
+                self.options.sort_by_key(|&i| {
+                    let chosen =
+                        folder.is_some_and(|f| group(i).is_some_and(|g| g["id"] == f["id"]));
+                    (!chosen, text(&source[i], "name"))
+                });
             }
             let mut rows: Vec<slint::SharedString> = vec![if targets {
                 "새 캐릭터".into()
@@ -406,9 +415,11 @@ impl State {
                 "그룹 없음".into()
             }];
             rows.extend(self.options.iter().map(|&i| {
+                let place = group(i).filter(|_| targets).map_or("", |g| text(g, "name"));
                 format!(
-                    "{}{}",
+                    "{}{}{place}{}",
                     text(&source[i], "name"),
+                    if place.is_empty() { "" } else { "  ·  " },
                     if targets && suggested == Some(i) {
                         " · 추천"
                     } else {
@@ -963,6 +974,7 @@ pub fn attach(
     });
     let (weak, o) = (app.as_weak(), owner.clone());
     ui.on_run(move |op, index| o.run(&weak.unwrap(), &op, index as usize));
+    ui.on_matching(|names, query| model(crate::find::name_hits(names.iter(), &query)));
     let weak = app.as_weak();
     ui.on_close(move || {
         let app = weak.unwrap();

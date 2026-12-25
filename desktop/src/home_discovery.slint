@@ -1,5 +1,5 @@
 import { Graphite } from "graphite.slint";
-import { Action } from "controls.slint";
+import { Action, TextField } from "controls.slint";
 import { ListView } from "std-widgets.slint";
 
 export struct HomeDiscoveryItem {
@@ -13,6 +13,7 @@ export struct HomeDiscoveryItem {
 export struct LinkChoice {
     id: string,
     name: string,
+    group: string,
 }
 
 export global HomeDiscovery {
@@ -23,6 +24,7 @@ export global HomeDiscovery {
     in property <bool> busy;
     in property <string> problem;
     in property <[LinkChoice]> choices;
+    pure callback matching([LinkChoice], string) -> [int];
     callback refresh();
     callback open-all();
     callback register(int);
@@ -230,6 +232,12 @@ export component HomeDiscoveryDialog inherits Rectangle {
         width: 0px;
         key-pressed(e) => { root.key(e) }
     }
+    private property <bool> linking: HomeDiscovery.linking;
+    private property <string> link-query;
+    changed linking => {
+        link-query = "";
+        if !linking { keys.focus(); }
+    }
 
     TouchArea {
         clicked => { root.dismiss(); }
@@ -352,19 +360,39 @@ export component HomeDiscoveryDialog inherits Rectangle {
                 wrap: word-wrap;
             }
 
-            if HomeDiscovery.choices.length > 0: ListView {
+            private property <[int]> found: HomeDiscovery.matching(HomeDiscovery.choices, root.link-query);
+            if HomeDiscovery.choices.length > 0: TextField {
                 x: 0px;
                 y: 48px;
+                width: parent.width - 8px;
+                search: true;
+                hint: "캐릭터 이름 검색";
+                text <=> root.link-query;
+                init => { self.focus(); }
+                shortcut(e) => { root.key(e) }
+            }
+            if HomeDiscovery.choices.length > 0 && found.length == 0: Text {
+                x: 0px;
+                y: 96px;
                 width: parent.width;
-                height: max(0px, parent.height - 48px);
-                for choice in HomeDiscovery.choices: Rectangle {
+                text: "검색 결과 없음";
+                color: Graphite.muted;
+                font-size: Graphite.body;
+            }
+            if HomeDiscovery.choices.length > 0: ListView {
+                x: 0px;
+                y: 88px;
+                width: parent.width;
+                height: max(0px, parent.height - self.y);
+                for n in parent.found: Rectangle {
+                    private property <LinkChoice> choice: HomeDiscovery.choices[n];
                     height: 40px;
                     Action {
                         x: 0px;
                         y: 3px;
                         width: parent.width - 8px;
                         height: Graphite.row-height;
-                        label: choice.name;
+                        label: choice.name + (choice.group == "" ? "" : "  ·  " + choice.group);
                         busy: HomeDiscovery.busy;
                         background: Graphite.surface;
                         border-color: Graphite.border;

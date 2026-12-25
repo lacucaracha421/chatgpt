@@ -205,19 +205,33 @@ impl State {
         ui.set_problem(Default::default());
         ui.set_choices(Default::default());
         let version = self.version.get();
-        let series_id = entry.series_id;
+        let (series_id, group) = (entry.series_id, entry.group_name);
         let (send, receive) = futures_channel::oneshot::channel();
         std::thread::spawn(move || {
             #[cfg(feature = "home-account")]
             let list = crate::library::account_connection(&root)
                 .map(|(reader, _guards)| {
-                    app_lib::library::MemoEditor::series_characters(&reader, &series_id)
+                    let groups =
+                        crate::organizer::target_groups(&reader, &series_id).unwrap_or_default();
+                    let mut rows =
+                        app_lib::library::MemoEditor::series_characters(&reader, &series_id)
+                            .into_iter()
+                            .map(|(id, name)| {
+                                let group = groups.get(&id).map_or("", |g| &g.1).to_owned();
+                                (id, name, group)
+                            })
+                            .collect::<Vec<_>>();
+                    // A find from one group's 기타 most likely belongs to that group.
+                    if let Some(group) = group.filter(|g| !g.is_empty()) {
+                        rows.sort_by_key(|row| row.2 != group);
+                    }
+                    rows
                 })
                 .unwrap_or_default();
             #[cfg(not(feature = "home-account"))]
             let list = {
-                let _ = (root, series_id);
-                Vec::<(String, String)>::new()
+                let _ = (root, series_id, group);
+                Vec::<(String, String, String)>::new()
             };
             let _ = send.send(list);
         });
@@ -234,9 +248,10 @@ impl State {
             }
             let choices = list
                 .into_iter()
-                .map(|(id, name)| LinkChoice {
+                .map(|(id, name, group)| LinkChoice {
                     id: id.into(),
                     name: name.into(),
+                    group: group.into(),
                 })
                 .collect();
             ui.set_choices(model(choices));
@@ -370,6 +385,10 @@ pub fn attach(
     });
     let (weak, st) = (app.as_weak(), owner.clone());
     ui.on_ignore(move |i| st.ignore(&weak.unwrap(), i));
+    ui.on_matching(|rows, query| {
+        use slint::Model;
+        model(crate::find::name_hits(rows.iter().map(|r| r.name), &query))
+    });
     let weak = app.as_weak();
     ui.on_close(move || {
         let app = weak.unwrap();
