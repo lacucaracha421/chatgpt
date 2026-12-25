@@ -783,7 +783,7 @@ pub fn library(app: &Trial, root: PathBuf) {
 mod lite_clip;
 
 pub fn library_session(app: &Trial, root: PathBuf, interactive: bool) {
-    let cache = if interactive {
+    let cache = if interactive || std::env::var_os("LAKOMICS_CHECK_PREVIEWS").is_some() {
         super::works::previews::Cache::open(&root)
     } else {
         None

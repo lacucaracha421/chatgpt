@@ -65,6 +65,9 @@ impl Cache {
         cancel: &std::sync::atomic::AtomicBool,
         verify: bool,
     ) -> (usize, usize, usize) {
+        if self.hero_entry(work).is_some_and(|e| e.open().is_none()) {
+            self.hero(work);
+        }
         if !matches!(work.kind.as_str(), "만화" | "게임" | "AV") {
             return (0, 0, 0);
         }
@@ -114,6 +117,31 @@ impl Cache {
         (generated, ready, missing)
     }
 
+    fn hero_entry(&self, work: &Work) -> Option<Entry> {
+        let slot = hash(("hero", &work.id));
+        Some(Entry {
+            path: self.dir.join(format!("{slot:016x}.rgba")),
+            stamp: hash((1u32, slot, works::hero_stamp(work)?)),
+        })
+    }
+
+    // A decoded backdrop takes milliseconds to read. The source is a photo of
+    // several megabytes, too slow to decode while its page opens.
+    pub(super) fn ready_hero(&self, work: &Work) -> Option<Pixels> {
+        let [image] = self.hero_entry(work)?.read()?;
+        Some(image)
+    }
+
+    pub(super) fn hero(&self, work: &Work) -> Option<Pixels> {
+        self.ready_hero(work).or_else(|| {
+            let image = super::hero(work)?;
+            if let Some(entry) = self.hero_entry(work) {
+                let _ = entry.write(&[&image]);
+            }
+            Some(image)
+        })
+    }
+
     // One slot per volume or modeled work. Replace obsolete versions in place.
     pub(super) fn entry(&self, work: &Work, volume: Option<usize>) -> Option<Entry> {
         let stamp = works::preview_stamp(&self.root, work, volume.unwrap_or(0))?;
@@ -144,7 +172,7 @@ impl Entry {
             file.read_exact(&mut header).ok()?;
             let w = u32::from_le_bytes(header[..4].try_into().ok()?);
             let h = u32::from_le_bytes(header[4..8].try_into().ok()?);
-            if w == 0 || h == 0 || w > 2048 || h > 2048 || w * h > 1024 * 1024 {
+            if w == 0 || h == 0 || w > 2048 || h > 2048 || w * h > 2 * 1024 * 1024 {
                 return None;
             }
             let mut plane = Pixels::new(w, h);

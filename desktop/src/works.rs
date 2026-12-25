@@ -203,6 +203,10 @@ pub(super) fn decode_image(bytes: &[u8], max: u32, sample: bool) -> Option<Pixel
     ))
 }
 
+fn hero(work: &Work) -> Option<Pixels> {
+    decode_image(&works::hero(work)?, 1440, false)
+}
+
 // Only the detailed work needs a soft backdrop. Keep a small blurred texture.
 fn backdrop(cover: &Pixels) -> Option<Pixels> {
     let rgba =
@@ -447,6 +451,52 @@ fn render_frame(
     }
 }
 
+// Put the backdrop up before rendering the model, unless the page opened with
+// one. A shelf cover already stands in for the model meanwhile.
+fn early_art(
+    weak: &slint::Weak<Trial>,
+    root: Option<&Path>,
+    work: &Work,
+    volume: usize,
+    hero: Option<&Pixels>,
+    cancel: &Cancel,
+) {
+    let ticket = cancel.clone();
+    let (tx, rx) = mpsc::channel();
+    let _ = weak.upgrade_in_event_loop(move |app| {
+        let info = app.get_work_info();
+        let _ = tx.send(
+            !ticket.load(Ordering::Relaxed)
+                && info.hero.size().width == 0
+                && info.backdrop.size().width == 0,
+        );
+    });
+    if rx.recv() != Ok(true) {
+        return;
+    }
+    let sharp = hero.is_some();
+    let Some(image) = hero.cloned().or_else(|| {
+        let cover = bookcase::cover(root, work, volume, 384)?;
+        backdrop(&cover)
+    }) else {
+        return;
+    };
+    let ticket = cancel.clone();
+    let _ = weak.upgrade_in_event_loop(move |app| {
+        if ticket.load(Ordering::Relaxed) || !app.get_work_dialog() || app.get_private_mode() {
+            return;
+        }
+        let mut info = app.get_work_info();
+        let image = Image::from_rgba8(image);
+        if sharp {
+            info.hero = image;
+        } else {
+            info.backdrop = image;
+        }
+        app.set_work_info(info);
+    });
+}
+
 fn worker(
     app: &Trial,
     root: Option<PathBuf>,
@@ -485,6 +535,24 @@ fn worker(
                     .as_ref()
                     .filter(|_| !large && kind != "영화")
                     .and_then(|cache| cache.entry(&work, None));
+                let hero = if large && kind != "만화" {
+                    match &disk {
+                        Some(cache) => cache.hero(&work),
+                        None => self::hero(&work),
+                    }
+                } else {
+                    None
+                };
+                if large {
+                    early_art(
+                        &weak,
+                        root.as_deref(),
+                        &work,
+                        volume,
+                        hero.as_ref(),
+                        &cancel,
+                    );
+                }
                 let Frame {
                     pixels,
                     spine,
@@ -514,7 +582,7 @@ fn worker(
                 if cancel.load(Ordering::Relaxed) {
                     continue;
                 }
-                // Show a complete high-resolution shell while the hero, liner,
+                // Show a complete high-resolution shell while the liner,
                 // disc and back print are still being decoded. Clones share pixels.
                 if large && detail.is_some() {
                     if let (Some(cover), Some(side), Some(front), Some(view)) =
@@ -539,13 +607,6 @@ fn worker(
                         });
                     }
                 }
-                let hero = if large && kind != "만화" && !cancel.load(Ordering::Relaxed) {
-                    root.as_deref()
-                        .and_then(|path| works::hero(path, id))
-                        .and_then(|bytes| decode_image(&bytes, 1440, false))
-                } else {
-                    None
-                };
                 if cancel.load(Ordering::Relaxed) {
                     continue;
                 }
@@ -632,7 +693,10 @@ fn worker(
                                 info.projected =
                                     projected.map(Image::from_rgba8).unwrap_or_default();
                             }
-                            info.backdrop = bg.map(Image::from_rgba8).unwrap_or_default();
+                            // The first volume already shows this blur.
+                            if volume != 0 || info.backdrop.size().width == 0 {
+                                info.backdrop = bg.map(Image::from_rgba8).unwrap_or_default();
+                            }
                         }
 
                         info.volume_index = volume as i32;
@@ -929,6 +993,7 @@ fn present(
     state: &State,
     dates: &Schedule,
     tx: &mpsc::Sender<Job>,
+    cache: Option<&previews::Cache>,
     cancel: Cancel,
 ) {
     let facts = w
@@ -991,6 +1056,16 @@ fn present(
             info.projected = tile.projected;
             info.straight = tile.straight;
         }
+    }
+    if let Some(image) = cache.and_then(|c| c.ready_hero(w)) {
+        info.hero = Image::from_rgba8(image);
+    } else if w.prints.hero.is_none() {
+        info.backdrop = info
+            .cover
+            .to_rgba8()
+            .and_then(|cover| backdrop(&cover))
+            .map(Image::from_rgba8)
+            .unwrap_or_default();
     }
     app.set_work_info(info);
     app.set_work_cover_loading(true);
@@ -1289,7 +1364,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, cache: Option<previews::Cache>
     });
     let weak = app.as_weak();
     let list = state.clone();
-    let thumbs = worker(app, root.clone(), false, cache);
+    let thumbs = worker(app, root.clone(), false, cache.clone());
     app.on_work_range(move |start, end| {
         let app = weak.unwrap();
         if app.get_works_open() && !app.get_private_mode() {
@@ -1297,7 +1372,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, cache: Option<previews::Cache>
         }
     });
     let weak = app.as_weak();
-    let large = worker(app, root.clone(), true, None);
+    let large = worker(app, root.clone(), true, cache.clone());
     let books = state.clone();
     let book_tx = large.clone();
     let book_app = app.as_weak();
@@ -1376,7 +1451,15 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, cache: Option<previews::Cache>
                     }
                 }
                 data.select_work(&app, &work);
-                present(&app, &work, &data, &data.dates, &large, ticket);
+                present(
+                    &app,
+                    &work,
+                    &data,
+                    &data.dates,
+                    &large,
+                    cache.as_ref(),
+                    ticket,
+                );
             } else {
                 app.set_work_failed(true);
             }
@@ -1385,6 +1468,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, cache: Option<previews::Cache>
         let weak = app.as_weak();
         let root = root.clone();
         let tx = large.clone();
+        let cache = cache.clone();
         let selected = state.clone();
         let id = id.to_string();
         let (send, receive) = futures_channel::oneshot::channel();
@@ -1416,6 +1500,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, cache: Option<previews::Cache>
                     &selected.borrow(),
                     &dates.unwrap_or_default(),
                     &tx,
+                    cache.as_ref(),
                     ticket,
                 );
             } else {

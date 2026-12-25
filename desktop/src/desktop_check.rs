@@ -321,6 +321,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
         // Turning a game through zero used to drop the plastic case and show
         // the raw cover. Keep that image exclusively for enlargement.
         app.invoke_show_work(0, Default::default());
+        // The backdrop belongs to the first frame, not to the finished case.
+        assert!(app.get_work_cover_loading() && app.get_work_info().backdrop.size().width > 0);
         wait("game package", || !app.get_work_cover_loading()).await;
         let game = app.get_work_info();
         assert_eq!(game.kind, "게임");

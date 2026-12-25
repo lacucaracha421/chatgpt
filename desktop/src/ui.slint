@@ -1965,9 +1965,14 @@ export component Trial inherits Window {
                     private property <WorkTile> work: root.work-rows[index];
                     x:8px; y:30px + i * 44px; width:parent.width - 17px; height:44px;
                     label:work.title; icon-only:true;
+                    // Fit the whole cover. Without a size the image draws at its
+                    // own resolution and shows only its middle.
                     Rectangle {
-                        x:10px; width:26px; height:36px; clip:true; border-radius:2px; background:Graphite.surface;
-                        Image {source:root.work-rows[index].cover;image-fit:cover;}
+                        private property <image> cover: root.work-rows[index].cover;
+                        private property <float> ratio: cover.width > 0 ? cover.width / max(1,cover.height) : 26 / 36;
+                        x:10px + (26px - self.width) / 2; width:min(26px,36px * ratio); height:self.width / ratio;
+                        clip:true; border-radius:2px; background:cover.width > 0 ? transparent : Graphite.surface;
+                        Image {width:100%; height:100%; source:parent.cover; image-fit:contain;}
                     }
                     Text {x:45px; width:parent.width - 55px; text:parent.work.title; vertical-alignment:center; font-size:Graphite.label; color:Graphite.ink; overflow:elide;}
                     trigger=>{root.show-work(index,"");}

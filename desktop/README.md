@@ -750,7 +750,9 @@ Visible tiles can load independently. For games, manga and AV, the PC saves
 the front cover, spine and two views of the model (angled and straight).
 It also saves individual spines for the manga edition on the shelf.
 Flat mode reads the front cover alone. The detail viewer renders the
-artwork at full resolution on demand.
+artwork at full resolution on demand. The wide artwork behind a game or
+movie is saved decoded, so it appears together with the page. Works without
+one show a blur of their shelf cover.
 
 The cache stores unencrypted RGBA previews, including AV, outside the library
 under `%LOCALAPPDATA%\Lakomics\CollectionPreviews`.
@@ -1418,7 +1420,9 @@ creator fields changed while the form was open, reopen it before saving.
 - For a library where every game has a local cover, set
   `$env:LAKOMICS_CHECK_GAME_COVERS = '1'` before the check to verify every
   game cover and projected case in batches of 12. This includes replacement
-  covers whose file names differ from the saved artwork IDs. Use
+  covers whose file names differ from the saved artwork IDs. It also opens up
+  to 40 games and reports when each backdrop appeared. That part skips the PC
+  preview cache unless `$env:LAKOMICS_CHECK_PREVIEWS = '1'` is set. Use
   `Remove-Item Env:LAKOMICS_CHECK_GAME_COVERS` afterward to return to the
   default sample check.
 

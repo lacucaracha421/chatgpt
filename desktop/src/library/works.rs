@@ -197,6 +197,37 @@ pub fn read(root: &Path, include_av: bool) -> Result<Vec<Work>, String> {
     let mut items = rows
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| CATALOG_ERROR)?;
+    // The backdrop has to be on screen with the work, so find its file here.
+    // The preferred artwork comes last and replaces the others.
+    let mut heroes = std::collections::HashMap::new();
+    let mut art = conn
+        .prepare(
+            "SELECT c.id,a.id,a.relative_path,a.mime_type
+             FROM collections c JOIN collection_work_artworks a ON a.collection_id=c.id
+             WHERE c.type IN ('game','movie','av') AND c.legacy_kind IS NOT 'gacha'
+               AND a.selected=1 AND (a.kind='hero' OR (c.type IN ('movie','av') AND a.kind='backdrop'))
+             ORDER BY a.kind='hero', a.id DESC",
+        )
+        .map_err(|_| CATALOG_ERROR)?;
+    let entries = art
+        .query_map([], |r| {
+            let id: String = r.get(0)?;
+            let path = artwork_path(
+                &root,
+                &id,
+                &r.get::<_, String>(1)?,
+                &r.get::<_, String>(2)?,
+                &r.get::<_, String>(3)?,
+            );
+            Ok((id, path))
+        })
+        .map_err(|_| CATALOG_ERROR)?;
+    for (id, path) in entries.flatten() {
+        heroes.insert(id, path);
+    }
+    for work in &mut items {
+        work.prints.hero = heroes.remove(&work.id).flatten();
+    }
     if include_av {
         // One read for the entire cast list. Reuse the same snapshot for
         // every filter and grouping change, without loading portrait data.
@@ -267,6 +298,7 @@ pub fn read(root: &Path, include_av: bool) -> Result<Vec<Work>, String> {
 pub struct Prints {
     cover: Option<PathBuf>,
     side: Option<PathBuf>,
+    pub hero: Option<PathBuf>,
 }
 
 // Same precedence as COLLECTION_SUMMARY_SQL. The volume must refer to its own
@@ -432,21 +464,8 @@ fn case_path(root: &Path, id: &str, kind: &str) -> Option<PathBuf> {
 
 // The stage uses the chosen hero, or a film's chosen backdrop. It never
 // substitutes either for a cover or opens provider URLs and local source paths.
-pub fn hero(root: &Path, id: &str) -> Option<Vec<u8>> {
-    let root = local_root(root).ok()?;
-    let (conn, _guards) = open(&root).ok()?;
-    let (art, relative, mime): (String, String, String) = conn
-        .query_row(
-            "SELECT a.id, a.relative_path, a.mime_type
-         FROM collections c JOIN collection_work_artworks a ON a.collection_id=c.id
-         WHERE c.id=?1 AND c.type IN ('game','movie','av') AND c.legacy_kind IS NOT 'gacha'
-           AND a.selected=1 AND (a.kind='hero' OR (c.type IN ('movie','av') AND a.kind='backdrop'))
-         ORDER BY a.kind='hero' DESC, a.id LIMIT 1",
-            [id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .ok()?;
-    read_artwork(&artwork_path(&root, id, &art, &relative, &mime)?)
+pub fn hero(work: &Work) -> Option<Vec<u8>> {
+    read_artwork(work.prints.hero.as_deref()?)
 }
 
 // Try only managed artwork for this work. A stale or undecodable alternative
@@ -622,6 +641,15 @@ pub fn preview_stamp(root: &Path, work: &Work, index: usize) -> Option<u64> {
         &work.facts,
     )
         .hash(&mut stamp);
+    Some(stamp.finish())
+}
+
+pub fn hero_stamp(work: &Work) -> Option<u64> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let path = work.prints.hero.as_deref()?;
+    let meta = checked_file(path).ok()?.metadata().ok()?;
+    let mut stamp = DefaultHasher::new();
+    (path, meta.len(), meta.modified().ok()?).hash(&mut stamp);
     Some(stamp.finish())
 }
 

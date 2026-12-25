@@ -475,6 +475,38 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
             .await;
         }
         println!("Game covers, spines and shelf cases ready: {work_total}/{work_total}");
+        let (mut first, mut late, mut done) = (0, Vec::new(), Vec::new());
+        for i in 0..work_total.min(40) as i32 {
+            app.invoke_work_range(i, i + 1);
+            ready(app, || {
+                app.get_work_rows()
+                    .row_data(i as usize)
+                    .is_some_and(|r| r.cover.size().width > 0)
+            })
+            .await;
+            let shown = || {
+                let info = app.get_work_info();
+                info.hero.size().width > 0 || info.backdrop.size().width > 0
+            };
+            let start = Instant::now();
+            app.invoke_show_work(i, Default::default());
+            if shown() {
+                first += 1;
+            } else {
+                ready(app, shown).await;
+                late.push(start.elapsed().as_millis());
+            }
+            ready(app, || !app.get_work_cover_loading()).await;
+            done.push(start.elapsed().as_millis());
+            app.invoke_navigate_back();
+        }
+        late.sort_unstable();
+        done.sort_unstable();
+        println!(
+            "Backdrops: {first} with the page, {} later {late:?} ms. Full case median {} ms",
+            late.len(),
+            done[done.len() / 2]
+        );
         app.invoke_choose_works(4);
         let av_total = app.get_work_rows().row_count();
         if av_total > 0 {
