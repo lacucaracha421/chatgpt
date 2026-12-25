@@ -1854,7 +1854,14 @@ impl Library {
                 "SELECT EXISTS(SELECT 1 FROM character_tagger_pending WHERE target_id=?1 AND asset_id=?2)",
                 params![target.id,asset_id], |r| r.get::<_,bool>(0),
             )?;
-            let hash = if request.decision == DecisionKind::Cleared || tagger_rejection {
+            // A person's "아님" only says who is not in the picture. It must hold even
+            // when the image has left the series folder since it was listed.
+            let direct_rejection =
+                request.decision == DecisionKind::Rejected && request.scan_id.is_none();
+            let hash = if request.decision == DecisionKind::Cleared
+                || tagger_rejection
+                || direct_rejection
+            {
                 transaction.query_row(
                     "SELECT content_hash FROM assets WHERE id=?1 AND status='normal'",
                     [asset_id],

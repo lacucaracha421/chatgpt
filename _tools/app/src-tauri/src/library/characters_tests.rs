@@ -1444,6 +1444,22 @@ fn human_relations_are_multi_character_atomic_idempotent_and_folder_independent(
 }
 
 #[test]
+fn an_image_outside_the_series_can_be_rejected_but_not_accepted() {
+    let f = Fixture::new();
+    let target = f.ready("A");
+    // Joining still needs the series folder. Only "아님" is free of it.
+    assert!(matches!(
+        f.decide(&target, &["asset-6"], DecisionKind::Accepted),
+        Err(Error::Invalid(_))
+    ));
+    assert_eq!(
+        f.decide(&target, &["asset-6"], DecisionKind::Rejected)
+            .unwrap(),
+        1
+    );
+}
+
+#[test]
 fn decision_history_survives_ref_changes_trash_and_asset_deletion() {
     let f = Fixture::new();
     let target = f.ready("A");
