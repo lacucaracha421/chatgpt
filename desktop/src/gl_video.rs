@@ -3,7 +3,10 @@
 use super::{Command, Sender, Trial};
 use glow::{HasContext, NativeFramebuffer, NativeTexture};
 use lite_player::{EmbeddedPlayer, VideoDecoder};
-use slint::{BorrowedOpenGLTextureBuilder, ComponentHandle, GraphicsAPI, Image, RenderingState};
+use slint::{
+    BorrowedOpenGLTextureBuilder, ComponentHandle, GraphicsAPI, Image, RenderingState, Timer,
+    TimerMode,
+};
 use std::{
     cell::RefCell,
     ffi::{c_void, CStr},
@@ -13,7 +16,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc,
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 type Resolver<'a> = &'a dyn Fn(&CStr) -> *const c_void;
@@ -138,6 +141,8 @@ struct State {
     gl: Option<glow::Context>,
     fallback: bool,
     decoder: VideoDecoder,
+    reclaim: Timer,
+    drains: u8,
 }
 
 impl Drop for State {
@@ -268,6 +273,44 @@ impl State {
         })
     }
 
+    /// The NVIDIA driver keeps deleted textures, in RAM as well as video memory,
+    /// until the GPU queue is drained. Without this, every full-size picture
+    /// viewed in a session stays allocated. Half a second after drawing begins,
+    /// drain a few frames in a row: the driver lets go some frames late.
+    unsafe fn after(&mut self, app: &Trial, api: &GraphicsAPI, owner: &Rc<RefCell<State>>) {
+        let mut wait = 500;
+        if self.drains > 0 {
+            if let GraphicsAPI::NativeOpenGL { get_proc_address } = api {
+                let resolve: Resolver = *get_proc_address;
+                self.gl
+                    .get_or_insert_with(|| glow::Context::from_loader_function_cstr(resolve))
+                    .finish();
+            }
+            self.drains -= 1;
+            if self.drains == 0 {
+                return;
+            }
+            wait = 30;
+        }
+        if self.reclaim.running() {
+            return;
+        }
+        let (owner, app) = (Rc::downgrade(owner), app.as_weak());
+        self.reclaim.start(
+            TimerMode::SingleShot,
+            Duration::from_millis(wait),
+            move || {
+                if let (Some(owner), Some(app)) = (owner.upgrade(), app.upgrade()) {
+                    let mut state = owner.borrow_mut();
+                    if state.drains == 0 {
+                        state.drains = 3;
+                    }
+                    app.window().request_redraw();
+                }
+            },
+        );
+    }
+
     unsafe fn before(&mut self, app: &Trial, api: &GraphicsAPI, sender: &Sender) {
         if app.get_private_mode() {
             self.request = None;
@@ -314,6 +357,8 @@ impl Output {
                 stream: None,
                 gl: None,
                 fallback: false,
+                reclaim: Timer::default(),
+                drains: 0,
             })),
             observer: Rc::default(),
             sender,
@@ -335,6 +380,9 @@ impl Output {
                     state.gl = None;
                 }
                 RenderingState::AfterRendering => {
+                    if let Some(app) = &app {
+                        unsafe { handle.state.borrow_mut().after(app, api, &handle.state) };
+                    }
                     if let Some(observer) = handle.observer.borrow_mut().as_mut() {
                         observer();
                     }

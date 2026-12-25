@@ -405,6 +405,9 @@ Set `LAKOMICS_BENCH_LOAD=1` with `--library-check` to time loading only:
 blank tiles and the time until none are blank for start, scrolling and folder
 switches, then the reads behind the side panels. It is read-only and quits
 when finished. Compare two builds only with the same optimization level.
+Set it to `memory` to repeat scrolling, full-size pictures and videos in an
+off-screen window. It prints a line after each round; watch the process from
+outside, since memory should settle instead of growing with every round.
 
 Set `LAKOMICS_CHECK_MANGA=1` for the full build's hidden `--library-check`
 to exercise the installed catalog, saved works and local series. It uses
