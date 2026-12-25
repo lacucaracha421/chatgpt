@@ -1,7 +1,7 @@
 use super::*;
 use slint::{
     winit_030::{
-        winit::event::{WindowEvent, ElementState, MouseButton},
+        winit::event::{ElementState, MouseButton, WindowEvent},
         EventResult, WinitWindowAccessor,
     },
     PhysicalPosition as Point, PhysicalSize,
@@ -99,7 +99,11 @@ struct Gesture {
 }
 impl Gesture {
     fn hold_row(&self) -> u8 {
-        if self.hold_row.get() == 2 { 2 } else { 1 }
+        if self.hold_row.get() == 2 {
+            2
+        } else {
+            1
+        }
     }
     fn note_flip(&self, prev: u8, next: u8, now: Instant) {
         if prev == next || (prev != 1 && prev != 2) {
@@ -123,8 +127,8 @@ impl Gesture {
     }
     fn release(&self, now: Instant) {
         if let Some(ts) = self.pressed_at.replace(None) {
-            let held = self.dragging.replace(false)
-                || now.saturating_duration_since(ts) >= HOLD_DELAY;
+            let held =
+                self.dragging.replace(false) || now.saturating_duration_since(ts) >= HOLD_DELAY;
             if held {
                 self.wave.set(None);
                 self.direction.set(None);
@@ -164,7 +168,7 @@ fn placement(saved: Option<Point>, size: PhysicalSize, scale: f32) -> Option<Poi
     use windows::Win32::{
         Foundation::POINT,
         Graphics::Gdi::{
-            MonitorFromPoint, GetMonitorInfoW, MONITORINFO, MONITOR_DEFAULTTONULL,
+            GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONULL,
             MONITOR_DEFAULTTOPRIMARY,
         },
     };
@@ -304,43 +308,53 @@ impl Overlay {
     pub(super) fn size(&self) -> PhysicalSize {
         self.window.window().size()
     }
+    /// Keeps the pet out of the taskbar and Alt+Tab. The native window can appear
+    /// after `show` returns, and winit may rewrite the style, so each tick checks it.
+    fn unlist(&self) {
+        #[cfg(windows)]
+        self.window.window().with_winit_window(|w| {
+            use slint::winit_030::winit::{
+                platform::windows::WindowExtWindows,
+                raw_window_handle::{HasWindowHandle, RawWindowHandle},
+            };
+            use windows::Win32::{
+                Foundation::HWND,
+                UI::WindowsAndMessaging::{
+                    GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_APPWINDOW,
+                    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+                },
+            };
+            let Ok(handle) = w.window_handle() else {
+                return;
+            };
+            let RawWindowHandle::Win32(raw) = handle.as_raw() else {
+                return;
+            };
+            let hwnd = HWND(raw.hwnd.get() as _);
+            let wanted = (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize;
+            let listed = WS_EX_APPWINDOW.0 as isize;
+            // Winit keeps this HWND alive throughout this callback.
+            let style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+            if style & (wanted | listed) == wanted {
+                return;
+            }
+            w.set_undecorated_shadow(false);
+            w.set_resizable(false);
+            unsafe {
+                let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (style | wanted) & !listed);
+            }
+            // Last: this removes the button the shell may already have added.
+            w.set_skip_taskbar(true);
+        });
+    }
     fn visible(&mut self, yes: bool) -> JobResult<()> {
         if self.visible == yes {
             return Ok(());
         }
         if yes {
             self.window.show().map_err(|_| "펫 창 표시 실패")?;
-            #[cfg(windows)]
-            self.window.window().with_winit_window(|w| {
-                use slint::winit_030::winit::{
-                    platform::windows::WindowExtWindows,
-                    raw_window_handle::{HasWindowHandle, RawWindowHandle},
-                };
-                use windows::Win32::{
-                    Foundation::HWND,
-                    UI::WindowsAndMessaging::{
-                        GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE,
-                        WS_EX_TOOLWINDOW,
-                    },
-                };
-                w.set_skip_taskbar(true);
-                w.set_undecorated_shadow(false);
-                w.set_resizable(false);
-                if let Ok(handle) = w.window_handle() {
-                    if let RawWindowHandle::Win32(raw) = handle.as_raw() {
-                        let hwnd = HWND(raw.hwnd.get() as _);
-                        // Winit keeps this HWND alive throughout this callback.
-                        unsafe {
-                            let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-                            SetWindowLongPtrW(
-                                hwnd,
-                                GWL_EXSTYLE,
-                                style | (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize,
-                            );
-                        }
-                    }
-                }
-            });
+            self.unlist();
         } else {
             self.window.hide().map_err(|_| "펫 창 숨김 실패")?;
         }
@@ -406,12 +420,12 @@ impl Overlay {
             self.idle_action = None;
             return;
         }
+        self.unlist();
         let mut holding = false;
         if let Some(ts) = self.gesture.pressed_at.get() {
             if !primary_button_down() {
                 self.gesture.release(now);
-            } else if self.gesture.dragging.get()
-                || now.saturating_duration_since(ts) >= HOLD_DELAY
+            } else if self.gesture.dragging.get() || now.saturating_duration_since(ts) >= HOLD_DELAY
             {
                 holding = true;
             }
