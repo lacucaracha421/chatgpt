@@ -18,6 +18,9 @@ const SAMPLE = {
   ur: { id: 'u1', tier: 'ur', name: '벨카노스', series: '흑요 화산', no: '151', set: 'LK01', level: 1, tint: '#e2341d', first: '2026.12.25', art: 'ur-bg', cut: 'ur-cut' },
   lr: { id: 'l1', tier: 'lr', name: '루미엘라', series: '별의 서고', no: '160', set: 'LK01', level: 1, tint: '#e9c46a', first: '2026.12.25', art: 'lr-bg', cut: 'lr-cut' },
 };
+// `window.REAL` ({ cards, pack }) swaps in other art; without it the generated samples are used.
+const REAL = window.REAL, POOL = Object.fromEntries(TIERS.map(t => [t, REAL ? REAL.cards.filter(c => c.tier === t) : [SAMPLE[t]]]));
+const COVER = REAL?.pack || { scene: 'lr-bg', back: 'ur-cut', hero: 'lr-cut', left: 'ur-cut', right: 'ssr-cut' };
 const DRAWS = { lr: ['n', 'r', 'sr', 'ssr', 'lr'], ur: ['n', 'r', 'sr', 'ssr', 'ur'], ssr: ['n', 'n', 'r', 'sr', 'ssr'], sr: ['n', 'n', 'r', 'r', 'sr'] };
 
 const canvas = $('stage'), reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -87,8 +90,8 @@ function slotPose(s) {
 
 let deals = 0;
 function deal() {
-  const list = DRAWS[best].map((t, i) => ({ ...SAMPLE[t], key: t, id: t + i, art2: i }));
-  if (list[0].tier === list[1].tier) list[1] = { ...list[1], was: 3, level: 4 };
+  const list = DRAWS[best].map((t, i) => { const c = POOL[t][(deals + i) % POOL[t].length]; return { ...c, key: c.id, id: t + i }; });
+  if (list[0].key === list[1].key) list[1] = { ...list[1], was: 3, level: 4 };
   deals++; cards = list.map((data, i) => ({ data, i, deal: deals, pose: pose(), state: 'pack', bend: [1, 0, 0], v: [0, 0], off: [0, 0], roll: 0, hide: 0, glow: 0, peel: null, chosen: rank(data) >= 2, shown: false, jitter: [Math.sin(i * 4.7) * .006, Math.sin(i * 2.9 + 1) * .005, Math.sin(i * 7.7) * .009] }));
   cards[4].hide = 1;
 }
@@ -281,7 +284,7 @@ function drawPack(b, s, mesh, far = false) {
   if (!s.noStrip) for (const side of [-1, 1]) R.use(R.pack, mesh, { ...base, uModel: matrix(s.strip || b), uSide: side, uStrip: 1, uOpen: 0, uCurl: s.curl || .2, uCurlMax: s.max || 1.6 });
 }
 function drawCard(c, b, dim = light.dim, glow = 0) {
-  const f = faces[c.key || c.tier], p = c.peelNow;
+  const f = faces[c.key], p = c.peelNow;
   R.use(R.card, R.grids.card, { uModel: matrix(b), uSize: CARD, uBend: c.bendNow || [1, 0, 0], uPeel: p ? [...p.m, ...p.n] : [0, 0, 1, 0], uPeelR: p ? p.r : .2, uPeelOn: p ? 1 : 0, uTier: rank(c), uHide: c.hideNow || 0, uHasSubject: f.subject ? 1 : 0, uBg: f.bg, uFrame: f.frame, uSubject: f.subject, uFront: f.front, uMask: f.mask, uBack: tex.back, uBackMask: tex.backMask, uTexel: [1 / 945, 1 / 1320], uDim: dim, uGlow: glow, uTint: GLOW[rank(c)], uAlpha: 1 });
 }
 function shadow(b, size, strength = .6) {          // cast on the mat, light from the upper left
@@ -397,12 +400,12 @@ function resize() {
 }
 const marks = window.marks = {}, mark_ = n => { marks[n] = Math.round(performance.now()); };
 async function start() {
-  const names = ['n', 'r', 'sr', 'ssr-bg', 'ssr-cut', 'ur-bg', 'ur-cut', 'lr-bg', 'lr-cut'];
+  const deck = TIERS.flatMap(t => POOL[t]), names = [...new Set([...deck.flatMap(c => [c.art, c.cut]), ...['scene', 'back', 'hero', 'left', 'right'].map(k => COVER[k])])].filter(Boolean);
   await Promise.all([...names.map(async n => { const im = new Image(); im.src = window.ART?.[n] || `img/${n}.webp`; await im.decode(); images[n] = im; }), ...['900 40px Pretendard', '700 40px Pretendard', '400 40px Pretendard', '400 40px Anton', '700 40px Cinzel', '700 40px "Noto Sans KR"'].map(f => document.fonts.load(f, '라코믹스 LAKOMICS 0123').catch(() => 0))]);
-  mark_('decode'); R = new Renderer(canvas); mark_('gl'); const f = foilTexture(); tex.foil = R.texture(f, { straight: true }); tex.pack = R.texture(packPrint(images), { straight: true }); tex.box = R.texture(boxPrint(images)); tex.mat = R.texture(matPrint()); tex.album = R.texture(albumPrint());
+  for (const k of ['scene', 'back', 'hero', 'left', 'right']) images[k] = images[COVER[k]]; images.at = COVER.at; mark_('decode'); R = new Renderer(canvas); mark_('gl'); const f = foilTexture(); tex.foil = R.texture(f, { straight: true }); tex.pack = R.texture(packPrint(images), { straight: true }); tex.box = R.texture(boxPrint(images)); tex.mat = R.texture(matPrint()); tex.album = R.texture(albumPrint());
   mark_('print'); const back = CardPrint.back(1.5); tex.back = R.texture(back.color); tex.backMask = R.texture(back.mask);
-  for (const t of TIERS) { const c = CardPrint.compose(SAMPLE[t], images, 1.5); faces[t] = Object.fromEntries(['bg', 'frame', 'subject', 'front', 'mask'].map(k => [k, c[k] ? R.texture(c[k]) : null])); await new Promise(r => setTimeout(r)); }
-  mark_('cards'); gallery = TIERS.map(t => ({ data: { ...SAMPLE[t], key: t }, pose: pose([0, 0, -9]), hover: false, lx: 0, ly: 0, spin: 0, spinTo: 0 }));
+  for (const d of deck) { const c = CardPrint.compose(d, images, 1.5); faces[d.id] = Object.fromEntries(['bg', 'frame', 'subject', 'front', 'mask'].map(k => [k, c[k] ? R.texture(c[k]) : null])); await new Promise(r => setTimeout(r)); }
+  mark_('cards'); gallery = TIERS.map(t => ({ data: { ...POOL[t][0], key: POOL[t][0].id }, pose: pose([0, 0, -9]), hover: false, lx: 0, ly: 0, spin: 0, spinTo: 0 }));
   resize(); fillBox(); ptr.x = W * .5; ptr.y = MID; restart(); cam.pitch = cam.to.pitch; cam.dist = cam.to.dist; cam.at = cam.to.at; solveCamera();
   preset(location.hash.slice(1)); draw(); $('loading').classList.add('gone'); document.title = document.title.replace(/ …$/, '');
   if (!frozen) requestAnimationFrame(loop); document.body.dataset.ready = '1'; mark_('ready');

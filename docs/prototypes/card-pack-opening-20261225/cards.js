@@ -1905,6 +1905,7 @@
     const fnL = makeCanvas(scale);
     const mask = new MaskBuilder(scale);
 
+    const cutHalo = Boolean(card.cut && images[card.cut]);
     // --- BG ---
     const bg = bgL.ctx;
     bg.fillStyle = "#120B09";
@@ -1928,7 +1929,8 @@
     }
     f.restore();
 
-    // Heavy Double-Forged Black & Gold Halo Crest
+    // Halo crest sits behind the subject, so full art without a cutout goes without it.
+    if (cutHalo) {
     f.save();
     f.beginPath(); f.arc(radCx, radCy, 254, 0, Math.PI * 2);
     f.strokeStyle = BRAND.ink; f.lineWidth = 28; f.stroke();
@@ -1957,6 +1959,7 @@
       }
     }
     f.restore();
+    }
 
     const drawHeavyURSide = (ctx, side, mode) => {
       ctx.save();
@@ -2205,8 +2208,10 @@
       g.strokeStyle = gray(rad % 56 === 0 ? 184 : 80, 0.72);
       g.beginPath(); g.arc(radCx, radCy, rad, 0, Math.PI * 2); g.stroke();
     }
-    g.beginPath(); g.arc(radCx, radCy, 254, 0, Math.PI * 2);
-    g.strokeStyle = gray(232); g.lineWidth = 16; g.stroke();
+    if (cutHalo) {
+      g.beginPath(); g.arc(radCx, radCy, 254, 0, Math.PI * 2);
+      g.strokeStyle = gray(232); g.lineWidth = 16; g.stroke();
+    }
 
     drawHeavyURSide(g, 1, "g");
     drawHeavyURSide(g, -1, "g");
@@ -2240,8 +2245,10 @@
     });
 
     const b = mask.b.ctx;
-    b.beginPath(); b.arc(radCx, radCy, 254, 0, Math.PI * 2);
-    b.strokeStyle = gray(255); b.lineWidth = 16; b.stroke();
+    if (cutHalo) {
+      b.beginPath(); b.arc(radCx, radCy, 254, 0, Math.PI * 2);
+      b.strokeStyle = gray(255); b.lineWidth = 16; b.stroke();
+    }
 
     drawHeavyURSide(b, 1, "b");
     drawHeavyURSide(b, -1, "b");

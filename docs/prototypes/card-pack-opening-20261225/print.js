@@ -28,6 +28,8 @@ function burst(x, cx, cy, r0, r1, n, fill) {
   x.fill();
 }
 
+// `images.at` can move a cover picture: [left, top, width] in atlas pixels.
+const put = (x, images, k, left, top, w) => { const im = images[k]; if (!im) return; [left, top, w] = images.at?.[k] || [left, top, w]; x.drawImage(im, left, top, w, w * im.naturalHeight / im.naturalWidth); };
 function packPrint(images) {
   return board(1440, 1301, (x, W, H) => {
     const w = W / 2;
@@ -37,14 +39,14 @@ function packPrint(images) {
     // A tilted window into the set's world, over bare film.
     x.save(); x.beginPath(); x.moveTo(0, H * .165); x.lineTo(w, H * .075); x.lineTo(w, H * .735); x.lineTo(0, H * .80); x.closePath();
     x.fillStyle = INK.black; x.fill(); x.clip();
-    x.drawImage(images['lr-bg'], -40, H * .02, w + 80, (w + 80) * 1.3334);
+    put(x, images, 'scene', -40, H * .02, w + 80);
     let g = x.createRadialGradient(w * .5, H * .37, 20, w * .5, H * .37, w * .95); g.addColorStop(0, 'rgba(255,214,150,.30)'); g.addColorStop(.35, 'rgba(232,54,30,.42)'); g.addColorStop(1, 'rgba(120,14,6,.88)');
     x.globalCompositeOperation = 'hard-light'; x.fillStyle = g; x.fillRect(0, 0, w, H); x.globalCompositeOperation = 'source-over';
     x.restore();
     // The dragon behind, the queen in front; both leave the window.
     x.save(); x.beginPath(); x.rect(0, 0, w, H * .80); x.clip(); x.shadowColor = 'rgba(20,10,8,.55)'; x.shadowBlur = 26;
-    x.drawImage(images['ur-cut'], -w * .24, -H * .150, w * 1.30, w * 1.30 * 1.3334);
-    x.shadowBlur = 34; x.drawImage(images['lr-cut'], w * .065, H * .165, w * 1.05, w * 1.05 * 1.3334); x.restore();
+    put(x, images, 'back', -w * .24, -H * .150, w * 1.30);
+    x.shadowBlur = 34; put(x, images, 'hero', w * .065, H * .165, w * 1.05); x.restore();
     // Name block.
     x.beginPath(); x.moveTo(0, H * .700); x.lineTo(w, H * .640); x.lineTo(w, H * .875); x.lineTo(0, H * .905); x.closePath(); x.fillStyle = INK.black; x.fill();
     x.beginPath(); x.moveTo(0, H * .862); x.lineTo(w, H * .827); x.lineTo(w, H * .895); x.lineTo(0, H * .915); x.closePath(); x.fillStyle = INK.red; x.fill();
@@ -81,8 +83,8 @@ function boxPrint(images) {
   return board(1024, 1024, (x, W) => {
     x.save(); x.beginPath(); x.moveTo(26, 0); x.lineTo(W - 26, 0); x.quadraticCurveTo(W, 0, W, 26); x.lineTo(W, 560); x.lineTo(0, 560); x.lineTo(0, 26); x.quadraticCurveTo(0, 0, 26, 0); x.clip();
     x.fillStyle = INK.red; x.fillRect(0, 0, W, 560); burst(x, W * .5, 300, 60, 900, 44, 'rgba(120,14,6,.50)');
-    x.save(); x.shadowColor = 'rgba(30,6,2,.6)'; x.shadowBlur = 22; x.drawImage(images['ur-cut'], -40, -112, 500, 667);
-    x.drawImage(images['ssr-cut'], W - 420, -20, 520, 693); x.restore();
+    x.save(); x.shadowColor = 'rgba(30,6,2,.6)'; x.shadowBlur = 22; put(x, images, 'left', -40, -112, 500);
+    put(x, images, 'right', W - 420, -20, 520); x.restore();
     x.save(); x.translate(W / 2, 168); x.rotate(-.05); wordmark(x, 'LAKOMICS', 0, 0, W * .52, 172, { top: '#FFFFFF', bottom: '#F1E9DC', depth: 12, rim: false }); x.restore();
     x.restore();
     x.fillStyle = INK.black; x.fillRect(0, 560, W, 240); x.fillStyle = INK.red; x.beginPath(); x.moveTo(0, 740); x.lineTo(W, 716); x.lineTo(W, 800); x.lineTo(0, 800); x.closePath(); x.fill();

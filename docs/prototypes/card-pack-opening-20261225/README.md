@@ -28,6 +28,10 @@ The `카드 디자인` tab shows all six tiers. Hover to tilt, click to enlarge 
 
 `#tear`, `#peel-lr`, `#show-ur`, `#result`, `#cards-ssr` and similar anchors open one state. `?still` freezes it for a screenshot. The `시안용 결과` picker is only for the mockup.
 
+## Other art
+
+A script that sets `window.REAL = { cards, pack }` and `window.ART` (name to data URI) before `stage.js` replaces the sample art. Without a `cut` picture an SSR, UR or LR card shows full art. Copies made with library pictures stay in the ignored `.tmp/` folder and are never committed.
+
 ## Files
 
 | File | Content |
