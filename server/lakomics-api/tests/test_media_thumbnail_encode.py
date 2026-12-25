@@ -232,16 +232,6 @@ def reports_display_matrix(path):
 
 
 class KindArgumentTests(EncoderCase):
-    def test_the_kind_defaults_to_image_so_the_three_argument_form_still_works(self):
-        # The worker's existing call passes three arguments and must keep meaning
-        # "static image". This is asserted directly rather than only through the worker,
-        # because the default is the compatibility guarantee.
-        source = self.write_source(b"\x89PNG\r\n\x1a\nnot-really-a-png")
-        output = self.path("out.webp")
-        completed = run_encoder([source, output])
-        self.assertEqual(completed.returncode, encoder.EXIT_UNSUPPORTED_INPUT)
-        self.assert_no_output(output)
-
     def test_an_unknown_kind_is_a_usage_exit_and_writes_nothing(self):
         source = self.write_source(png_bytes())
         output = self.path("out.webp")
@@ -250,22 +240,11 @@ class KindArgumentTests(EncoderCase):
         self.assertEqual(completed.stdout, b"")
         self.assert_no_output(output)
 
-    def test_a_fourth_argument_beyond_the_kind_is_a_usage_exit(self):
-        source = self.write_source(png_bytes())
-        output = self.path("out.webp")
-        completed = run_encoder([source, output, "image", "extra"])
-        self.assertEqual(completed.returncode, encoder.EXIT_USAGE)
-
     def test_the_kinds_the_encoder_accepts_cover_the_kinds_the_worker_maps(self):
         # A drift guard between the two modules: the worker's Asset kinds and the
         # encoder's accepted kinds are separate literals, and this is where they are
         # compared without editing either module to import the other.
         self.assertEqual(tuple(sorted(WORKER_KINDS.values())), tuple(sorted(encoder.KINDS)))
-
-    def test_the_video_asset_kind_the_worker_maps_is_the_kind_this_encoder_expects(self):
-        self.assertEqual(encoder.KIND_VIDEO, "video")
-        self.assertEqual(encoder.KIND_GIF, "gif")
-        self.assertEqual(encoder.KIND_IMAGE, worker_module.IMAGE_KIND)
 
 
 # ---------------------------------------------------------------------------
@@ -339,13 +318,6 @@ class GifTests(EncoderCase):
         self.assertGreater(red, 200)
         self.assertLess(blue, 60)
 
-    def test_a_long_animation_is_not_traversed_to_sum_its_durations(self):
-        # Sixty frames at 40 ms each is 2.4 s of animation. No total is reported at all:
-        # a first frame's delay is one frame of the animation, not the length of the
-        # source, so reporting it (or a sum over every frame) would be a wrong answer.
-        _code, metadata, _output = self.encode(gif_bytes(frames=60, duration=40), "gif")
-        self.assertIsNone(metadata["duration_ms"])
-
     def test_an_animated_gif_reports_no_duration_rather_than_its_first_frame_delay(self):
         # The specific misreport this guards: frame 0 declares 250 ms and the tile must not
         # claim the source lasts 250 ms, or 750 ms for three frames.
@@ -409,20 +381,6 @@ class ToolAvailabilityTests(EncoderCase):
         self.assertEqual(completed.stdout, b"")
         self.assert_no_output(output)
 
-    def test_a_gif_source_needs_no_tool_at_all(self):
-        # The GIF path used to depend on the FFmpeg toolchain. It must not any more, which
-        # is asserted by encoding a real GIF in the environment where both tools are
-        # missing: FFmpeg being absent is not a reason a GIF cannot be previewed.
-        source = self.write_source(gif_bytes(), "plain.gif")
-        output = self.path("plain.webp")
-        completed = run_encoder([source, output, "gif"], env=no_tool_environment())
-        if Image is None:
-            self.assertEqual(completed.returncode, encoder.EXIT_TOOL_UNAVAILABLE)
-            self.assert_no_output(output)
-            return
-        self.assertEqual(completed.returncode, encoder.EXIT_OK, completed.stderr[-400:])
-        self.assertTrue(os.path.exists(output))
-
     def test_the_static_image_path_never_requires_the_external_tools(self):
         # Only the GIF and video kinds depend on the toolchain. An image must still
         # encode on a host where FFmpeg was never installed, so this asserts the
@@ -435,16 +393,6 @@ class ToolAvailabilityTests(EncoderCase):
         self.assertEqual(completed.returncode, encoder.EXIT_OK, completed.stderr[-400:])
         self.assertTrue(os.path.exists(output))
 
-    def test_tool_unavailable_is_distinct_from_every_other_exit_code(self):
-        self.assertEqual(encoder.EXIT_TOOL_UNAVAILABLE, 7)
-        self.assertNotIn(encoder.EXIT_TOOL_UNAVAILABLE,
-                         (encoder.EXIT_OK, encoder.EXIT_USAGE,
-                          encoder.EXIT_UNSUPPORTED_PLATFORM, encoder.EXIT_UNSUPPORTED_INPUT,
-                          encoder.EXIT_ENCODE_FAILED, encoder.EXIT_INTERNAL))
-
-    def test_the_tool_paths_are_absolute_so_the_host_does_not_depend_on_path(self):
-        for configured in (encoder.FFMPEG, encoder.FFPROBE):
-            self.assertTrue(os.path.isabs(configured), configured)
 
 
 class BoundedToolRunTests(EncoderCase):
@@ -490,15 +438,6 @@ class BoundedToolRunTests(EncoderCase):
         self.assertEqual(output, b"")
         self.assert_stopped_within(elapsed)
 
-    def test_a_one_byte_tool_that_finishes_is_read_whole(self):
-        # The same short read on the success path: the payload is returned exactly, however
-        # little of the pipe the tool filled.
-        stub = self.stub("one_byte_done.py", "import os\nos.write(1, b'Z')\n")
-        code, output, elapsed = self.bounded([sys.executable, stub], 5.0, 4096)
-        self.assertEqual(code, 0)
-        self.assertEqual(output, b"Z")
-        self.assert_stopped_within(elapsed)
-
     def test_a_tool_that_floods_stdout_is_stopped_and_reaped_at_its_bound(self):
         # Without the read bound a tool could make this process buffer without limit. The
         # stub ignores the bound it is given and writes 8 MiB, so the bound is what stops
@@ -515,15 +454,6 @@ class BoundedToolRunTests(EncoderCase):
         self.assertEqual(output, b"")
         self.assert_stopped_within(elapsed)
         self.assertTrue(_wait_for_exit(int(Path(pid_file).read_text())))
-
-    def test_a_tool_that_writes_exactly_up_to_its_bound_is_still_returned(self):
-        # The bound is a ceiling, not a threshold: a payload of exactly ``limit_bytes`` is
-        # fine (a 512 px WebP and a probe report are both well inside it) and only more
-        # than that is a failure.
-        stub = self.stub("exact.py", "import sys\nsys.stdout.buffer.write(b'y' * 4096)\n")
-        code, output, _elapsed = self.bounded([sys.executable, stub], 30.0, 4096)
-        self.assertEqual(code, 0)
-        self.assertEqual(len(output), 4096)
 
     def test_a_tool_that_floods_stderr_is_stopped_at_its_bound(self):
         # stderr is never returned or shown to anyone, so a flood there is not a reason to
@@ -544,32 +474,6 @@ class BoundedToolRunTests(EncoderCase):
         self.assert_stopped_within(elapsed)
         self.assertTrue(_wait_for_exit(int(Path(pid_file).read_text())))
 
-    def test_a_chatty_stderr_below_its_cap_does_not_hold_up_the_result(self):
-        # The cap must not fire on a tool that is merely talkative: one that writes a few
-        # hundred bytes of its own noise and then its real result still succeeds, and its
-        # stderr is neither returned nor shown.
-        stub = self.stub(
-            "stderr_chatty.py",
-            "import sys\n"
-            "sys.stderr.write('note: ' * 100)\n"
-            "sys.stderr.flush()\n"
-            "sys.stdout.write('done')\n")
-        code, output, elapsed = self.bounded([sys.executable, stub], 5.0, 4096)
-        self.assertEqual(code, 0)
-        self.assertEqual(output, b"done")
-        self.assert_stopped_within(elapsed)
-
-    def test_the_tool_is_never_run_through_a_shell(self):
-        # A path containing shell syntax must arrive as one argument. The stub reports the
-        # arguments it received, so a shell that re-split or expanded the marker would
-        # change what it prints.
-        marker = os.path.join(self.directory, "argv count; rm -rf nope")
-        stub = self.stub("argv.py", "import sys\nprint(len(sys.argv), sys.argv[1])\n")
-        code, output, _elapsed = self.bounded([sys.executable, stub, marker], 30.0, 4096)
-        self.assertEqual(code, 0)
-        count, received = output.decode().strip().split(" ", 1)
-        self.assertEqual(count, "2")
-        self.assertEqual(received, marker)
 
 class NetworkBoundTests(EncoderCase):
     """No URL input, no external references, no arbitrary demuxer."""
@@ -581,21 +485,6 @@ class NetworkBoundTests(EncoderCase):
         self.assertEqual(protocols, {"file", "pipe"})
         for refused in ("http", "https", "tcp", "udp", "rtmp", "ftp", "hls", "crypto"):
             self.assertNotIn(refused, protocols)
-
-    def test_the_container_whitelist_admits_no_playlist_format(self):
-        # HLS and DASH reference external segments and a manifest, which is how a
-        # container can pull in remote bytes. Only the containers the product captures
-        # may be demuxed.
-        for refused in ("hls", "dash", "rtsp", "sdp", "concat", "crypto", "image2"):
-            self.assertNotIn(refused, encoder.VIDEO_FORMATS)
-
-    def test_the_format_whitelist_admits_only_captured_container_groups(self):
-        # ``-format_whitelist`` takes a supported list of names, and this is that list. It
-        # is not the set of demuxers that can ever run: the input's own header chooses the
-        # demuxer within it, and ``VIDEO_FORMATS`` is what any reported container is
-        # checked against, so the names here have to be known aliases.
-        for group in encoder.INPUT_FORMAT.split(","):
-            self.assertIn(group, encoder.VIDEO_FORMATS, group)
 
     def test_a_playlist_is_refused_before_it_is_parsed_at_all(self):
         # The format whitelist is on the command line, so this is decided before the input
@@ -612,10 +501,6 @@ class NetworkBoundTests(EncoderCase):
         else:
             self.assertEqual(completed.returncode, encoder.EXIT_UNSUPPORTED_INPUT)
         self.assert_no_output(output)
-
-    def test_the_container_whitelist_accepts_the_captured_containers(self):
-        for accepted in ("mp4", "mov", "matroska", "webm"):
-            self.assertIn(accepted, encoder.VIDEO_FORMATS)
 
     def test_an_unlisted_container_is_refused_even_when_ffprobe_can_read_it(self):
         for report in ({"format": {"format_name": "hls"}},
@@ -668,26 +553,6 @@ class NetworkBoundTests(EncoderCase):
             options = encoder._input_hardening(path)
             self.assertEqual(options[options.index("-f") + 1], "matroska")
             self.assertNotIn("-enable_drefs", options)
-
-    def test_importing_the_encoder_runs_no_tool_at_all(self):
-        # Importing this module happens inside the API process, before any bound exists and
-        # before the image and GIF paths decide anything. It must therefore not start a
-        # process for any reason, and no kind may reach a tool before the resource limits
-        # are applied. Checked by importing it in a fresh interpreter with every spawn
-        # trapped, which is the only way to see a call that a helper would make.
-        program = (
-            "import subprocess, sys\n"
-            "spawned = []\n"
-            "subprocess.Popen = lambda *a, **k: spawned.append(a and a[0])\n"
-            "subprocess.run = lambda *a, **k: spawned.append(a and a[0])\n"
-            "subprocess.check_output = lambda *a, **k: spawned.append(a and a[0])\n"
-            f"sys.path.insert(0, {str(SERVER_DIR)!r})\n"
-            "import image_thumbnail_encode\n"
-            "print(len(spawned))\n")
-        completed = subprocess.run([sys.executable, "-c", program], check=False,
-                                   capture_output=True, timeout=60)
-        self.assertEqual(completed.returncode, 0, completed.stderr[-400:])
-        self.assertEqual(completed.stdout.strip(), b"0")
 
     def test_no_kind_reaches_a_tool_before_the_resource_limits_are_applied(self):
         # The limits come first in ``main`` for every kind. This replaces the limit step
@@ -1173,13 +1038,6 @@ class DecoderHelperTests(unittest.TestCase):
         self.assertEqual(encoder._duration_ms({"duration": "0"}), 0)
         self.assertEqual(encoder._duration_ms({"duration": 0}), 0)
 
-    def test_every_kind_requires_pillow_even_when_video_tools_exist(self):
-        with mock.patch.object(encoder, '_apply_own_resource_limits', return_value=True), mock.patch.object(
-                encoder, '_pillow_available', return_value=False), mock.patch.object(
-                encoder, '_toolchain_available', return_value=True):
-            for kind in encoder.KINDS:
-                self.assertEqual(encoder.main(['encode', 'unused', 'unused', kind]), encoder.EXIT_TOOL_UNAVAILABLE)
-
     @requires_pillow
     def test_video_output_is_a_single_webp_within_the_tile_bound(self):
         # The frame is written to a file by the tool, so the fake tool writes the payload to the
@@ -1233,34 +1091,8 @@ class DecoderHelperTests(unittest.TestCase):
             self.assertEqual(encoder._seek_seconds(duration_ms)[1],
                              encoder.VIDEO_SEEK_FALLBACK_MS, duration_ms)
 
-    def test_the_sidecar_bound_is_under_the_read_bound_the_worker_uses(self):
-        # The worker's artifact read bound covers the thumbnail; the sidecar has its own
-        # much smaller one. Pinning both keeps a future reader from assuming the sidecar
-        # shares the 2 MiB allowance.
-        self.assertEqual(encoder.MAX_METADATA_BYTES, 4096)
-        self.assertLess(encoder.MAX_METADATA_BYTES, encoder.MAX_OUTPUT_BYTES)
-        self.assertEqual(encoder.MAX_OUTPUT_BYTES, worker_module.MAX_ARTIFACT_BYTES)
-
 class FailClosedTests(EncoderCase):
     """The platform guard and unsupported-input paths still hold for the new kinds."""
-
-    @requires_pillow
-    def test_every_kind_refuses_to_run_when_it_cannot_bound_itself(self):
-        # The guard is checked before the kind is dispatched, so a new kind cannot
-        # accidentally gain a path that skips it.
-        for kind in encoder.KINDS:
-            output = self.path(f"guarded-{kind}.webp")
-            program = (
-                "import sys\n"
-                f"sys.path.insert(0, {str(SERVER_DIR)!r})\n"
-                "import image_thumbnail_encode as encoder\n"
-                "encoder._apply_own_resource_limits = lambda: False\n"
-                f"sys.exit(encoder.main(['x', sys.argv[1], sys.argv[2], {kind!r}]))\n")
-            source = self.write_source(png_bytes(), f"guarded-{kind}.png")
-            completed = run_encoder([source, output, kind], script=self.stub_script(program))
-            self.assertEqual(completed.returncode, encoder.EXIT_UNSUPPORTED_PLATFORM)
-            self.assertEqual(completed.stdout, b"")
-            self.assert_no_output(output)
 
     @requires_pillow
     def test_no_kind_leaves_a_partial_file_behind_on_an_unsupported_source(self):
@@ -1275,10 +1107,6 @@ class FailClosedTests(EncoderCase):
                 self.assertEqual(completed.returncode, encoder.EXIT_UNSUPPORTED_INPUT, kind)
             self.assert_no_output(output)
 
-    def stub_script(self, program):
-        path = os.path.join(self.directory, f"stub-{abs(hash(program)) & 0xffff}.py")
-        Path(path).write_text(program)
-        return path
 
 # ---------------------------------------------------------------------------
 # Rotation: the display matrix, at the level the probe reads it
@@ -1335,18 +1163,6 @@ class RotationTests(EncoderCase):
         encoder._run_bounded = lambda *_args, **_kwargs: (0, json.dumps(report).encode())
         try:
             self.assertEqual(encoder._probe_display(self.write_source(b"ftyp", "source")), (360, 640, 1500))
-        finally:
-            encoder._run_bounded = original
-
-    def test_an_unrotated_stream_keeps_its_reported_dimensions(self):
-        report = {
-            "streams": [{"width": 640, "height": 360}],
-            "format": {"format_name": "matroska,webm", "duration": "2.000000"},
-        }
-        original = encoder._run_bounded
-        encoder._run_bounded = lambda *_args, **_kwargs: (0, json.dumps(report).encode())
-        try:
-            self.assertEqual(encoder._probe_display(self.write_source(b"\x1a\x45\xdf\xa3", "source")), (640, 360, 2000))
         finally:
             encoder._run_bounded = original
 

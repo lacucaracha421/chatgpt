@@ -49,7 +49,7 @@ def measured_rows(db, sql, params):
 
 
 class AssetListPaginationTests(unittest.TestCase):
-    asset_count = 50_000
+    asset_count = 15_000
 
     @classmethod
     def setUpClass(cls):

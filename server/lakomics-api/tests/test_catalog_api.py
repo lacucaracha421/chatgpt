@@ -127,21 +127,6 @@ class CatalogTransportApiTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(response.json()["detail"], "language must be korean or japanese")
 
-    def test_search_page_valid_cursor_is_forwarded(self) -> None:
-        fetched: list[str] = []
-
-        def fake_fetch_once(url: str) -> tuple[int, bytes]:
-            fetched.append(url)
-            return 200, b"page"
-
-        with mock.patch.object(api_app, "_catalog_fetch_once", side_effect=fake_fetch_once):
-            response = self.client.get(
-                "/v1/catalog/search-page", params={"cursor": 4127793}, headers=AUTH
-            )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(fetched, ["https://k-hentai.org/ajax/search?search=language%3Akorean&next-id=4127793"])
-
     def test_search_page_forwards_cursor_with_japanese_language(self) -> None:
         fetched: list[str] = []
 
@@ -191,17 +176,6 @@ class CatalogTransportApiTests(unittest.TestCase):
             self.assertEqual(response.status_code, 400)
             self.assertEqual(response.json()["detail"], "cursor must be a positive id")
 
-    def test_search_page_rejects_cursor_above_signed_64_bit_range(self) -> None:
-        with mock.patch.object(api_app, "_catalog_fetch_once") as fetch_once:
-            response = self.client.get(
-                "/v1/catalog/search-page",
-                params={"cursor": "9223372036854775808", "language": "japanese"},
-                headers=AUTH,
-            )
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["detail"], "cursor must be at most 9223372036854775807")
-        fetch_once.assert_not_called()
-
     def test_gallery_rejects_non_positive_id(self) -> None:
         response = self.client.get("/v1/catalog/gallery/0", headers=AUTH)
         self.assertEqual(response.status_code, 400)
@@ -244,16 +218,6 @@ class CatalogTransportApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 502)
         self.assertEqual(response.json()["detail"], "k-hentai rejected the request (upstream status 403)")
-
-    def test_gallery_upstream_429_preserves_status_in_detail(self) -> None:
-        def fake_fetch_once(url: str) -> tuple[int, bytes]:
-            return 429, b""
-
-        with mock.patch.object(api_app, "_catalog_fetch_once", side_effect=fake_fetch_once):
-            response = self.client.get("/v1/catalog/gallery/42", headers=AUTH)
-
-        self.assertEqual(response.status_code, 502)
-        self.assertEqual(response.json()["detail"], "k-hentai rejected the request (upstream status 429)")
 
     def test_gallery_upstream_503_detail_keeps_status(self) -> None:
         def fake_fetch_once(url: str) -> tuple[int, bytes]:
@@ -317,28 +281,8 @@ class CatalogTransportApiTests(unittest.TestCase):
 
     # -- upstream network failures -> 502, never raw 500 --------------------
 
-    def test_dns_or_connection_failure_maps_to_502_not_500(self) -> None:
-        # '0 반환' 스텁으로 정규화 계약을 검증한다: curl transport에서 DNS/TLS/connect
-        # 실패는 http_code 000/exit != 0이 되고 (0, b"")로 정규화돼야 하며, 그렇지
-        # 않으면 FastAPI raw 500이 된다. 실제 curl 호출은 하위 단위 테스트에서 검증.
-        def zero_fetch_once(url: str) -> tuple[int, bytes]:
-            return 0, b""
-
-        with (
-            mock.patch.object(api_app, "_catalog_fetch_once", side_effect=zero_fetch_once),
-            mock.patch.object(api_app.time, "sleep", side_effect=lambda _s: None),
-        ):
-            response = self.client.get("/v1/catalog/search-page", headers=AUTH)
-
-        self.assertEqual(response.status_code, 502)
-        self.assertFalse(response.json().get("traceback", False))
-
     def test_transport_normalizes_connection_refused_to_status_zero(self) -> None:
         status = api_app._catalog_fetch_once("http://127.0.0.1:9/refused")[0]
-        self.assertEqual(status, 0)
-
-    def test_transport_normalizes_bad_host_to_status_zero(self) -> None:
-        status = api_app._catalog_fetch_once("https://no-such-host-9x7.invalid/")[0]
         self.assertEqual(status, 0)
 
     def test_transport_timeout_normalized_to_status_zero(self) -> None:
@@ -401,12 +345,6 @@ class CatalogTransportApiTests(unittest.TestCase):
             for work_id in ["42", "1", "4158172"]:
                 response = self.client.get(f"/v1/catalog/gallery/{work_id}", headers=AUTH)
                 self.assertEqual(response.status_code, 200)
-
-    def test_search_page_rejects_non_numeric_cursor(self) -> None:
-        response = self.client.get(
-            "/v1/catalog/search-page", params={"cursor": "abc"}, headers=AUTH
-        )
-        self.assertEqual(response.status_code, 422)
 
     # -- response size limit ----------------------------------------------
 

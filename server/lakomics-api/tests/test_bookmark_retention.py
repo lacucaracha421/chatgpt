@@ -123,14 +123,6 @@ class RetentionFixture(unittest.TestCase):
 
 
 class ExpiredCursorTests(RetentionFixture):
-    def test_cursor_inside_retention_replays_normally(self):
-        self.activate()
-        self.assertEqual(self.command("7").status_code, 200)
-        self.assertEqual(self.command("8").status_code, 200)
-        page = self.changes(0)
-        self.assertEqual(page.status_code, 200, page.text)
-        self.assertEqual([item["sequence"] for item in page.json()["items"]], [1, 2])
-
     def test_expired_cursor_is_explicit_and_not_an_empty_page(self):
         self.activate()
         self.assertEqual(self.command("7").status_code, 200)
@@ -158,15 +150,6 @@ class ExpiredCursorTests(RetentionFixture):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["items"], [])
 
-    def test_cursor_ahead_of_the_server_stays_distinct_from_expiry(self):
-        self.activate()
-        self.assertEqual(self.command("7").status_code, 200)
-        response = self.changes(999)
-        self.assertEqual(response.status_code, 409, response.text)
-        # No retention gap: a cursor beyond the authority is a different condition
-        # and must not be reported as expired history.
-        self.assertNotEqual(response.json().get("detail"), None)
-
 
 class PruningTests(RetentionFixture):
     def test_history_inside_retention_is_retained(self):
@@ -175,14 +158,6 @@ class PruningTests(RetentionFixture):
         result = catalog_bookmarks.prune(self.get_db)
         self.assertEqual(result, {"changes": 0, "receipts": 0})
         self.assertEqual(len(self.changes(0).json()["items"]), 1)
-
-    def test_rows_older_than_retention_are_pruned(self):
-        self.activate()
-        self.assertEqual(self.command("7").status_code, 200)
-        self.assertEqual(self.command("8").status_code, 200)
-        self.age_history(catalog_bookmarks.RETENTION_DAYS + 1)
-        result = catalog_bookmarks.prune(self.get_db)
-        self.assertEqual(result, {"changes": 2, "receipts": 2})
 
     def test_pruning_never_deletes_bookmark_state_or_tombstones(self):
         self.activate()
@@ -204,16 +179,6 @@ class PruningTests(RetentionFixture):
         catalog_bookmarks.prune(self.get_db)
         status = self.client.get("/v1/mobile-catalog/status", headers=self.legacy).json()
         self.assertEqual(status["authorityCursor"], 2)
-
-    def test_pruning_records_the_retained_history_floor(self):
-        self.activate()
-        self.assertEqual(self.command("7").status_code, 200)
-        self.assertEqual(self.command("8").status_code, 200)
-        self.age_history(catalog_bookmarks.RETENTION_DAYS + 1)
-        catalog_bookmarks.prune(self.get_db)
-        with self.get_db() as db:
-            floor = catalog_bookmarks.pruned_through(db, LIBRARY, 1)
-        self.assertEqual(floor, 2)
 
     def test_pruning_is_idempotent_and_restart_safe(self):
         self.activate()

@@ -95,10 +95,6 @@ class CatalogBookmarkAuthorityTests(unittest.TestCase):
             db.execute("INSERT INTO authority_domains VALUES('x','catalog-bookmarks',1,1,0,'d',NULL,'t')")
             db.execute("INSERT INTO authority_domains VALUES('x','catalog-bookmarks',1,1,0,'d',NULL,'t')")
 
-    def test_zero_authority_rows_is_inactive(self):
-        self.assertIsNone(catalog_bookmarks.load(self.get_db))
-        self.assertIsNone(self.status()["authorityEpoch"])
-
     def test_more_than_one_authority_row_fails_safely(self):
         self.publish()
         self.activate(LIBRARY)

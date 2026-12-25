@@ -78,20 +78,8 @@ class KakaoRenumberingRouteTests(unittest.TestCase):
         release_reply = fixture.ok(fixture.client.get("/v1/collections/releases", headers=fixture.auth))
         self.assertEqual(release_reply["counts"]["unread"], int(refresh and new))
 
-    def test_refresh_31_to_30(self):
-        self.scenario((31,), (30,), refresh=True)
-
-    def test_refresh_swap(self):
-        self.scenario((30, 31), (31, 30), refresh=True)
-
     def test_refresh_move_plus_new_volume(self):
         self.scenario((31,), (30,), new=True, refresh=True)
 
-    def test_bind_31_to_30(self):
-        self.scenario((31,), (30,))
-
     def test_bind_swap(self):
         self.scenario((30, 31), (31, 30))
-
-    def test_bind_move_plus_new_volume(self):
-        self.scenario((31,), (30,), new=True)

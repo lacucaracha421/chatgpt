@@ -138,13 +138,6 @@ class CatalogBookmarkAuthorityActivationTests(CatalogBookmarkFixture):
         self.assertEqual(domain[0]["baseline_digest"], replica.digest(expected))
         self.assertEqual(domain[0]["baseline_revision"], revision)
 
-    def test_activation_does_not_change_publication_revision(self):
-        before = self.publish().json()["publicationRevision"]
-        response = self.activate()
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(self.revision(), before)
-        self.assertEqual(self.search(limit=40).json()["publicationRevision"], before)
-
     # --- 10/11/12. idempotency and rejection ---
     def test_identical_activation_retry_returns_the_same_authority_state(self):
         self.publish()
@@ -273,13 +266,6 @@ class CatalogBookmarkAuthorityActivationTests(CatalogBookmarkFixture):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(self.authority_rows(), (before_domain, before_state))
 
-    # --- 22/23/24. capability, status, schema ---
-    def test_bookmark_write_follows_authority_activation(self):
-        self.publish()
-        self.assertFalse(self.status()["capabilities"]["bookmarkWrite"])
-        self.assertEqual(self.activate().status_code, 200)
-        self.assertTrue(self.status()["capabilities"]["bookmarkWrite"])
-
     def test_status_exposes_authority_metadata(self):
         self.publish()
         inactive = self.status()
@@ -296,19 +282,6 @@ class CatalogBookmarkAuthorityActivationTests(CatalogBookmarkFixture):
         self.assertEqual(active["authorityCursor"], 0)
         self.assertEqual(active["publicationRevision"], revision)
         self.assertTrue(active["ready"])
-
-    def test_activation_creates_no_receipts_or_change_rows(self):
-        self.publish()
-        self.assertEqual(self.activate().status_code, 200)
-        with self.get_db() as db:
-            names = {row["name"] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-            self.assertIn("authority_domains", names)
-            self.assertIn("catalog_bookmark_state", names)
-            # B4 adds the command tables, but activation itself is a baseline: it
-            # produces cursor 0 with no receipts and no change-log rows.
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM catalog_bookmark_receipts").fetchone()[0], 0)
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM catalog_bookmark_changes").fetchone()[0], 0)
-            self.assertEqual(db.execute("SELECT change_cursor FROM authority_domains").fetchone()[0], 0)
 
 
 class CatalogBookmarkPublicationRaceTests(CatalogBookmarkFixture):

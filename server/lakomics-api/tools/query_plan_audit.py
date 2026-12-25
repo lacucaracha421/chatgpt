@@ -29,7 +29,8 @@ import mobile_catalog_replica as replica
 REVISION = 'a' * 64
 
 
-def populate(root):
+def populate(root, tags_per_asset=36):
+    """`tags_per_asset` is the production shape; the tests use fewer so the fixture builds quickly."""
     bench.SIZES['assets'] = 10_000
     bench.boot(root)
     tokens = bench.populate(root)
@@ -40,7 +41,7 @@ def populate(root):
         db.execute('DELETE FROM library_tag_assets WHERE asset_id>=?', ['asset-09000'])
         db.executemany('INSERT INTO library_asset_tags VALUES(?,?)',
                        [(f'asset-{i:05d}', f'tag-{(i + j) % 100}')
-                        for i in range(9000) for j in range(36 if i < 5000 else 35)])
+                        for i in range(9000) for j in range(tags_per_asset - (i >= 5000))])
         nodes = [{'id': f'character:target-{i:02d}', 'kind': 'character',
                   'sourceId': f'target-{i:02d}', 'seriesId': 'series-1', 'parentId': None,
                   'name': f'Character {i}'} for i in range(300)]
@@ -173,7 +174,8 @@ def direct_calls():
             cell.cell_contents = original
 
 
-def audit(root, tokens, cutoff, analyzed=False):
+def audit(root, tokens, cutoff, analyzed=False, compare=True, repeat=3):
+    """`compare` also times the plans the current queries replaced; the tests only need today's."""
     reports, failures = [], []
     original = sqlite3.connect
     current = None
@@ -233,7 +235,7 @@ def audit(root, tokens, cutoff, analyzed=False):
         for (_, sql), (name, args, kwargs) in captured.items():
             if str(args[0]) != str(bench.api.DB_PATH):
                 continue
-            reports.append(measure(db, name, sql, cutoff))
+            reports.append(measure(db, name, sql, cutoff, compare, repeat))
     # Capture actual catalog SQL in its own connection with attachments and TEMP views.
     import catalog_bookmarks
     with replica.open_publication(root / 'mobile-catalog', bench.api.get_db,
@@ -241,7 +243,7 @@ def audit(root, tokens, cutoff, analyzed=False):
         for (_, sql), (name, args, kwargs) in captured.items():
             if str(args[0]) != str(bench.api.DB_PATH):
                 try:
-                    reports.append(measure(db, name, sql, cutoff))
+                    reports.append(measure(db, name, sql, cutoff, compare, repeat))
                 except sqlite3.Error as exc:
                     failures.append({'case': name, 'error': str(exc), 'sql': sql})
     # Exercise empty and singleton candidate/membership tables without changing the base fixture.
@@ -261,15 +263,15 @@ def audit(root, tokens, cutoff, analyzed=False):
                 db.execute('ANALYZE')
             for (_, sql), (name, args, kwargs) in captured.items():
                 if str(args[0]) == str(bench.api.DB_PATH) and any(table in sql for table in edge_tables):
-                    reports.append(measure(db, f'edge={size} ' + name, sql, cutoff))
+                    reports.append(measure(db, f'edge={size} ' + name, sql, cutoff, compare, repeat))
         db.rollback()
     return reports, failures
 
 
-def measure(db, name, sql, cutoff, compare=True):
+def measure(db, name, sql, cutoff, compare=True, repeat=3):
     plan = [r[3] for r in db.execute('EXPLAIN QUERY PLAN ' + sql)]
     samples, digest, error = [], None, None
-    for _ in range(3):
+    for _ in range(repeat):
         start = time.perf_counter()
         deadline = time.monotonic() + cutoff
         db.set_progress_handler(lambda: int(time.monotonic() > deadline), 10000)

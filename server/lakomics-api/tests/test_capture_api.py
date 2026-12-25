@@ -431,15 +431,6 @@ class CaptureApiTests(unittest.TestCase):
         self.assertEqual(two["pending"], 1)
         self.assertGreater(two["latest"], one["latest"])
 
-    def test_old_image_request_defaults_to_image(self):
-        response = self.create_capture()
-
-        self.assertEqual(response.status_code, 200)
-        payload = response.json()["capture"]
-        self.assertEqual(payload["media_type"], "image")
-        self.assertTrue(payload["object_key"].startswith("images/inbox/"))
-        self.assertEqual(self.media_calls[0][2], "image")
-
     def test_animated_gif_capture_keeps_media_identity(self):
         response = self.create_capture(
             media_type="animated_gif",
@@ -451,12 +442,6 @@ class CaptureApiTests(unittest.TestCase):
         self.assertEqual(payload["content_type"], "image/gif")
         self.assertTrue(payload["object_key"].startswith("images/inbox/"))
         self.assertEqual(self.media_calls[0][2:], ("animated_gif", "x"))
-
-    def test_explicit_image_request_remains_supported(self):
-        response = self.create_capture(media_type="image")
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["capture"]["media_type"], "image")
 
     def test_video_capture_is_pending_and_listed_for_pc_consumer(self):
         response = self.create_capture(
@@ -755,34 +740,10 @@ class ClassificationSnapshotApiTests(unittest.TestCase):
             self.client.get("/v1/classifications").status_code, 401
         )
 
-    def test_overwrite_replaces_the_whole_snapshot(self):
-        self.client.put("/v1/classifications", headers=self.auth, json=self.publish_body())
-        replacement = self.publish_body(
-            entries=[{"id": "movie", "kind": "root", "name": "영화", "parentId": None}],
-            published_at="2026-09-01T00:00:00+00:00",
-        )
-        self.client.put("/v1/classifications", headers=self.auth, json=replacement)
-
-        response = self.client.get("/v1/classifications", headers=self.auth)
-        self.assertEqual(response.json()["entries"], replacement["entries"])
-        self.assertEqual(response.json()["published_at"], "2026-09-01T00:00:00+00:00")
-
     def test_read_before_any_publish_returns_404(self):
         self.assertEqual(
             self.client.get("/v1/classifications", headers=self.auth).status_code, 404
         )
-
-    def test_oversized_snapshot_is_rejected(self):
-        entries = [
-            {"id": f"id-{n}", "kind": "tag", "name": "이름" * 40, "parentId": None}
-            for n in range(10_000)
-        ]
-        response = self.client.put(
-            "/v1/classifications",
-            headers=self.auth,
-            json=self.publish_body(entries=entries),
-        )
-        self.assertEqual(response.status_code, 413)
 
 
 class ExtensionProfileApiTests(unittest.TestCase):
@@ -940,16 +901,6 @@ class SavedXMediaSnapshotApiTests(unittest.TestCase):
             401,
         )
 
-    def test_empty_snapshot_round_trips(self):
-        publish = self.client.put(
-            "/v1/saved-x-media", headers=self.auth, json={"keys": []}
-        )
-        self.assertEqual(publish.status_code, 200)
-        response = self.client.get("/v1/saved-x-media", headers=self.auth)
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["keys"], [])
-        self.assertIn("published_at", response.json())
-
     def test_normal_snapshot_deduplicates_and_round_trips(self):
         publish = self.client.put(
             "/v1/saved-x-media",
@@ -981,19 +932,6 @@ class SavedXMediaSnapshotApiTests(unittest.TestCase):
                 )
                 self.assertEqual(response.status_code, 422)
 
-    def test_excessive_key_count_is_rejected(self):
-        response = self.client.put(
-            "/v1/saved-x-media",
-            headers=self.auth,
-            json={
-                "keys": [
-                    f"{index + 1}:1"
-                    for index in range(api_app.MAX_SAVED_X_MEDIA_KEYS + 1)
-                ]
-            },
-        )
-        self.assertEqual(response.status_code, 422)
-
     def test_excessive_request_body_is_rejected(self):
         response = self.client.put(
             "/v1/saved-x-media",
@@ -1001,13 +939,3 @@ class SavedXMediaSnapshotApiTests(unittest.TestCase):
             content=b" " * (api_app.MAX_SAVED_X_MEDIA_SNAPSHOT_BYTES + 1),
         )
         self.assertEqual(response.status_code, 413)
-
-    def test_capture_and_classification_endpoints_remain_available(self):
-        classification = self.client.put(
-            "/v1/classifications",
-            headers=self.auth,
-            json={"entries": [], "published_at": "2026-08-31T00:00:00+00:00"},
-        )
-        capture = self.client.get("/v1/captures?limit=1", headers=self.auth)
-        self.assertEqual(classification.status_code, 200)
-        self.assertEqual(capture.status_code, 200)

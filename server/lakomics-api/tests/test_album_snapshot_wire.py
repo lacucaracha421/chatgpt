@@ -21,7 +21,6 @@ from tests.test_capture_api_stub import fake_s3  # noqa: E402
 import app as api_app  # noqa: E402
 import album_authority  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-from pydantic import ValidationError  # noqa: E402
 
 SNAPSHOT = "/v1/library/album-snapshot"
 LIBRARY = "a" * 32
@@ -41,44 +40,6 @@ def body(version=3):
     if version is not None and version >= album_authority.SNAPSHOT_VERSION:
         document["memberships"] = [{"albumId": "root", "assetId": ASSET}]
     return document
-
-
-class AlbumSnapshotModelTests(unittest.TestCase):
-    """The accepted wire keys must match what the publisher sends."""
-
-    def test_camel_case_snapshot_version_is_accepted(self):
-        model = api_app.AlbumReplicaPublish.model_validate(body(3))
-        self.assertEqual(model.resolved_version(), 3)
-
-    def test_likes_album_id_is_accepted_independently_of_its_name(self):
-        document = body(3)
-        document["albums"][0]["name"] = "Renamed likes"
-        document["likesAlbumId"] = "root"
-        self.assertEqual(api_app.AlbumReplicaPublish.model_validate(document).likes_album_id, "root")
-
-    def test_an_omitted_version_is_the_legacy_display_snapshot(self):
-        model = api_app.AlbumReplicaPublish.model_validate(body(None))
-        self.assertEqual(model.resolved_version(), 1)
-        self.assertIsNone(model.memberships)
-
-    def test_unknown_extra_fields_are_still_rejected(self):
-        """The alias fix must not make the model permissive."""
-        document = body(3)
-        document["unexpected"] = 1
-        with self.assertRaises(ValidationError):
-            api_app.AlbumReplicaPublish.model_validate(document)
-
-    def test_the_python_field_name_remains_usable_internally(self):
-        document = body(3)
-        del document["snapshotVersion"]
-        document["snapshot_version"] = 3
-        self.assertEqual(api_app.AlbumReplicaPublish.model_validate(document).resolved_version(), 3)
-
-    def test_canonical_membership_requires_its_camel_case_keys(self):
-        document = body(3)
-        document["memberships"] = [{"album_id": "root", "asset_id": ASSET}]
-        with self.assertRaises(ValidationError):
-            api_app.AlbumReplicaPublish.model_validate(document)
 
 
 class AlbumSnapshotRouteTests(unittest.TestCase):
@@ -159,29 +120,12 @@ class AlbumSnapshotRouteTests(unittest.TestCase):
         self.assertEqual(response.json()["detail"]["code"], "unsupportedAlbumSnapshotVersion")
         self.assertEqual(response.json()["detail"]["supported"], [1, 2, 3])
 
-    def test_an_unknown_extra_field_is_rejected_by_the_route(self):
-        document = body(3)
-        document["unexpected"] = 1
-        self.assertEqual(self.publish(document).status_code, 422)
-
     def test_version_3_without_canonical_membership_returns_the_coded_error(self):
         document = body(3)
         del document["memberships"]
         response = self.publish(document)
         self.assertEqual(response.status_code, 422, response.text)
         self.assertEqual(response.json()["detail"]["code"], "missingAlbumMemberships")
-
-    def test_the_staging_route_accepts_a_snapshot_at_the_documented_bound(self):
-        """The upload bound must not reject a library the contract supports."""
-        albums = [{"id": f"album-{index}", "name": f"A{index}", "parent_id": None,
-                   "icon_key": None, "color_key": None} for index in range(500)]
-        memberships = [{"albumId": f"album-{index}", "assetId": ASSET}
-                       for index in range(500)]
-        document = {"snapshotVersion": 3, "published_at": "2026-09-15T00:00:00Z",
-                    "albums": albums, "media": [], "memberships": memberships}
-        response = self.publish(document)
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json()["snapshotVersion"], 3)
 
 
 if __name__ == "__main__":

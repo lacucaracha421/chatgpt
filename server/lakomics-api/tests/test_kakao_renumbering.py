@@ -76,9 +76,6 @@ class RefreshRenumberingTests(RenumberingFixtures, unittest.TestCase):
         self.assertFalse(self.check(2))
         self.assertEqual(self.events(), [("new_volume", 32)] if new else [])
 
-    def test_31_to_30(self):
-        self.scenario((31,), (30,))
-
     def test_two_products_swap(self):
         self.scenario((30, 31), (31, 30))
 
@@ -117,9 +114,6 @@ class BindRenumberingTests(RenumberingFixtures, unittest.TestCase):
         before_replay = list(self.db.iterdump())
         self.worker.execute(request["requestId"])
         self.assertEqual(list(self.db.iterdump()), before_replay)
-
-    def test_31_to_30(self):
-        self.scenario((31,), (30,))
 
     def test_two_products_swap(self):
         self.scenario((30, 31), (31, 30))

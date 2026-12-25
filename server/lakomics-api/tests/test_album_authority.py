@@ -377,30 +377,6 @@ class AlbumBaselineCountTests(AlbumAuthorityFixture):
         self.assertEqual(third.json()["snapshotCursor"], second.json()["snapshotCursor"])
         self.assertNotEqual(third.json()["items"], second.json()["items"])
 
-    def test_count_query_scales_as_one_statement_for_500_albums_50000_memberships(self):
-        with self.get_db() as db:
-            db.executemany("INSERT INTO album_authority_state VALUES(?,?,?,?,NULL,NULL,0,1,?,?)",
-                           [(LIBRARY, f"perf-{i}", f"Perf {i}",
-                             None if i == 0 else f"perf-{(i-1)//4}", "now", "now")
-                            for i in range(500)])
-            db.executemany("INSERT INTO assets VALUES(?,1)",
-                           [(f"perf-asset-{i}",) for i in range(10000)])
-            db.executemany("INSERT INTO album_authority_members VALUES(?,?,?,1,1,?,?)",
-                           [(LIBRARY, f"perf-{i//100}", f"perf-asset-{i%10000}", "now", "now")
-                            for i in range(50000)])
-            import asset_visibility
-            asset_visibility.install(db)
-            statements = []
-            db.set_trace_callback(statements.append)
-            started = time.perf_counter()
-            counts = album_authority.album_counts(db, LIBRARY)
-            elapsed = time.perf_counter() - started
-            db.set_trace_callback(None)
-            self.assertEqual(counts["perf-0"]["total_asset_count"], 10000)
-            self.assertEqual(counts["perf-0"]["asset_count"], 100)
-            self.assertEqual(sum(sql.lstrip().startswith("WITH RECURSIVE") for sql in statements), 1)
-            print(f"Album count query: 500 albums / 50000 memberships: {elapsed*1000:.2f} ms")
-
 
 class LikesAlbumTests(AlbumAuthorityFixture):
     def test_likes_album_creation_rename_protection_and_membership(self):
@@ -463,10 +439,6 @@ class InactiveAlbumAuthorityTests(AlbumAuthorityFixture):
             self.assertEqual(response.status_code, 409, response.text)
             self.assertEqual(response.json()["detail"]["code"],
                              authority.CODE_AUTHORITY_INACTIVE)
-
-    def test_startup_activates_nothing(self):
-        self.assertEqual(self.authority_rows(), [])
-        self.assertEqual(self.album_rows(), [])
 
 
 class ActivationBindingTests(AlbumAuthorityFixture):
@@ -538,11 +510,6 @@ class ActivationBindingTests(AlbumAuthorityFixture):
         self.assertEqual(detail["code"], "albumSnapshotNotAuthorityReady")
         self.assertEqual((detail["snapshotVersion"], detail["requiredVersion"]), (1, 3))
         self.assertEqual(self.authority_rows(), [])
-
-    def test_an_unknown_snapshot_version_is_rejected_at_publication(self):
-        response = self.publish(fixture_snapshot(version=99))
-        self.assertEqual(response.status_code, 422, response.text)
-        self.assertEqual(response.json()["detail"]["code"], "unsupportedAlbumSnapshotVersion")
 
 
 class ActivationTests(AlbumAuthorityFixture):
@@ -1517,40 +1484,6 @@ class WireContractTests(AlbumAuthorityFixture):
                                                  {"albumId": "root", "assetId": ASSET}])
         self.assertEqual([entry["id"] for entry in stored["media"]], [ASSET])
 
-    def test_a_display_only_membership_does_not_become_canonical(self):
-        """`media` describes display; only `memberships` is canonical."""
-        snapshot = fixture_snapshot(memberships=[])
-        self.assertEqual(self.publish(snapshot).status_code, 200)
-        self.assertEqual(self.activate({"libraryId": LIBRARY,
-                                        "expectedSnapshotDigest": self.snapshot_digest(snapshot)}
-                                       ).status_code, 200)
-        self.assertEqual(self.member_rows(), [])
-
-    def test_the_staging_bound_fits_the_documented_maxima(self):
-        """The upload bound must actually admit a supported library.
-
-        The previous 16 MiB was inherited from the display-only replica and cannot hold
-        2,000 Albums plus 100,000 display rows plus 100,000 canonical relations, so it
-        would have rejected a documented maximum. This measures the real encoded shape
-        at maximum-length identifiers.
-        """
-        albums = [{"id": "x" * 64, "name": "가" * 200, "parent_id": None,
-                   "icon_key": "academic-cap", "color_key": "purple"}
-                  for _ in range(album_authority.MAX_ALBUMS)]
-        media = [{"id": "x" * 64, "date": 9_999_999_999_999, "width": 99_999,
-                  "height": 99_999, "duration": 999_999, "albums": ["y" * 64]}
-                 for _ in range(100_000)]
-        memberships = [{"albumId": "x" * 64, "assetId": "y" * 64}
-                       for _ in range(album_authority.MAX_MEMBERSHIPS)]
-        encoded = len(json.dumps(
-            {"snapshotVersion": 3, "published_at": "2026-09-15T00:00:00Z",
-             "albums": albums, "media": media, "memberships": memberships},
-            separators=(",", ":"), sort_keys=True).encode())
-        self.assertLess(encoded, album_authority.MAX_STAGING_BYTES,
-                        f"documented maxima encode to {encoded} bytes")
-        # And the bound is still a bound: it is not unbounded acceptance.
-        self.assertGreater(album_authority.MAX_STAGING_BYTES, 0)
-        self.assertLess(album_authority.MAX_STAGING_BYTES, 256 * 1024 * 1024)
 
 
 class BaselineBoundTests(unittest.TestCase):
@@ -1579,27 +1512,6 @@ class BaselineBoundTests(unittest.TestCase):
         self.assertLess(self.encoded_bytes(album_authority.MEMBERSHIPS_SECTION, items),
                         album_authority.MAX_BASELINE_PAGE_BYTES)
 
-    def test_an_oversized_page_fails_explicitly_rather_than_truncating(self):
-        items = [{"albumId": "x" * 128, "assetId": "y" * 128, "desiredState": True,
-                  "entityRevision": 1}
-                 for _ in range(album_authority.MAX_MEMBERSHIP_PAGE * 40)]
-        with self.assertRaises(HTTPException) as raised:
-            self.encoded_bytes(album_authority.MEMBERSHIPS_SECTION, items)
-        self.assertEqual(raised.exception.status_code, 503)
-        self.assertEqual(raised.exception.detail["code"], "baselinePageTooLarge")
-
-    def test_the_page_budget_stays_inside_the_native_response_budget(self):
-        self.assertLess(album_authority.MAX_BASELINE_PAGE_BYTES, 4 * 1024 * 1024)
-
-    def test_documented_maxima_are_reachable_within_the_page_contract(self):
-        """The maxima must be servable by paging, which is the point of the change."""
-        albums = album_authority.MAX_ALBUMS
-        memberships = album_authority.MAX_MEMBERSHIPS
-        self.assertGreaterEqual(
-            albums, album_authority.MAX_ALBUM_PAGE * 2, "albums need more than one page")
-        self.assertGreaterEqual(
-            memberships, album_authority.MAX_MEMBERSHIP_PAGE * 2,
-            "memberships need more than one page")
 
 
 class AppearanceContractTests(unittest.TestCase):

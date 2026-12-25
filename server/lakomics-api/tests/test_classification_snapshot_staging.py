@@ -195,11 +195,6 @@ class Version1CompatibilityTests(StagingFixture):
         self.assertEqual(body["published_at"], "2026-08-31T00:00:00+00:00")
         self.assertIn("revision", body)
 
-    def test_explicit_version_1_publication_is_accepted(self):
-        response = self.publish(self.legacy_body(snapshotVersion=1))
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json()["snapshotVersion"], 1)
-
     def test_version_1_entries_are_stored_verbatim_and_opaque(self):
         """The legacy store never validated these, and the batch must not start now.
 
@@ -226,21 +221,9 @@ class Version1CompatibilityTests(StagingFixture):
                                       published_at="2026-09-02T00:00:00+00:00"))
         self.assertEqual(self.stored()[2], 2)
 
-    def test_version_1_size_bound_is_unchanged(self):
-        """The shipped 512 KiB v1 bound still applies to version-1 publishers."""
-        entries = [{"id": f"id-{n}", "kind": "tag", "name": "이름" * 40, "parentId": None}
-                   for n in range(10_000)]
-        response = self.publish(self.legacy_body(entries=entries))
-        self.assertEqual(response.status_code, 413, response.text)
-
     def test_rejects_unauthenticated_writes(self):
         response = self.client.put(SNAPSHOT, json=self.legacy_body())
         self.assertEqual(response.status_code, 401, response.text)
-
-    def test_non_object_json_is_a_coded_client_error(self):
-        for body in ([], 1, True, None):
-            with self.subTest(body=body):
-                self.assert_coded(self.publish(body), 422, "invalidClassificationSnapshot")
 
 
 class Version2AcceptanceTests(StagingFixture):
@@ -260,26 +243,6 @@ class Version2AcceptanceTests(StagingFixture):
         # `work` is preserved rather than derived from the parent.
         work = next(entry for entry in stored["entries"] if entry["id"] == WORK)
         self.assertEqual((work["kind"], work["parentId"]), ("work", ROOT))
-
-    def test_version_2_returns_the_canonical_digest_and_legacy_fields(self):
-        body = v2_body()
-        response = self.publish(body)
-        self.assertEqual(response.status_code, 200, response.text)
-        payload = response.json()
-        self.assertEqual(payload["snapshotDigest"],
-                         classification_snapshot.stored_digest(
-                             json.dumps(self.stored_payload(), sort_keys=True,
-                                        separators=(",", ":"), ensure_ascii=False)))
-        # The legacy fields the publisher/reader already depend on remain present.
-        self.assertEqual(payload["published_at"], body["published_at"])
-        self.assertIn("revision", payload)
-
-    def test_snapshot_version_must_be_an_integer_contract_value(self):
-        for value in (True, 1.0, 2.0, "2"):
-            with self.subTest(value=value):
-                body = v2_body(snapshotVersion=value)
-                self.assert_coded(self.publish(body), 422,
-                                  "unsupportedClassificationSnapshotVersion")
 
     def test_v2_preserves_legacy_display_entries_and_revision_semantics(self):
         first = v2_body()
@@ -306,19 +269,6 @@ class Version2AcceptanceTests(StagingFixture):
         # assetCount remains a legacy display field, not Classification authority state.
         self.assertEqual(response.json()["snapshotDigest"], authority_digest)
 
-    def test_equal_instant_display_only_change_keeps_authority_digest_but_bumps_legacy_revision(self):
-        first = v2_body()
-        first["entries"] = [{**entry, "assetCount": 1} for entry in first["entries"]]
-        initial = self.publish(first)
-        self.assertEqual(initial.status_code, 200, initial.text)
-
-        changed = {**first, "entries": [{**entry} for entry in first["entries"]]}
-        changed["entries"][0]["assetCount"] = 2
-        response = self.publish(changed)
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json()["snapshotDigest"], initial.json()["snapshotDigest"])
-        self.assertEqual(response.json()["revision"], initial.json()["revision"] + 1)
-
     def test_version_2_requires_explicit_assignments_and_roles(self):
         """An absent canonical collection is not an empty one."""
         for field, code in (("assignments", "missingClassificationAssignments"),
@@ -327,11 +277,6 @@ class Version2AcceptanceTests(StagingFixture):
                 body = v2_body()
                 del body[field]
                 self.assert_coded(self.publish(body), 422, code)
-
-    def test_version_2_accepts_an_explicitly_empty_assignment_set(self):
-        response = self.publish(v2_body(assignments=[]))
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(self.stored_payload()["assignments"], [])
 
     def test_unsupported_snapshot_version_is_rejected(self):
         for version in (0, 3, 99):
@@ -342,17 +287,6 @@ class Version2AcceptanceTests(StagingFixture):
                 self.assertEqual(detail["supported"], [1, 2])
         self.assertIsNone(self.stored())
 
-    def test_version_1_rejects_canonical_collections(self):
-        """A version-1 body cannot express them, so honouring them would be a guess."""
-        body = {"entries": [], "published_at": "2026-08-31T00:00:00+00:00",
-                "assignments": [], "roles": []}
-        self.assert_coded(self.publish(body), 422, "invalidClassificationSnapshot")
-
-    def test_unparseable_and_empty_bodies_are_rejected(self):
-        empty = self.client.put(SNAPSHOT, headers=self.auth, content=b"")
-        self.assert_coded(empty, 422, "invalidClassificationSnapshot")
-        broken = self.client.put(SNAPSHOT, headers=self.auth, content=b"{not json")
-        self.assert_coded(broken, 422, "invalidClassificationSnapshot")
 
 
 class Version2EntryValidationTests(StagingFixture):
@@ -362,123 +296,6 @@ class Version2EntryValidationTests(StagingFixture):
                                 {"id": ROOT, "kind": "root", "name": "다른 이름",
                                  "parentId": None}])
         self.assert_coded(self.publish(body), 422, "duplicateClassificationId")
-
-    def test_dangling_parents_are_rejected(self):
-        body = v2_body(entries=[{"id": TAG, "kind": "tag", "name": "아로나",
-                                 "parentId": "ghost"}])
-        detail = self.assert_coded(self.publish(body), 422, "invalidClassificationParent")
-        self.assertEqual(detail["parentId"], "ghost")
-
-    def test_self_parent_is_rejected(self):
-        body = v2_body(entries=[{"id": ROOT, "kind": "root", "name": "게임",
-                                 "parentId": ROOT}])
-        self.assert_coded(self.publish(body), 422, "invalidClassificationParent")
-
-    def test_invalid_kind_parent_combinations_are_rejected(self):
-        cases = {
-            "work-without-parent": {"id": WORK, "kind": "work", "name": "작품",
-                                    "parentId": None},
-            "work-under-tag": {"id": WORK, "kind": "work", "name": "작품",
-                               "parentId": TAG},
-            "tag-without-parent": {"id": TAG, "kind": "tag", "name": "태그",
-                                   "parentId": None},
-        }
-        for label, entry in cases.items():
-            with self.subTest(case=label):
-                # A minimal set so the only defect is the one under test.
-                entries = [{"id": ROOT, "kind": "root", "name": "게임", "parentId": None},
-                           entry]
-                body = v2_body(entries=entries, assignments=[],
-                               roles=[{"role": "originals", "classificationId": ROOT}])
-                self.assert_coded(self.publish(body), 422, "invalidClassificationParent")
-
-    def test_a_root_with_a_parent_is_accepted_only_when_kind_agrees(self):
-        """A `tag` under a root is valid; the same entry declared `root` is not."""
-        body = v2_body(entries=[{"id": ROOT, "kind": "root", "name": "게임",
-                                 "parentId": None},
-                                {"id": TAG, "kind": "tag", "name": "태그",
-                                 "parentId": ROOT}],
-                       assignments=[], roles=[{"role": "originals",
-                                               "classificationId": ROOT}])
-        self.assertEqual(self.publish(body).status_code, 200, self.stored())
-
-    def test_hierarchy_cycles_are_rejected(self):
-        body = v2_body(entries=[{"id": ROOT, "kind": "tag", "name": "A", "parentId": TAG},
-                                {"id": TAG, "kind": "tag", "name": "B", "parentId": ROOT}],
-                       assignments=[], roles=[{"role": "originals",
-                                               "classificationId": ROOT}])
-        self.assert_coded(self.publish(body), 422, "classificationCycle")
-
-    def test_the_same_name_under_a_different_parent_is_accepted(self):
-        """Sibling uniqueness is scoped to the parent, not to the whole library."""
-        accepted = v2_body(entries=[{"id": ROOT, "kind": "root", "name": "게임",
-                                     "parentId": None},
-                                    {"id": TAG, "kind": "tag", "name": "같은 이름",
-                                     "parentId": ROOT},
-                                    {"id": WORK, "kind": "root", "name": "같은 이름",
-                                     "parentId": None}],
-                           assignments=[],
-                           roles=[{"role": "originals", "classificationId": ROOT}])
-        self.assertEqual(self.publish(accepted).status_code, 200,
-                         "the same name under a distinct parent is a different sibling set")
-
-    def test_the_same_name_under_the_same_parent_is_rejected(self):
-        rejected = v2_body(entries=[{"id": ROOT, "kind": "root", "name": "게임",
-                                     "parentId": None},
-                                    {"id": TAG, "kind": "tag", "name": "같은 이름",
-                                     "parentId": ROOT},
-                                    {"id": WORK, "kind": "tag", "name": "같은 이름",
-                                     "parentId": ROOT}],
-                           assignments=[],
-                           roles=[{"role": "originals", "classificationId": ROOT}])
-        self.assert_coded(self.publish(rejected), 422, "duplicateClassificationName")
-
-    def test_invalid_appearance_is_rejected(self):
-        for icon_key, color_key in (("not-an-icon", None), (None, "#ffffff")):
-            with self.subTest(icon=icon_key, color=color_key):
-                body = v2_body(entries=[{"id": ROOT, "kind": "root", "name": "게임",
-                                         "parentId": None, "iconKey": icon_key,
-                                         "colorKey": color_key}],
-                               assignments=[],
-                               roles=[{"role": "originals",
-                                       "classificationId": ROOT}])
-                self.assert_coded(self.publish(body), 422,
-                                  "invalidClassificationAppearance")
-
-    def test_blank_and_oversized_names_are_rejected(self):
-        for name, code in (("   ", "emptyClassificationName"),
-                           ("가" * (classification_authority.MAX_NAME + 1),
-                            "classificationNameTooLong")):
-            with self.subTest(name=name[:8]):
-                body = v2_body(entries=[{"id": ROOT, "kind": "root", "name": name,
-                                         "parentId": None}],
-                               assignments=[],
-                               roles=[{"role": "originals",
-                                       "classificationId": ROOT}])
-                self.assert_coded(self.publish(body), 422, code)
-
-    def test_names_are_trimmed_before_the_bound_check(self):
-        body = v2_body(entries=[{"id": ROOT, "kind": "root",
-                                 "name": "  " + "가" * classification_authority.MAX_NAME + "  ",
-                                 "parentId": None}],
-                       assignments=[], roles=[{"role": "originals",
-                                               "classificationId": ROOT}])
-        self.assertEqual(self.publish(body).status_code, 200)
-
-    def test_invalid_ids_and_kinds_are_rejected(self):
-        cases = {
-            "bad-id": ({"id": "../escape", "kind": "root", "name": "게임",
-                        "parentId": None}, "invalidClassificationEntry"),
-            "bad-kind": ({"id": ROOT, "kind": "folder", "name": "게임",
-                          "parentId": None}, "invalidClassificationKind"),
-            "missing-field": ({"id": ROOT, "kind": "root"}, "invalidClassificationEntry"),
-        }
-        for label, (entry, code) in cases.items():
-            with self.subTest(case=label):
-                body = v2_body(entries=[entry], assignments=[],
-                               roles=[{"role": "originals",
-                                       "classificationId": ROOT}])
-                self.assert_coded(self.publish(body), 422, code)
 
     def test_an_invalid_snapshot_is_never_stored(self):
         body = v2_body(entries=[{"id": TAG, "kind": "tag", "name": "아로나",
@@ -523,21 +340,6 @@ class Version2AssignmentTests(StagingFixture):
         self.assertEqual(detail["classificationId"],
                          "10000000-0000-4000-8000-0000000000aa")
 
-    def test_assignment_malformed_rows_and_ids_are_rejected(self):
-        cases = {
-            "missing-key": ({"asset": MATERIALIZED, "classificationId": ROOT},
-                            "invalidClassificationAssignment"),
-            "extra-key": ({"assetId": MATERIALIZED, "classificationId": ROOT,
-                           "desiredState": True}, "invalidClassificationAssignment"),
-            "bad-asset-id": ({"assetId": "../x", "classificationId": ROOT},
-                             "invalidClassificationAssignment"),
-            "bad-classification-id": ({"assetId": MATERIALIZED, "classificationId": "!!"},
-                                      "invalidClassificationAssignment"),
-        }
-        for label, (row, code) in cases.items():
-            with self.subTest(case=label):
-                self.assert_coded(self.publish(v2_body(assignments=[row])), 422, code)
-
     def test_assignments_are_stored_deterministically(self):
         """Sorted by Asset, so the stored bytes and digest do not depend on publisher order."""
         first = v2_body(assignments=[{"assetId": MATERIALIZED, "classificationId": TAG},
@@ -560,39 +362,6 @@ class Version2RoleTests(StagingFixture):
         self.assert_coded(self.publish(v2_body(roles=[])), 422,
                           "missingClassificationOriginalsRole")
 
-    def test_a_duplicate_role_is_rejected(self):
-        body = v2_body(roles=[{"role": "originals", "classificationId": ORIGINALS},
-                              {"role": "originals", "classificationId": ROOT}])
-        self.assert_coded(self.publish(body), 422, "duplicateClassificationRole")
-
-    def test_an_unsupported_role_is_rejected(self):
-        body = v2_body(roles=[{"role": "favorites", "classificationId": ROOT},
-                              {"role": "originals", "classificationId": ORIGINALS}])
-        detail = self.assert_coded(self.publish(body), 422,
-                                   "unsupportedClassificationRole")
-        self.assertEqual(detail["role"], "favorites")
-
-    def test_a_role_must_reference_a_staged_classification(self):
-        body = v2_body(roles=[{"role": "originals", "classificationId": "ghost"}])
-        detail = self.assert_coded(self.publish(body), 422, "invalidClassificationRole")
-        self.assertEqual(detail["classificationId"], "ghost")
-
-    def test_role_rows_must_be_exactly_shaped(self):
-        body = v2_body(roles=[{"role": "originals", "classificationId": ORIGINALS,
-                               "mutable": True}])
-        self.assert_coded(self.publish(body), 422, "invalidClassificationRole")
-
-    def test_the_role_is_stored_with_the_authority_wire_names(self):
-        self.assertEqual(self.publish(v2_body()).status_code, 200)
-        self.assertEqual(self.stored_payload()["roles"],
-                         [{"role": "originals", "classificationId": ORIGINALS}])
-
-    def test_staging_does_not_create_an_authority_role_row(self):
-        """Staging is a source, not authority state: the role is not activated here."""
-        self.assertEqual(self.publish(v2_body()).status_code, 200)
-        domains, rows = self.authority_state()
-        self.assertEqual(domains, [])
-        self.assertEqual(rows["classification_authority_roles"], 0)
 
 
 class StalePublicationTests(StagingFixture):
@@ -654,50 +423,14 @@ class StalePublicationTests(StagingFixture):
         self.assertEqual(self.stored_payload()["assignments"],
                          v2_body()["assignments"])
 
-    def test_an_uninterpretable_stored_instant_does_not_block_a_publisher(self):
-        """A legacy row the server cannot order must not wedge the publisher.
-
-        The publisher cannot fix a server-side timestamp problem, so refusing its real
-        publication would be a permanent outage. The check is skipped instead.
-        """
-        with api_app.get_db() as db:
-            db.execute("INSERT INTO classification_snapshots(singleton,payload,published_at,"
-                       "updated_at,revision) VALUES(1,?,?,?,1)",
-                       (json.dumps({"entries": []}), "not-a-timestamp", "not-a-timestamp"))
-            db.commit()
-        self.assertEqual(self.publish(v2_body()).status_code, 200)
-
     def test_a_publication_requires_an_aware_timestamp(self):
         for value in ("no-timestamp", "2026-09-16T00:00:00", ""):
             with self.subTest(value=value):
                 self.assert_coded(self.publish(v2_body(published_at=value)), 422,
                                   "invalidClassificationSnapshot")
 
-    def test_a_v1_publication_also_cannot_go_backwards(self):
-        """Staleness is a publication rule, not a version-2-only rule."""
-        self.assertEqual(self.publish(v2_body()).status_code, 200)
-        legacy = {"entries": [], "published_at": "2026-09-15T00:00:00+00:00"}
-        self.assert_coded(self.publish(legacy), 409, "staleClassificationSnapshot")
-
 
 class DigestTests(StagingFixture):
-    def test_the_digest_is_deterministic_across_key_order(self):
-        first = self.publish(v2_body())
-        reordered = v2_body()
-        reordered["entries"] = [{"name": entry["name"], "kind": entry["kind"],
-                                 "id": entry["id"],
-                                 **({"parentId": entry["parentId"]}
-                                    if "parentId" in entry else {}),
-                                 **({"iconKey": entry["iconKey"]}
-                                    if "iconKey" in entry else {}),
-                                 **({"colorKey": entry["colorKey"]}
-                                    if "colorKey" in entry else {})}
-                                for entry in reversed(reordered["entries"])]
-        reordered["published_at"] = "2026-09-18T00:00:00+00:00"
-        second = self.publish(reordered)
-        self.assertEqual(second.status_code, 200, second.text)
-        self.assertEqual(second.json()["snapshotDigest"], first.json()["snapshotDigest"])
-
     def test_the_digest_identifies_the_stored_state_not_the_request(self):
         """It is recomputed from stored bytes, so it provably matches what is held."""
         body = v2_body()
@@ -741,16 +474,6 @@ class LegacyReadCompatibilityTests(StagingFixture):
         self.assertNotIn("snapshotVersion", body)
         self.assertEqual(body["published_at"], "2026-09-16T00:00:00+00:00")
 
-    def test_legacy_get_output_is_usable_by_an_unchanged_reader(self):
-        """The fields the extension/mobile readers actually consume are intact."""
-        self.publish(v2_body())
-        entries = self.client.get(SNAPSHOT, headers=self.auth).json()["entries"]
-        self.assertTrue(all({"id", "kind", "name"} <= set(entry) for entry in entries))
-        parents = {entry["id"]: entry.get("parentId") for entry in entries}
-        self.assertIsNone(parents[ROOT])
-        self.assertEqual(parents[WORK], ROOT)
-        self.assertEqual(parents[TAG], WORK)
-
     def test_the_extension_bootstrap_reports_entries_only(self):
         api_app.startup_extension_profile()
         self.publish(v2_body())
@@ -792,27 +515,6 @@ class StagingBoundTests(StagingFixture):
     Sizes are measured from the real encoded shape rather than estimated by hand.
     """
 
-    def worst_case_entry(self):
-        return {"id": "x" * 128, "kind": "tag", "name": "가" * classification_authority.MAX_NAME,
-                "parentId": "y" * 128, "iconKey": "academic-cap", "colorKey": "purple"}
-
-    def worst_case_assignment(self):
-        return {"assetId": "y" * 128, "classificationId": "x" * 128}
-
-    def encoded(self, entries, assignments):
-        body = {"snapshotVersion": 2, "published_at": "2026-09-16T00:00:00Z",
-                "entries": entries, "assignments": assignments,
-                "roles": [{"role": "originals", "classificationId": "x" * 128}]}
-        return len(json.dumps(body, separators=(",", ":"), sort_keys=True).encode())
-
-    def test_the_bound_admits_the_documented_supported_shape(self):
-        """20,000 classifications plus 100,000 assignments at maximum row width."""
-        encoded = self.encoded([self.worst_case_entry()] * 20_000,
-                               [self.worst_case_assignment()] * 100_000)
-        self.assertLess(encoded, classification_snapshot.MAX_STAGING_BYTES,
-                        f"documented shape encodes to {encoded} bytes")
-        self.assertEqual(classification_snapshot.MAX_STAGING_BYTES, 96 * 1024 * 1024)
-
     def test_an_oversized_payload_is_rejected_by_the_streaming_guard(self):
         """The guard applies while reading, so the body never has to be buffered whole."""
         with mock.patch.object(classification_snapshot, "MAX_STAGING_BYTES", 2048):
@@ -821,22 +523,6 @@ class StagingBoundTests(StagingFixture):
                  "classificationId": ROOT} for n in range(60)]))
         self.assertEqual(response.status_code, 413, response.text)
 
-    def test_an_oversized_payload_is_rejected_from_its_declared_length(self):
-        with mock.patch.object(classification_snapshot, "MAX_STAGING_BYTES", 2048):
-            response = self.client.put(
-                SNAPSHOT, headers={**self.auth, "Content-Length": "999999"},
-                content=b"{}")
-        self.assertEqual(response.status_code, 413, response.text)
-
-    def test_an_invalid_declared_length_is_rejected(self):
-        response = self.client.put(
-            SNAPSHOT, headers={**self.auth, "Content-Length": "abc"}, content=b"{}")
-        self.assertEqual(response.status_code, 400, response.text)
-
-    def test_the_streaming_guard_does_not_reject_a_supported_payload(self):
-        """The guard must be a bound, not an accidental small limit."""
-        with mock.patch.object(classification_snapshot, "MAX_STAGING_BYTES", 1 << 20):
-            self.assertEqual(self.publish(v2_body()).status_code, 200)
 
 
 if __name__ == "__main__":

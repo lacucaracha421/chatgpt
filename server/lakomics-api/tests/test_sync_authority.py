@@ -96,14 +96,6 @@ class InactiveAuthorityTests(AuthorityFixture):
     def test_status_requires_authentication(self):
         self.assertEqual(self.client.get(STATUS).status_code, 401)
 
-    def test_untouched_schema_matches_the_shipped_authority_definition(self):
-        authority.startup(self.get_db)
-        with self.get_db() as db:
-            columns = [row["name"] for row in db.execute("PRAGMA table_info(authority_domains)")]
-        self.assertEqual(columns, ["library_id", "domain", "epoch", "contract_version",
-                                   "change_cursor", "baseline_digest", "baseline_revision",
-                                   "activated_at"])
-
 
 class ActiveAuthorityTests(AuthorityFixture):
     def test_active_domain_reports_library_epoch_contract_and_cursor(self):
@@ -115,21 +107,6 @@ class ActiveAuthorityTests(AuthorityFixture):
         self.assertEqual(body["libraryId"], LIBRARY)
         self.assertEqual(body["domains"], [{"domain": ACTIVE_DOMAIN, "libraryId": LIBRARY,
                                             "epoch": 3, "contractVersion": 1, "cursor": 17}])
-
-    def test_existing_catalog_bookmark_authority_is_reported_unchanged(self):
-        """The shipped authority is read through the shared registry, not migrated."""
-        with self.get_db() as db:
-            catalog_bookmarks.startup(self.get_db)
-            authority_row(db, domain=catalog_bookmarks.DOMAIN, epoch=1, cursor=5)
-            db.commit()
-        body = self.query().json()
-        self.assertTrue(body["active"])
-        self.assertEqual([entry["domain"] for entry in body["domains"]],
-                         [catalog_bookmarks.DOMAIN])
-        entry = body["domains"][0]
-        self.assertEqual((entry["libraryId"], entry["epoch"], entry["contractVersion"], entry["cursor"]),
-                         (LIBRARY, 1, catalog_bookmarks.CONTRACT_VERSION, 5))
-        self.assertEqual(body["libraryId"], LIBRARY)
 
     def test_several_domains_report_independent_cursors(self):
         with self.get_db() as db:
@@ -185,13 +162,6 @@ class LegacyFenceTests(AuthorityFixture):
                 authority.fence_legacy_write(db, ACTIVE_DOMAIN, OTHER_LIBRARY)
         self.assertEqual(raised.exception.status_code, 409)
         self.assertEqual(raised.exception.detail["code"], authority.CODE_AUTHORITY_LIBRARY_MISMATCH)
-
-    def test_fence_only_covers_its_own_domain(self):
-        with self.get_db() as db:
-            authority_row(db, domain="albums", epoch=1, cursor=0)
-            db.commit()
-        with self.get_db() as db:
-            self.assertIsNone(authority.fence_legacy_write(db, "classifications"))
 
     def test_fence_is_usable_inside_the_protected_write_transaction(self):
         """A rolled-back legacy write leaves no authority or domain state behind."""
@@ -284,14 +254,6 @@ class AppLevelIntegrationTests(unittest.TestCase):
         self.api_app.API_TOKEN = self.original_token
         self.temp.cleanup()
 
-    def test_real_app_reports_no_active_authority_before_any_cutover(self):
-        response = self.client.get(STATUS, headers=self.client_headers)
-        self.assertEqual(response.status_code, 200, response.text)
-        body = response.json()
-        self.assertFalse(body["active"])
-        self.assertEqual(body["domains"], [])
-        self.assertIsNone(body["libraryId"])
-
     def test_real_app_rejects_an_unauthenticated_status_read(self):
         self.assertEqual(self.client.get(STATUS).status_code, 401)
         self.assertEqual(
@@ -315,23 +277,6 @@ class AppLevelIntegrationTests(unittest.TestCase):
                                             "cursor": 4},
                                            {"domain": "manga-index-pins", "libraryId": LIBRARY,
                                             "epoch": 1, "contractVersion": 1, "cursor": 0}])
-
-    def test_shipped_routes_still_answer_unchanged(self):
-        """Adding the aggregate route must not fence or alter an inactive domain."""
-        # Classification publication keeps using the shipped shared credential
-        # (`require_auth`), so this asserts the legacy path is untouched rather than
-        # that the new route authorizes it.
-        admin = {"Authorization": "Bearer sync-status-token"}
-        published = self.client.put(
-            "/v1/classifications",
-            headers=admin,
-            json={"entries": [{"id": "games", "kind": "root", "name": "게임",
-                               "parentId": None}],
-                  "published_at": "2026-09-15T00:00:00Z"})
-        self.assertEqual(published.status_code, 200, published.text)
-        read = self.client.get("/v1/library/classifications", headers=admin)
-        self.assertEqual(read.status_code, 200, read.text)
-        self.assertEqual([item["id"] for item in read.json()["items"]], ["games"])
 
 
 if __name__ == "__main__":

@@ -78,7 +78,7 @@ if (!$Suite -or 'server' -in $Suite) {
     try {
         $env:LAKOMICS_FFMPEG ??= (Get-Command ffmpeg.exe -CommandType Application -ErrorAction SilentlyContinue).Source
         $env:LAKOMICS_FFPROBE ??= (Get-Command ffprobe.exe -CommandType Application -ErrorAction SilentlyContinue).Source
-        Invoke-LakomicsCheck server $server $python @('-X','utf8','-B','-m','unittest','discover','-s','tests','-t','.')
+        Invoke-LakomicsCheck server $server $python @('-W','ignore','-X','utf8','-B','-m','tests.parallel')
     } finally {
         $env:LAKOMICS_FFMPEG = $savedFfmpeg
         $env:LAKOMICS_FFPROBE = $savedFfprobe

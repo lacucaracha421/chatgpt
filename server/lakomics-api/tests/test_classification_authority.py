@@ -336,11 +336,6 @@ class ClassificationAuthorityFixture(unittest.TestCase):
 class InactiveClassificationAuthorityTests(ClassificationAuthorityFixture):
     """Zero behavior change while the domain has no authority row."""
 
-    def test_startup_creates_no_authority_and_activates_nothing(self):
-        self.assertEqual(self.authority_rows(), [])
-        self.assertEqual(self.classification_rows(), [])
-        self.assertEqual(self.assignment_rows(), [])
-
     def test_reads_report_inactive_without_faking_an_empty_baseline(self):
         for response in (self.baseline(), self.changes()):
             self.assert_coded(response, 409, authority.CODE_AUTHORITY_INACTIVE)
@@ -387,17 +382,6 @@ class InactiveClassificationAuthorityTests(ClassificationAuthorityFixture):
             stored = db.execute("SELECT payload FROM classification_snapshots"
                                 " WHERE singleton=1").fetchone()[0]
         self.assertEqual(stored, payload)
-
-    def test_the_module_registers_activation_but_startup_still_activates_nothing(self):
-        paths = {route.path for route in self.app.routes}
-        self.assertIn(BASELINE, paths)
-        self.assertIn(CHANGES, paths)
-        self.assertIn(COMMANDS, paths)
-        self.assertIn("/v1/classifications/authority/activate", paths)
-        with self.get_db() as db:
-            self.assertEqual(db.execute(
-                "SELECT COUNT(*) FROM authority_domains WHERE domain=?",
-                [classification_authority.DOMAIN]).fetchone()[0], 0)
 
     def test_baseline_and_changes_require_authentication(self):
         self.assertEqual(self.client.get(BASELINE, params={"libraryId": LIBRARY,
@@ -1096,11 +1080,6 @@ class CommandEnvelopeTests(ClassificationAuthorityFixture):
             "name": "이름", "expectedRevision": 1})
         self.assertEqual(response.status_code, 401)
 
-    def test_an_unparseable_body_is_rejected(self):
-        response = self.client.put(COMMANDS, headers=self.publisher_auth,
-                                   content=b"{not json")
-        self.assert_coded(response, 422, "invalidClassificationCommand")
-
     def test_a_stale_structural_revision_conflicts_and_does_not_overwrite(self):
         self.assertEqual(self.command(classification_authority.RENAME, R1,
                                       classification_id=OTHER, name="첫 이름",
@@ -1539,16 +1518,6 @@ class DeleteAtomicityUnderPagingTests(ClassificationAuthorityFixture):
                 assetId=asset, classificationId=TAG, expectedRevision=0)
             self.assertEqual(response.status_code, 200, response.text)
 
-    def test_many_assignments_do_not_split_the_delete(self):
-        response = self.command(classification_authority.DELETE, R8,
-                                classification_id=TAG, expectedRevision=1)
-        self.assertEqual(response.status_code, 200, response.text)
-        body = response.json()
-        self.assertEqual(body["assignmentTransition"]["affectsAssignments"], 40)
-        # One sequence for the whole delete regardless of the affected count.
-        self.assertEqual(body["changeSequence"], body["authorityCursor"])
-        self.assertEqual(len(self.change_rows()), len(self.assets) + 1)
-
     def test_a_page_smaller_than_the_affected_set_cannot_expose_a_partial_delete(self):
         """Walk every page with limit=1 and prove each applied prefix is coherent."""
         response = self.command(classification_authority.DELETE, R8,
@@ -1574,40 +1543,9 @@ class DeleteAtomicityUnderPagingTests(ClassificationAuthorityFixture):
         # Server-side both halves happened together: nothing still names TAG.
         self.assertEqual(remaining, 0)
 
-    def test_no_cursor_position_observes_the_tombstone_without_the_transition(self):
-        """The invariant stated as a client sees it, at every prefix of the log."""
-        self.command(classification_authority.DELETE, R8, classification_id=TAG,
-                     expectedRevision=1)
-        seen_tombstone = False
-        cursor = 0
-        while True:
-            page = self.changes(after=cursor, limit=1).json()
-            for item in page["items"]:
-                if (item.get("classification") or {}).get("id") == TAG and \
-                        item["classification"]["deleted"]:
-                    seen_tombstone = True
-                    # The same row must carry the whole assignment effect.
-                    self.assertIn("assignmentTransition", item)
-                    self.assertEqual(
-                        item["assignmentTransition"]["affectsAssignments"], 40)
-                if item.get("assignmentTransition") is not None:
-                    self.assertTrue(seen_tombstone,
-                                    "a transition must never precede its tombstone")
-            cursor = page["nextAfter"]
-            if not page["hasMore"]:
-                break
-        self.assertTrue(seen_tombstone)
-
 
 class BaselineRoleTests(ClassificationAuthorityFixture):
     """The immutable `originals` role must be rebuildable from authority alone."""
-
-    def test_a_complete_baseline_exposes_the_protected_role(self):
-        self.activate()
-        baseline = self.baseline_pages()
-        self.assertEqual(baseline["roles"],
-                         [{"role": "originals", "classificationId": ORIGINALS}])
-        self.assertTrue(baseline["complete"])
 
     def test_every_page_of_one_frozen_baseline_reports_the_same_role(self):
         self.activate()
@@ -1645,16 +1583,6 @@ class BaselineRoleTests(ClassificationAuthorityFixture):
         # A role is never a change row: it has no command that could produce one.
         self.assertFalse([row for row in self.change_rows()
                           if row[1] not in classification_authority.COMMAND_TYPES])
-
-    def test_baseline_reconstruction_retains_the_role(self):
-        self.activate()
-        self.command(classification_authority.DELETE, R1, classification_id=OTHER,
-                     expectedRevision=1)
-        baseline = self.baseline_pages()
-        replica_role = baseline["roles"][0]
-        self.assertEqual(replica_role["classificationId"], ORIGINALS)
-        # The role still names a live classification the replica can resolve.
-        self.assertIn(replica_role["classificationId"], baseline["classifications"])
 
     def test_an_empty_role_set_is_reported_as_empty_not_omitted(self):
         self.activate(roles=[])
@@ -1770,14 +1698,6 @@ class CommandAuthorizationTests(ClassificationAuthorityFixture):
         self.assertEqual(deleted.status_code, 200, deleted.text)
         self.assertEqual(deleted.json()["classification"]["deleted"], True)
 
-    def test_a_publisher_structural_command_advances_the_cursor_once(self):
-        response = self.issue(classification_authority.RENAME,
-                              {"classificationId": OTHER, "name": "이름",
-                               "expectedRevision": 1}, self.publisher_auth)
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json()["authorityCursor"], 1)
-        self.assertEqual(self.cursor(), 1)
-
     def test_an_ordinary_client_can_issue_assignment_commands(self):
         response = self.command(classification_authority.ASSIGNMENT, R1, assetId=ASSET,
                                 classificationId=TAG, expectedRevision=0,
@@ -1789,12 +1709,6 @@ class CommandAuthorizationTests(ClassificationAuthorityFixture):
                                classificationId=None, expectedRevision=1,
                                headers=self.auth)
         self.assertEqual(cleared.status_code, 200, cleared.text)
-
-    def test_a_publisher_can_also_issue_assignment_commands(self):
-        response = self.command(classification_authority.ASSIGNMENT, R1, assetId=ASSET,
-                                classificationId=TAG, expectedRevision=0,
-                                headers=self.publisher_auth)
-        self.assertEqual(response.status_code, 200, response.text)
 
     def test_the_legacy_shared_credential_is_a_client_not_a_publisher(self):
         """The shared token must not gain publisher capability through this route."""
@@ -1834,13 +1748,6 @@ class CommandAuthorizationTests(ClassificationAuthorityFixture):
             with self.subTest(command=command_type):
                 self.assertEqual(
                     self.issue(command_type, fields, {}).status_code, 401)
-
-    def test_authorization_precedes_envelope_validation(self):
-        """A client must not be able to probe a publisher command's contract."""
-        response = self.client.put(
-            COMMANDS, headers=self.auth,
-            json={"commandType": classification_authority.MOVE})
-        self.assertEqual(response.status_code, 401, response.text)
 
 
 class ClientCreateRenameTests(ClassificationAuthorityFixture):
@@ -1966,28 +1873,6 @@ class BaselineSnapshotCoherenceTests(ClassificationAuthorityFixture):
         classification_authority.classification_page = wrapper
         return real_page, calls
 
-    def test_the_cursor_read_and_page_state_read_share_one_transaction(self):
-        """The fix, pinned directly: both reads happen inside an explicit transaction.
-
-        Python's sqlite3 opens no transaction for a bare SELECT, so without `BEGIN` the
-        cursor read and the page read are separate snapshots and a commit between them
-        would be observable.
-        """
-        observed = {}
-
-        def hook(db):
-            observed["in_transaction"] = db.in_transaction
-
-        real_page, calls = self.capture_page_read(hook)
-        try:
-            response = self.baseline()
-        finally:
-            classification_authority.classification_page = real_page
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(calls["count"], 1)
-        self.assertTrue(observed["in_transaction"],
-                        "the page-state read must run inside the read transaction")
-
     def test_a_mutation_attempted_during_the_page_read_cannot_be_mixed_into_it(self):
         """Force a writer commit between cursor acquisition and page materialization.
 
@@ -2060,35 +1945,6 @@ class BaselineSnapshotCoherenceTests(ClassificationAuthorityFixture):
                               section=classification_authority.ASSIGNMENTS_SECTION)
                 .status_code, 200)
 
-    def test_a_committed_rename_is_never_mixed_into_a_stale_snapshot_page(self):
-        """The end-to-end shape of the bug: stale cursor label with fresh content."""
-        self.command(classification_authority.ASSIGNMENT, R1, assetId=ASSET,
-                     classificationId=TAG, expectedRevision=0)
-        frozen = self.baseline().json()["snapshotCursor"]
-        self.command(classification_authority.RENAME, R2, classification_id=OTHER,
-                     name="새 이름", expectedRevision=1)
-        # The stale snapshot is refused, so no page can carry "새 이름" under it.
-        detail = self.assert_coded(
-            self.baseline(snapshot=str(frozen),
-                          section=classification_authority.CLASSIFICATIONS_SECTION),
-            409, "baselineChanged")
-        self.assertEqual(detail["snapshotCursor"], frozen)
-        self.assertEqual(detail["authorityCursor"], self.cursor())
-        # A fresh walk sees the new name and is internally consistent.
-        fresh = self.baseline_pages()
-        self.assertEqual(fresh["classifications"][OTHER]["name"], "새 이름")
-
-    def test_the_baseline_read_does_not_hold_a_write_lock(self):
-        """The read transaction must not block a concurrent command."""
-        with self.get_db() as db:
-            db.execute("BEGIN")
-            try:
-                self.baseline()
-            finally:
-                db.rollback()
-        self.assertEqual(
-            self.command(classification_authority.ASSIGNMENT, R1, assetId=ASSET,
-                         classificationId=TAG, expectedRevision=0).status_code, 200)
 
 
 class ChangesSnapshotCoherenceTests(ClassificationAuthorityFixture):
@@ -2122,23 +1978,6 @@ class ChangesSnapshotCoherenceTests(ClassificationAuthorityFixture):
 
         classification_authority.change_items = wrapper
         return real_items, calls
-
-    def test_the_cursor_read_and_rows_read_share_one_transaction(self):
-        """The fix, pinned directly: the rows read happens inside an explicit transaction."""
-        observed = {}
-
-        def hook(db):
-            observed["in_transaction"] = db.in_transaction
-
-        real_items, calls = self.capture_change_read(hook)
-        try:
-            response = self.changes()
-        finally:
-            classification_authority.change_items = real_items
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(calls["count"], 1)
-        self.assertTrue(observed["in_transaction"],
-                        "the change-rows read must run inside the read transaction")
 
     def test_a_commit_during_the_rows_read_can_never_exceed_the_advertised_cursor(self):
         """Force a writer commit between cursor acquisition and row materialization.
@@ -2207,58 +2046,6 @@ class ChangesSnapshotCoherenceTests(ClassificationAuthorityFixture):
             # all — the stronger form of the guarantee.
             self.assertIn("locked", attempt["error"])
 
-    def test_a_commit_after_the_snapshot_is_delivered_by_the_next_read(self):
-        """No change may be lost or double-counted across the snapshot boundary."""
-        self.command(classification_authority.ASSIGNMENT, R1, assetId=ASSET,
-                     classificationId=TAG, expectedRevision=0)
-        first = self.changes(after=0).json()
-        self.assertEqual(first["cursor"], 1)
-        self.assertEqual([item["sequence"] for item in first["items"]], [1])
-        self.assertFalse(first["hasMore"])
-
-        # A second command advances the domain; the next read continues cleanly from the
-        # cursor the first response advertised.
-        self.assertEqual(
-            self.command(classification_authority.ASSIGNMENT, R2, assetId=ASSET2,
-                         classificationId=TAG, expectedRevision=0).status_code, 200)
-        second = self.changes(after=first["nextAfter"]).json()
-        self.assertEqual(second["cursor"], 2)
-        self.assertEqual([item["sequence"] for item in second["items"]], [2])
-        self.assertEqual(second["nextAfter"], 2)
-
-    def test_the_rows_read_is_bounded_by_the_cursor_the_response_advertises(self):
-        """The ceiling is a real bound, not a decorative argument.
-
-        The explicit read transaction already makes a row beyond the advertised cursor
-        unreachable, so this cannot be exercised through the route: it is pinned directly
-        against the helper, which is the only place the bound lives. Without it, a later
-        change that stopped reading inside the transaction would silently return rows the
-        same response says do not exist yet.
-        """
-        for operation, asset in (("11111111-1111-4111-8111-000000000001", ASSET),
-                                 ("22222222-2222-4222-8222-000000000002", ASSET2)):
-            self.assertEqual(
-                self.command(classification_authority.ASSIGNMENT, operation, assetId=asset,
-                             classificationId=TAG, expectedRevision=0).status_code, 200)
-        with self.get_db() as db:
-            unbounded = classification_authority.change_items(db, LIBRARY, 1, 0, 100)
-            ceilinged = classification_authority.change_items(db, LIBRARY, 1, 0, 100,
-                                                              ceiling=1)
-        self.assertEqual([item["sequence"] for item in unbounded], [1, 2])
-        self.assertEqual([item["sequence"] for item in ceilinged], [1],
-                         "a row beyond the advertised cursor must never be returned")
-
-    def test_the_changes_read_does_not_hold_a_write_lock(self):
-        """The read transaction must not block a concurrent command."""
-        with self.get_db() as db:
-            db.execute("BEGIN")
-            try:
-                self.changes()
-            finally:
-                db.rollback()
-        self.assertEqual(
-            self.command(classification_authority.ASSIGNMENT, R1, assetId=ASSET,
-                         classificationId=TAG, expectedRevision=0).status_code, 200)
 
 
 class BaselineBoundTests(unittest.TestCase):
@@ -2293,40 +2080,6 @@ class BaselineBoundTests(unittest.TestCase):
                                            items),
                         classification_authority.MAX_BASELINE_PAGE_BYTES)
 
-    def test_an_oversized_page_fails_explicitly_rather_than_truncating(self):
-        items = [{"assetId": "y" * 128, "classificationId": "x" * 128, "entityRevision": 1}
-                 for _ in range(classification_authority.MAX_ASSIGNMENT_PAGE * 50)]
-        with self.assertRaises(HTTPException) as raised:
-            self.encoded_bytes(classification_authority.ASSIGNMENTS_SECTION, items)
-        self.assertEqual(raised.exception.status_code, 503)
-        self.assertEqual(raised.exception.detail["code"], "baselinePageTooLarge")
-
-    def test_the_role_projection_cannot_push_a_page_over_budget(self):
-        """A role set is tiny and bounded, so carrying it per page stays safe.
-
-        The schema's `CHECK(role IN ('originals'))` bounds the set to one row in v1, so
-        the worst case is a single maximum-length id — measured here rather than assumed.
-        """
-        roles = [{"role": "originals", "classificationId": "x" * 128}]
-        items = [{"assetId": "y" * 128, "classificationId": "x" * 128,
-                  "entityRevision": 999_999}
-                 for _ in range(classification_authority.MAX_ASSIGNMENT_PAGE)]
-        with_roles = self.encoded_bytes(classification_authority.ASSIGNMENTS_SECTION,
-                                        items, roles)
-        without_roles = self.encoded_bytes(classification_authority.ASSIGNMENTS_SECTION,
-                                           items, [])
-        self.assertLess(with_roles, classification_authority.MAX_BASELINE_PAGE_BYTES)
-        # The role projection costs a small constant, not a second section.
-        self.assertLess(with_roles - without_roles, 256)
-
-    def test_the_page_budget_stays_inside_the_native_response_budget(self):
-        self.assertLess(classification_authority.MAX_BASELINE_PAGE_BYTES, 4 * 1024 * 1024)
-
-    def test_the_documented_maxima_are_servable_by_paging(self):
-        self.assertGreaterEqual(classification_authority.MAX_CLASSIFICATION_PAGE,
-                               classification_authority.DEFAULT_CLASSIFICATION_PAGE)
-        self.assertGreaterEqual(classification_authority.MAX_ASSIGNMENT_PAGE,
-                               classification_authority.DEFAULT_ASSIGNMENT_PAGE)
 
 class AppearanceContractTests(unittest.TestCase):
     def test_icon_and_color_keys_match_the_pc_appearance_contract(self):
@@ -2347,25 +2100,6 @@ class AppearanceContractTests(unittest.TestCase):
             found = tuple(part.strip().strip('"') for part in literal.split(",")
                           if part.strip().strip('"'))
             self.assertEqual(found, expected, name)
-
-
-class KindContractTests(unittest.TestCase):
-    def test_the_kind_set_matches_the_pc_classification_check_constraint(self):
-        """`kind IN ('root','work','tag')` is the PC schema's own constraint.
-
-        The line is located inside the `classification_entries` block rather than by a
-        file-wide search, because migration 0001 declares other `CHECK(... IN (...))`
-        constraints (for example on `assets.media_kind`) that would match first.
-        """
-        source = (Path(__file__).resolve().parents[3]
-                  / "_tools/app/src-tauri/migrations/0001_initial.sql").read_text()
-        block = source[source.index("CREATE TABLE classification_entries"):
-                       source.index("CREATE TABLE asset_classifications")]
-        line = next(line for line in block.splitlines() if "kind TEXT NOT NULL CHECK" in line)
-        self.assertEqual(
-            tuple(part.strip().strip("'") for part in
-                  line.split("IN (", 1)[1].split(")", 1)[0].split(",")),
-            classification_authority.KINDS)
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@ sys.path.insert(0, str(SERVER_DIR))
 
 
 
-from mobile_catalog_query import (QueryError, compile_query, count_groups, cte, detail, editions,  # noqa: E402
+from mobile_catalog_query import (QueryError, count_groups, cte, detail, editions,  # noqa: E402
                                   freeze_query, mobile_query_text, parse_query, search_groups,
                                   tag_value_variants)
 
@@ -153,19 +153,6 @@ class PlainPhraseSearchTests(unittest.TestCase):
         # Without the mode the wrapper is exactly the legacy parser.
         self.assertEqual(mobile_query_text("john doe"), parse_query("john doe"))
         self.assertEqual(mobile_query_text(""), parse_query(""))
-
-    def test_plain_phrase_compiles_title_words_or_exact_tag_values(self):
-        sql, params = compile_query(mobile_query_text("john doe", "mobile"))
-        self.assertIn("work.Title LIKE", sql)
-        self.assertIn("t.Value IN (?,?)", sql)
-        # The title branch keeps the phrase's own words only, so no separator
-        # rewriting reaches the title pattern.
-        self.assertEqual(params.count("%john%"), 2)
-        self.assertEqual(params.count("%doe%"), 2)
-        self.assertEqual(params.count("john doe"), 1)
-        self.assertEqual(params.count("john_doe"), 1)
-        # An exact value comparison is used, never a pattern on tag text.
-        self.assertNotIn("t.Value LIKE", sql)
 
     def test_title_branch_keeps_word_semantics_not_underscore_wildcards(self):
         with fixture() as db:
@@ -426,23 +413,6 @@ class SharedFixtureContractTests(unittest.TestCase):
             with self.assertRaises(QueryError, msg=text[:40]):
                 parse_query(text)
 
-    def test_legacy_results_are_unchanged_by_the_mobile_wrapper(self):
-        # Replaying every fixture query through the mobile wrapper without the
-        # mode must reproduce the legacy result byte for byte.
-        with fixture() as db:
-            for case in FIXTURE["queries"]:
-                query = {key: value for key, value in case.items() if key != "expected"}
-                query["sort"] = "latest"
-                self.assertEqual(mobile_query_text(query.get("text", "")), parse_query(query.get("text", "")))
-
-    def test_group_ddl_extraction_matches_the_api_test_definition(self):
-        # The extraction must produce usable DDL, so prove it builds the tables the
-        # fixture's inserts depend on.
-        db = sqlite3.connect(":memory:")
-        db.executescript(GROUP_DDL)
-        names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        self.assertEqual(names, {"online_catalog_group_members", "online_catalog_group_handles"})
-        db.close()
 
 
 

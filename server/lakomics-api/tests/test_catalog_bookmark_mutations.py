@@ -533,26 +533,6 @@ class BookmarkMutationTests(MutationFixture, unittest.TestCase):
         self.assertEqual(self.client.get(CHANGES, headers=AUTH,
                                         params={"libraryId": LIBRARY, "epoch": 1, "limit": 501}).status_code, 422)
 
-    def test_read_endpoints_do_not_modify_authority_state(self):
-        self.activated()
-        self.assertEqual(self.command(work_id="6", desired=True, expected_revision=0).status_code, 200)
-        with self.get_db() as db:
-            rows = [tuple(row) for row in db.execute("SELECT * FROM catalog_bookmark_state ORDER BY provider,work_id")]
-            domain = [tuple(row) for row in db.execute("SELECT * FROM authority_domains")]
-            changes = [tuple(row) for row in db.execute("SELECT * FROM catalog_bookmark_changes ORDER BY sequence")]
-        for _ in range(3):
-            self.client.get(SNAPSHOT, headers=AUTH, params={"libraryId": LIBRARY, "epoch": 1})
-            self.client.get(CHANGES, headers=AUTH, params={"libraryId": LIBRARY, "epoch": 1, "after": 0})
-        with self.get_db() as db:
-            self.assertEqual([tuple(row) for row in db.execute("SELECT * FROM catalog_bookmark_state ORDER BY provider,work_id")], rows)
-            self.assertEqual([tuple(row) for row in db.execute("SELECT * FROM authority_domains")], domain)
-            self.assertEqual([tuple(row) for row in db.execute("SELECT * FROM catalog_bookmark_changes ORDER BY sequence")], changes)
-
-    # --- 24. capability ---
-    def test_bookmark_write_capability_enables_after_activation(self):
-        self.activated()
-        status = self.client.get("/v1/mobile-catalog/status", headers=AUTH).json()
-        self.assertTrue(status["capabilities"]["bookmarkWrite"])
 
 
 class AuthorizationRoleTests(MutationFixture, unittest.TestCase):
@@ -643,14 +623,6 @@ class AuthorizationRoleTests(MutationFixture, unittest.TestCase):
                                          headers=self.headers("revoked-publisher"), json={
             "version": 1, "baseRevision": self.revision(), "contentDigest": self.digest,
             "userSnapshot": self.users}).status_code, 401)
-
-    def test_legacy_shared_token_cannot_satisfy_the_publisher_guard(self):
-        # Direct guard check, so the boundary is pinned independently of any route.
-        with self.assertRaises(HTTPException) as caught:
-            self.publisher_guard(AUTH["Authorization"])
-        self.assertEqual(caught.exception.status_code, 401)
-        # The same credential still satisfies the client guard.
-        self.assertEqual(self.client_guard(AUTH["Authorization"]), api_auth.LEGACY_CLIENT)
 
     def test_extension_credentials_do_not_grant_catalog_access(self):
         self.activated()

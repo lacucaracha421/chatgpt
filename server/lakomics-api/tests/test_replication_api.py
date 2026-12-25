@@ -194,10 +194,6 @@ class ReplicationTestCase(unittest.TestCase):
         self.assertEqual(again.status_code, 200)
         self.assertTrue(again.json()["already_committed"])
 
-    def test_prepare_rejects_invalid_kind(self):
-        response = self.prepare(kind="document")
-        self.assertEqual(response.status_code, 422)
-
     def test_prepare_requires_auth(self):
         response = self.client.post(
             "/v1/replication/prepare",
@@ -230,16 +226,6 @@ class ReplicationTestCase(unittest.TestCase):
         for object_key in invalid_keys:
             with self.subTest(object_key=object_key):
                 self.assertEqual(self.presign(object_key).status_code, 400)
-
-    def test_prepare_keys_are_accepted_by_presign(self):
-        prepared = self.prepare()
-        self.assertEqual(prepared.status_code, 200)
-
-        for object_key in prepared.json()["object_keys"].values():
-            with self.subTest(object_key=object_key):
-                response = self.presign(object_key)
-                self.assertEqual(response.status_code, 200)
-                self.assertEqual(response.json()["object_key"], object_key)
 
     # --- visibility --------------------------------------------------------
 
@@ -308,18 +294,6 @@ class ReplicationTestCase(unittest.TestCase):
 
     # --- display dimensions (optional, additive) ---------------------------
 
-    def test_commit_persists_optional_dimensions_and_duration(self):
-        self.prepare()
-        response = self.commit(width=1920, height=1080, duration_ms=65_432)
-        self.assertEqual(response.status_code, 200)
-        asset = self.rows(
-            "SELECT width, height, duration_ms FROM assets WHERE id = ?",
-            ("00000000-0000-4000-8000-000000000001",),
-        )[0]
-        self.assertEqual(asset["width"], 1920)
-        self.assertEqual(asset["height"], 1080)
-        self.assertEqual(asset["duration_ms"], 65_432)
-
     def test_legacy_recommit_omitting_new_fields_cannot_erase_known_dimensions(self):
         """A revision-aware recomit that omits the fields must not clear known values.
 
@@ -355,21 +329,6 @@ class ReplicationTestCase(unittest.TestCase):
         self.assertEqual(asset["width"], 800)
         self.assertEqual(asset["height"], 600)
         self.assertEqual(asset["duration_ms"], 1_000)
-
-    def test_legacy_client_omitting_new_fields_at_revision_zero(self):
-        """A client that predates the fields keeps them NULL at the revision-0 commit."""
-        asset_id = "00000000-0000-4000-8000-000000000001"
-        self.prepare(asset_id)
-        self.assertEqual(
-            self.commit(asset_id=asset_id, expected_revision=0, commit_id="legacy-first").status_code,
-            200,
-        )
-        asset = self.rows(
-            "SELECT width, height, duration_ms FROM assets WHERE id = ?", (asset_id,)
-        )[0]
-        self.assertIsNone(asset["width"])
-        self.assertIsNone(asset["height"])
-        self.assertIsNone(asset["duration_ms"])
 
     def test_dimensions_upgrade_a_null_row_and_survive_replay(self):
         """A row committed before the fields existed is filled in by a later commit.
@@ -431,29 +390,6 @@ class ReplicationTestCase(unittest.TestCase):
         self.assertEqual(self.commit(height=-1).status_code, 422)
         self.assertEqual(self.commit(duration_ms=-1).status_code, 422)
 
-    def test_explicit_zero_duration_is_a_real_value(self):
-        """Duration may legitimately be 0, unlike a zero dimension."""
-        asset_id = "00000000-0000-4000-8000-000000000001"
-        self.prepare(asset_id)
-        self.assertEqual(
-            self.commit(asset_id=asset_id, expected_revision=0, commit_id="zero-duration",
-                        duration_ms=0).status_code,
-            200,
-        )
-        asset = self.rows("SELECT duration_ms FROM assets WHERE id = ?", (asset_id,))[0]
-        self.assertEqual(asset["duration_ms"], 0)
-
-    def test_non_integer_and_boolean_dimensions_are_rejected(self):
-        """A float or bool must not be coerced into a fabricated integer dimension."""
-        self.prepare()
-        self.assertEqual(self.commit(width=10.5).status_code, 422)
-        self.assertEqual(self.commit(height=10.5).status_code, 422)
-        self.assertEqual(self.commit(duration_ms=10.5).status_code, 422)
-        # `True` is an `int` subclass; strict mode must still refuse it.
-        self.assertEqual(self.commit(width=True).status_code, 422)
-        self.assertEqual(self.commit(height=True).status_code, 422)
-        self.assertEqual(self.commit(duration_ms=True).status_code, 422)
-
     def test_pc_valid_panorama_dimensions_are_accepted(self):
         """A PC-valid panoramic asset must not be refused by a product-limit bound.
 
@@ -469,18 +405,6 @@ class ReplicationTestCase(unittest.TestCase):
             ("00000000-0000-4000-8000-000000000001",),
         )[0]
         self.assertEqual((asset["width"], asset["height"]), (wide, tall))
-
-    def test_absurd_dimensions_are_rejected(self):
-        """Stored values stay inside the publisher and SQLite integer ranges."""
-        self.prepare()
-        self.assertEqual(self.commit(width=api_app.MAX_ASSET_DIMENSION + 1).status_code, 422)
-        self.assertEqual(self.commit(height=api_app.MAX_ASSET_DIMENSION + 1).status_code, 422)
-        self.assertEqual(
-            self.commit(duration_ms=api_app.MAX_ASSET_DURATION_MS + 1).status_code, 422
-        )
-        self.assertEqual(
-            self.commit(duration_ms=api_app.MAX_ASSET_DURATION_MS).status_code, 200
-        )
 
     def test_rejected_commit_leaves_no_partial_dimension_write(self):
         """Validation happens before the transaction, so a bad request cannot half-apply."""

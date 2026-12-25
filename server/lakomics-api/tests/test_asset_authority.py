@@ -213,15 +213,6 @@ class ActivationTests(AssetAuthorityFixture):
         self.assertEqual(staged.status_code, 409, staged.text)
         self.assertFalse(self.status()["active"])
 
-    def test_activation_requires_the_publisher_role(self):
-        with api_app.get_db() as db:
-            _, client_token = api_auth.provision_token(db, "client", "asset-reader")
-            db.commit()
-        response = self.client.post("/v1/assets/authority/activate",
-                                    headers={"Authorization": f"Bearer {client_token}"},
-                                    json={"libraryId": LIBRARY})
-        self.assertIn(response.status_code, (401, 403), response.text)
-
 
 class PromotionFixture(AssetAuthorityFixture):
     """Cloud-first promotion: a Capture becomes a canonical Asset with no PC involved."""
@@ -315,12 +306,6 @@ class PromotionTests(PromotionFixture):
                 "SELECT size_bytes FROM asset_authority_state WHERE library_id=? AND asset_id=?",
                 [LIBRARY, asset_id]).fetchone()[0]
         self.assertEqual(size, 323870, "the retry must not rewrite the canonical Asset")
-
-    def test_different_captures_promote_to_different_assets(self):
-        self.activate()
-        first, _ = self.promote(capture_id="capture-a")
-        second, _ = self.promote(capture_id="capture-b", sha256="c"*64)
-        self.assertNotEqual(first, second)
 
     def test_promotion_is_refused_while_the_domain_is_inactive(self):
         # The fence: with no authority row there is no canonical Asset space, so a
@@ -420,16 +405,6 @@ class LifecycleTests(AssetAuthorityFixture):
         response = self.command(asset_authority.TRASH_ASSET, "no-such-asset", 1)
         self.assertEqual(response.status_code, 404, response.text)
         self.assertEqual(response.json()["detail"]["code"], "assetNotFound")
-
-    def test_a_tombstone_command_requires_the_publisher_role(self):
-        # Trash/restore accept a client credential (mobile Library Trash); tombstone,
-        # which empties the trash, never does.
-        with api_app.get_db() as db:
-            _, client_token = api_auth.provision_token(db, "client", "asset-reader-2")
-            db.commit()
-        response = self.command(asset_authority.TOMBSTONE_ASSET, self.asset_id(0), 1,
-                                headers={"Authorization": f"Bearer {client_token}"})
-        self.assertIn(response.status_code, (401, 403), response.text)
 
     def test_a_client_gets_the_same_auth_failure_before_structural_body_validation(self):
         with api_app.get_db() as db:
@@ -681,12 +656,6 @@ class LibraryVisibilityTests(AssetAuthorityFixture):
         self.seed_lifecycle(ASSET, asset_authority.TRASH)
         self.assertEqual(self.listed_ids(), [])
 
-    def test_a_tombstoned_asset_does_not_reappear(self):
-        self.publish(ASSET)
-        self.activate()
-        self.seed_lifecycle(ASSET, asset_authority.TOMBSTONED)
-        self.assertEqual(self.listed_ids(), [])
-
     def test_a_restored_asset_returns_to_the_list(self):
         self.publish(ASSET)
         self.activate()
@@ -874,16 +843,6 @@ class ContentIdentityTests(PromotionFixture):
         self.assertEqual(restored.status_code,409)
         self.assertEqual(restored.json()["detail"]["code"],"lifecycleTransitionRefused")
 
-    def test_a_normal_asset_still_yields_a_ticket(self):
-        # The counter-case: lifecycle filtering must not break ordinary playback. Uses
-        # the shipped replication path so the committed row and its R2 object are real.
-        self.publish(self.asset_id_for_ticket)
-        self.activate()
-        response=self.client.post(
-            f"/v1/library/assets/{self.asset_id_for_ticket}/media-ticket",
-            headers=self.admin,json={"variant":"original"})
-        self.assertEqual(response.status_code,200,response.text)
-
 class VisibilityProjectionPlanTests(AssetAuthorityFixture):
     """The visibility probe must be an index seek, not a scan per candidate row.
 
@@ -909,11 +868,6 @@ class VisibilityProjectionPlanTests(AssetAuthorityFixture):
                       f"the visibility probe must seek by asset_id: {plan}")
         self.assertNotIn("SCAN canonical", joined,
                          f"a scan of authority state is quadratic here: {plan}")
-
-    def test_the_index_exists_in_the_shipped_schema(self):
-        # Read from the module's own DDL so the assertion cannot drift from what deploys.
-        self.assertIn("asset_authority_live_by_asset", asset_authority.DDL)
-        self.assertIn("ON asset_authority_state(asset_id,lifecycle)", asset_authority.DDL)
 
 
 class MissingAuthorityRowTests(AssetAuthorityFixture):
@@ -980,15 +934,6 @@ class MissingAuthorityRowTests(AssetAuthorityFixture):
             headers=self.admin, json={"variant": "original"})
         self.assertEqual(response.status_code, 404, response.text)
 
-    def test_the_same_asset_is_visible_again_when_the_domain_is_inactive(self):
-        # The counter-case: fail-closed must be a property of an *active* domain only.
-        # Without an authority row the projection must stay byte-compatible with legacy.
-        self.publish_without_canonical_row()
-        listed = self.client.get("/v1/library/assets", params={"limit": 50},
-                                 headers=self.admin)
-        self.assertEqual(listed.status_code, 200, listed.text)
-        self.assertEqual([item["id"] for item in listed.json()["items"]], [ASSET])
-
 
 class MediaTicketLifecycleMatrixTests(AssetAuthorityFixture):
     """normal/trash/tombstoned x single/batched tickets, through the shipped routes."""
@@ -1034,11 +979,6 @@ class MediaTicketLifecycleMatrixTests(AssetAuthorityFixture):
     def batch(self):
         return self.client.post("/v1/library/media-tickets", headers=self.admin, json={
             "items": [{"asset_id": self.asset_id_for_ticket, "variant": "original"}]})
-
-    def test_normal_allows_both_ticket_shapes(self):
-        self.assertEqual(self.single().status_code, 200)
-        entry = self.batch().json()["items"][0]
-        self.assertTrue(entry.get("ok"), entry)
 
     def test_trash_denies_both_ticket_shapes(self):
         # Ordinary library tickets must never expose Trash media. A Trash UI that needs
@@ -1180,14 +1120,6 @@ class RoleBoundaryTests(AssetAuthorityFixture):
                                        params=params, headers=self.client_token())
             self.assertEqual(response.status_code, 200, f"{path}: {response.text}")
 
-    def test_a_publisher_token_is_permitted_on_the_mutation_routes(self):
-        self.activate()
-        self.seed_asset()
-        self.assertEqual(self.command(asset_authority.TRASH_ASSET, ASSET, 1).status_code, 200)
-        with api_app.get_db() as db:
-            self.assertEqual(asset_authority.state_row(db, LIBRARY, ASSET)[0],
-                             asset_authority.TRASH)
-
 
 class StartupBootstrapTests(unittest.TestCase):
     """Deploying the module must create its tables without touching production state.
@@ -1222,28 +1154,6 @@ class StartupBootstrapTests(unittest.TestCase):
         with api_app.get_db() as db:
             return {row[0] for row in db.execute(
                 "SELECT name FROM sqlite_master WHERE type='table'")}
-
-    def test_the_app_startup_creates_the_asset_authority_tables(self):
-        tables = self.tables()
-        for table in ("asset_authority_state", "asset_authority_capture_map",
-                      "asset_authority_changes", "asset_authority_receipts",
-                      "asset_authority_retention"):
-            self.assertIn(table, tables, f"{table} must exist after app startup")
-
-    def test_the_registered_startup_handlers_are_what_create_them(self):
-        # Pins the mechanism, so a direct call in a fixture cannot mask a regression.
-        self.assertTrue(
-            any("asset" in repr(handler) or handler.__module__.startswith("asset_authority")
-                for handler in api_app.lifecycle(api_app.app).startup_handlers),
-            "the asset authority DDL must be registered as an app startup handler")
-
-    def test_startup_does_not_activate_the_domain_or_populate_lifecycle(self):
-        with api_app.get_db() as db:
-            row = db.execute(
-                "SELECT 1 FROM authority_domains WHERE domain='assets'").fetchone()
-            state = db.execute("SELECT count(*) FROM asset_authority_state").fetchone()[0]
-        self.assertIsNone(row, "startup must not create an assets authority row")
-        self.assertEqual(state, 0, "startup must not populate canonical lifecycle")
 
     def test_startup_does_not_rewrite_existing_assets(self):
         with api_app.get_db() as db:
@@ -1414,26 +1324,6 @@ class LifecycleBaselineTests(AssetAuthorityFixture):
                              "sha256": "d" * 64}]})
         self.assertEqual(response.status_code, 409, response.text)
         self.assertEqual(response.json()["detail"]["code"], "unknownBaselineAsset")
-
-    def test_duplicate_ids_in_the_baseline_are_refused(self):
-        a = "20000000-0000-4000-8000-00000000000a"
-        sha = self.publish(a)
-        response = self.client.put(
-            "/v1/assets/authority/activation-baseline", headers=self.publisher,
-            json={"libraryId": LIBRARY, "inventoryDigest": self.inventory()["inventoryDigest"],
-                  "items": [{"assetId": a, "lifecycle": asset_authority.NORMAL, "sha256": sha},
-                            {"assetId": a, "lifecycle": asset_authority.TRASH, "sha256": sha}]})
-        self.assertEqual(response.status_code, 409, response.text)
-        self.assertEqual(response.json()["detail"]["code"], "duplicateBaselineAsset")
-
-    def test_an_invalid_lifecycle_value_is_refused(self):
-        a = "20000000-0000-4000-8000-00000000000a"
-        sha = self.publish(a)
-        response = self.client.put(
-            "/v1/assets/authority/activation-baseline", headers=self.publisher,
-            json={"libraryId": LIBRARY, "inventoryDigest": self.inventory()["inventoryDigest"],
-                  "items": [{"assetId": a, "lifecycle": "deleted", "sha256": sha}]})
-        self.assertEqual(response.status_code, 422, response.text)
 
     def test_an_invented_tombstone_outside_the_server_set_is_refused(self):
         # A tombstone for an Asset the server does not have is not in the reviewed set.

@@ -1,6 +1,6 @@
 # Server tests on Windows
 
-The Cloud API supports Windows only. Use a prepared Windows Python environment and a local volume that supports hard links and byte-range locking. Catalog writers take shared locks. Cleanup takes an exclusive lock and retains files in use for a later pass. Run tests against disposable fixtures.
+The Cloud API is developed and tested on Windows. Production still runs on Linux, and `posix_catalog.py` and `posix_encoder.py` run only there, so check them on the Linux stage before a deployment. Use a prepared Windows Python environment and a local volume that supports hard links and byte-range locking. Catalog writers take shared locks. Cleanup takes an exclusive lock and retains files in use for a later pass. Run tests against disposable fixtures.
 
 From the repository root in PowerShell 7.2 or later, run
 
@@ -8,9 +8,11 @@ From the repository root in PowerShell 7.2 or later, run
 pwsh -NoProfile -File scripts/check-project.ps1 -Suite server
 ```
 
-The runner uses `server/lakomics-api/.venv/Scripts/python.exe` unless `SERVER_PYTHON` is set. For a focused check in `server/lakomics-api` use `.\.venv\Scripts\python.exe -X utf8 -B -m unittest tests.test_catalog_auto_prune`.
+The runner uses `server/lakomics-api/.venv/Scripts/python.exe` unless `SERVER_PYTHON` is set. It runs `tests.parallel`, which spreads the test files over four processes and lists the slowest files. For a focused check in `server/lakomics-api` use `.\.venv\Scripts\python.exe -X utf8 -B -m unittest tests.test_catalog_auto_prune`, or `-m tests.parallel` followed by several modules (`-j 2` lowers the load).
 
-Image tests use [Pillow](../requirements-image-thumbnails.txt). For video, set `LAKOMICS_FFMPEG` and `LAKOMICS_FFPROBE` to trusted absolute paths to the Windows executables. The server defaults to `ffmpeg.exe` and `ffprobe.exe` beside the Python interpreter. The test runner can also resolve them from PATH for its server check. Check skips before claiming codec coverage. Each encoder starts inside a Windows job that limits CPU time and memory and stops remaining tools when it exits.
+`tests/__init__.py` turns off SQLite's disk sync for the throwaway databases. Locks, journals and WAL stay as shipped.
+
+Image tests use [Pillow](../requirements-image-thumbnails.txt). For video, set `LAKOMICS_FFMPEG` and `LAKOMICS_FFPROBE` to trusted absolute paths to the Windows executables. The video samples need an ffmpeg built with libx264. The server defaults to `ffmpeg.exe` and `ffprobe.exe` beside the Python interpreter. The test runner can also resolve them from PATH for its server check. Check skips before claiming codec coverage. Each encoder starts inside a Windows job that limits CPU time and memory and stops remaining tools when it exits.
 
 The default search regression tests use 100 synthetic Assets and 2,000 tag
 memberships in an in-memory database. They check the real suggestion SQL with

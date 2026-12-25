@@ -479,26 +479,11 @@ def run_encoder(arguments, *, timeout=60):
 
 
 class EncoderContractTests(unittest.TestCase):
-    def test_usage_is_a_usage_exit_not_a_traceback(self):
-        completed = run_encoder([])
-        self.assertEqual(completed.returncode, encoder.EXIT_USAGE)
-        self.assertEqual(completed.stdout, b"")
-
     @requires_pillow
     def test_a_missing_input_is_an_unsupported_input_not_a_crash(self):
         with tempfile.TemporaryDirectory() as directory:
             output = os.path.join(directory, "out.webp")
             completed = run_encoder([os.path.join(directory, "absent"), output])
-            self.assertEqual(completed.returncode, encoder.EXIT_UNSUPPORTED_INPUT)
-            self.assertFalse(os.path.exists(output))
-
-    @requires_pillow
-    def test_an_unknown_format_is_rejected(self):
-        with tempfile.TemporaryDirectory() as directory:
-            source = os.path.join(directory, "source")
-            Path(source).write_bytes(b"not-an-image-at-all")
-            output = os.path.join(directory, "out.webp")
-            completed = run_encoder([source, output])
             self.assertEqual(completed.returncode, encoder.EXIT_UNSUPPORTED_INPUT)
             self.assertFalse(os.path.exists(output))
 

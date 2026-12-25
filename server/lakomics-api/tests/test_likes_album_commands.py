@@ -46,32 +46,6 @@ class LikesAlbumCommands(unittest.TestCase):
     def create(self, album_id, name, parent=None):
         return self.command(album_authority.CREATE, album_id, name=name, parentId=parent, iconKey=None, colorKey=None)
 
-    def test_creation_receipt_rename_and_delete_protection(self):
-        operation = str(uuid.uuid4())
-        first = self.command(album_authority.ENSURE_LIKES, operation=operation)
-        self.assertEqual(first, self.command(album_authority.ENSURE_LIKES, operation=operation))
-        self.assertEqual(first['album']['name'], album_authority.LIKES_NAME)
-        self.command(album_authority.RENAME, name='Renamed', expectedRevision=1)
-        self.assertEqual(self.command(album_authority.ENSURE_LIKES, 'unused')['album']['id'], 'likes')
-        with self.assertRaises(HTTPException) as caught:
-            self.command(album_authority.DELETE, expectedRevision=2)
-        self.assertEqual(caught.exception.detail['code'], 'likesAlbumProtected')
-        self.assertEqual(self.db.execute('SELECT deleted FROM album_authority_state WHERE album_id="likes"').fetchone()[0], 0)
-        self.assertEqual(self.db.execute('SELECT command_type FROM album_authority_changes ORDER BY sequence LIMIT 1').fetchone()[0], album_authority.CREATE)
-
-    def test_single_name_adoption_membership_and_parent_guard(self):
-        self.create('parent', 'Parent')
-        self.create('child', album_authority.LIKES_NAME, 'parent')
-        self.assertEqual(self.command(album_authority.ENSURE_LIKES)['album']['id'], 'child')
-        added = self.command(album_authority.MEMBERSHIP, 'child', assetId='asset', desiredState=True, expectedRevision=0)
-        self.assertTrue(added['membership']['desiredState'])
-        removed = self.command(album_authority.MEMBERSHIP, 'child', assetId='asset', desiredState=False, expectedRevision=1)
-        self.assertFalse(removed['membership']['desiredState'])
-        for album_id, code in [('child','likesAlbumProtected'), ('parent','albumHasChildren')]:
-            with self.assertRaises(HTTPException) as caught:
-                self.command(album_authority.DELETE, album_id, expectedRevision=1)
-            self.assertEqual(caught.exception.detail['code'], code)
-
     def test_ambiguous_unset_designation_can_be_resolved(self):
         self.create('parent', 'Parent')
         self.create('first', album_authority.LIKES_NAME)

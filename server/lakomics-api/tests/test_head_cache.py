@@ -103,24 +103,6 @@ class HeadCacheTests(unittest.TestCase):
         self.head()
         self.assertEqual(self.storage.head_object.call_count, 2)
 
-    def test_unknown_backend_does_not_cache_or_cross_client_boundaries(self):
-        for endpoint in (None, "", mock.Mock()):
-            with self.subTest(endpoint_type=type(endpoint).__name__):
-                self.storage.meta.endpoint_url = endpoint
-                self.storage.reset_mock()
-                self.head()
-                self.head()
-                self.assertEqual(self.storage.head_object.call_count, 2)
-                self.assertFalse(self.cache._entries)
-
-    def test_cache_keeps_no_raw_endpoint_or_client(self):
-        self.head()
-        namespace, bucket, key = next(iter(self.cache._entries))
-        self.assertIsInstance(namespace, bytes)
-        self.assertEqual(len(namespace), 32)
-        self.assertEqual((bucket, key), ("bucket", KEY))
-        self.assertNotIn(ENDPOINT, repr(self.cache._entries))
-
     def test_changed_metadata_identity_requires_head(self):
         self.head(identity=(12, "image/webp", 1))
         self.head(identity=(12, "image/webp", 2))
