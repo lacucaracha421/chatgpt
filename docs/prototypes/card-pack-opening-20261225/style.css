@@ -2,6 +2,10 @@
 @font-face{font-family:"Noto Sans KR";src:url(../../../_tools/app/src/styles/fonts/NotoSansKR-700-korean.woff2) format("woff2");font-weight:700}
 @font-face{font-family:Anton;src:url(../../../_tools/app/src/styles/fonts/Anton-Regular.ttf)}
 @font-face{font-family:Cinzel;src:url(../../../_tools/app/src/styles/fonts/CinzelVariable.ttf);font-weight:400 900}
+/* Candidates for Korean-only names, loaded from the web while the choice is open. */
+@font-face{font-family:"Partial Sans KR";src:url(https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2307-1@1.1/PartialSansKR-Regular.woff2) format("woff2")}
+@font-face{font-family:"Gasoek One";src:url(https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/gasoekone/GasoekOne-Regular.ttf)}
+@font-face{font-family:"Baekrokdang Goje";src:url(https://cdn.jsdelivr.net/gh/Project-Noonnu/2612021131@baekrokdanggojae-regular/baekrokdanggojae-regular/BaekrokdangGojae-Regular.woff2) format("woff2")}
 /* The stage is a dark room in every theme; values follow Graphite. */
 :root{color-scheme:dark;--bg:#131314;--panel:#1b1b1d;--raised:#2a2a2d;--hover:#363639;--line:#38383c;--ink:#eeede9;--soft:#b6b4ae;--main:#eeeae0;--danger:#ff8a78}
 *{box-sizing:border-box;min-width:0}

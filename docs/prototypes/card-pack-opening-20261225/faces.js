@@ -44,6 +44,14 @@ const TYPES = {
   latin: { font: '400 200px Anton', track: '0px', word: c => (c.en || c.name).toUpperCase(), latin: true, tall: 1.5, serif: true },
   quiet: { ...HANGUL, quiet: true },
 };
+// Korean-only names. `bold` thickens a hairline face so it holds up behind a figure.
+const KOREAN = {
+  partial: { font: '400 200px "Partial Sans KR", "Noto Serif KR"', track: '0px', word: c => c.name, tall: 1.3 },
+  gasoek: { font: '400 200px "Gasoek One", "Noto Serif KR"', track: '0px', word: c => c.name, tall: 1.3 },
+  goje: { font: '400 200px "Baekrokdang Goje", "Noto Serif KR"', track: '0px', word: c => c.name, tall: 1.4, bold: 7 },
+};
+// Mixed: solid blocks for the low tiers, cut letters above, gold line work for UR.
+const BY_TIER = { n: 'gasoek', r: 'gasoek', sr: 'partial', ssr: 'partial', ur: 'goje', lr: 'partial' };
 let TYPE = HANGUL;
 const small = (w, s) => TYPE.serif ? `900 ${s}px "Noto Serif KR"` : F(w, s);   // the name in reading size
 
@@ -59,7 +67,7 @@ function fill(xs, s, [l, t, w, h], { max = 1.5, line = 0, align = 0, base = 1 } 
     }
     return [x0, y0, bw * sx, bh * sy];
   }
-  for (const [x, style] of xs) { x.save(); x.font = TYPE.font; x.letterSpacing = TYPE.track; x.textAlign = 'left'; x.translate(x0 + b.actualBoundingBoxLeft * sx, y0 + b.actualBoundingBoxAscent * sy); x.scale(sx, sy); x.fillStyle = style; x.fillText(s, 0, 0); x.restore(); }
+  for (const [x, style] of xs) { x.save(); x.font = TYPE.font; x.letterSpacing = TYPE.track; x.textAlign = 'left'; x.translate(x0 + b.actualBoundingBoxLeft * sx, y0 + b.actualBoundingBoxAscent * sy); x.scale(sx, sy); x.fillStyle = style; if (TYPE.bold) { x.strokeStyle = style; x.lineWidth = TYPE.bold; x.strokeText(s, 0, 0); } x.fillText(s, 0, 0); x.restore(); }
   return [x0, y0, bw * sx, bh * sy];
 }
 // One character per row, filling a column.
@@ -202,8 +210,10 @@ const ink = {
     shade(o.front, 540, 800, .86, '58,28,2'); o.front.fillStyle = 'rgba(58,28,2,.86)'; o.front.fillRect(0, 800, W, 80); fill([[o.front, '#fff4d6'], [o.mask, 'rgb(150,210,90)']], c.name, [70, 672, W - 140, 130], { max: 1.2, align: .5, base: .5 }); meta(o, c, 50, 834, 420, 'rgba(255,244,214,.9)'); text(o, 'LR', W - 48, 836, F(900, 46), '#fff4d6', { align: 'right', m: LEAF });
   },
 };
+const named = pick => { const by = Object.fromEntries(Object.entries({ latin: TYPES.latin, ...KOREAN }).map(([k, t]) => [k, set(lettering, t)])); return (c, im, k) => by[c.en ? 'latin' : pick(c)](c, im, k); };
 const set = (by, type = HANGUL) => (c, im, k) => { TYPE = type.latin && !c.en ? TYPES.serif : type; const o = layers(k); by[c.tier](c, im, k, o); return done(o); };
 return { type: set(lettering), serif: set(lettering, TYPES.serif), latin: set(lettering, TYPES.latin),
+  mixed: named(c => BY_TIER[c.tier]), partial: named(() => 'partial'), gasoek: named(() => 'gasoek'), goje: named(() => 'goje'),
   hangul: (family, weight = 400, tall = 1.3, track = 0) => set(lettering, { font: `${weight} 200px "${family}"`, track: `${track}px`, word: c => c.name, tall }),
   quiet: set(lettering, TYPES.quiet), frame: set(frame), ink: set(ink) };
 })();

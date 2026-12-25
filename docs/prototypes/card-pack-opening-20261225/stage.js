@@ -402,7 +402,7 @@ const marks = window.marks = {}, mark_ = n => { marks[n] = Math.round(performanc
 // Card face directions. The old faces stay up until the whole new set is ready.
 const FACES = { now: (c, im, k) => CardPrint.compose(c, im, k), ...window.CardFaces }; let facing = 0;
 async function reface(name) {
-  if (!FACES[name]) name = 'type'; const turn = ++facing, next = {}; for (const b of $('face').children) b.setAttribute('aria-pressed', b.dataset.face === name);
+  if (!FACES[name]) name = 'mixed'; const turn = ++facing, next = {}; for (const b of $('face').children) b.setAttribute('aria-pressed', b.dataset.face === name);
   for (const d of TIERS.flatMap(t => POOL[t])) { const c = FACES[name](d, images, 1.5); next[d.id] = Object.fromEntries(['bg', 'frame', 'subject', 'front', 'mask'].map(k => [k, c[k] ? R.texture(c[k]) : null])); await new Promise(r => setTimeout(r)); if (turn !== facing) return wipe(next); }
   const old = faces; faces = next; wipe(old); if (frozen) draw();
 }
@@ -411,10 +411,11 @@ $('face').onclick = e => { const b = e.target.closest('button'); if (b && R) ref
 window.showFace = reface;
 async function start() {
   const deck = TIERS.flatMap(t => POOL[t]), names = [...new Set([...deck.flatMap(c => [c.art, c.cut]), ...['scene', 'back', 'hero', 'left', 'right'].map(k => COVER[k])])].filter(Boolean);
-  await Promise.all([...names.map(async n => { const im = new Image(); im.src = window.ART?.[n] || `img/${n}.webp`; await im.decode(); images[n] = im; }), ...['900 40px Pretendard', '700 40px Pretendard', '400 40px Pretendard', '400 40px Anton', '700 40px Cinzel', '700 40px "Noto Sans KR"', '900 40px "Noto Serif KR"'].map(f => document.fonts.load(f, '라코믹스 LAKOMICS 0123').catch(() => 0))]);
+  await Promise.all([...names.map(async n => { const im = new Image(); im.src = window.ART?.[n] || `img/${n}.webp`; await im.decode(); images[n] = im; }), ...['900 40px Pretendard', '700 40px Pretendard', '400 40px Pretendard', '400 40px Anton', '700 40px Cinzel', '700 40px "Noto Sans KR"', '900 40px "Noto Serif KR"'].map(f => document.fonts.load(f, '라코믹스 LAKOMICS 0123').catch(() => 0)),
+    ...['Partial Sans KR', 'Gasoek One', 'Baekrokdang Goje'].map(f => Promise.race([document.fonts.load(`40px "${f}"`, '라코믹스').catch(() => 0), new Promise(r => setTimeout(r, 6000))]))]);   // web fonts: serif stands in offline
   for (const k of ['scene', 'back', 'hero', 'left', 'right']) images[k] = images[COVER[k]]; images.at = COVER.at; mark_('decode'); R = new Renderer(canvas); mark_('gl'); const f = foilTexture(); tex.foil = R.texture(f, { straight: true }); tex.pack = R.texture(packPrint(images), { straight: true }); tex.box = R.texture(boxPrint(images)); tex.mat = R.texture(matPrint()); tex.album = R.texture(albumPrint());
   mark_('print'); const back = CardPrint.back(1.5); tex.back = R.texture(back.color); tex.backMask = R.texture(back.mask);
-  await reface(new URLSearchParams(location.search).get('face') || 'latin');
+  await reface(new URLSearchParams(location.search).get('face') || 'mixed');
   mark_('cards'); gallery = TIERS.map(t => ({ data: { ...POOL[t][0], key: POOL[t][0].id }, pose: pose([0, 0, -9]), hover: false, lx: 0, ly: 0, spin: 0, spinTo: 0 }));
   resize(); fillBox(); ptr.x = W * .5; ptr.y = MID; restart(); cam.pitch = cam.to.pitch; cam.dist = cam.to.dist; cam.at = cam.to.at; solveCamera();
   preset(location.hash.slice(1)); draw(); $('loading').classList.add('gone'); document.title = document.title.replace(/ …$/, '');
