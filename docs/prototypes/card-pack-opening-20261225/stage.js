@@ -11,12 +11,12 @@ const PACK = [1.14, 2.06], CARD = [.98, .98 * 880 / 630], REST = .915, PEEK = .3
 const YAW = Q.axis([0, 1, 0], Math.PI), HOME = [0, -4.1, 0];
 
 const SAMPLE = {
-  n: { id: 'n1', tier: 'n', name: '로잘린', series: '항구 마을 베이커리', no: '012', set: 'LK01', level: 3, tint: '#e59a3c', first: '2026.11.02', art: 'n', was: 2 },
-  r: { id: 'r1', tier: 'r', name: '숲등이', series: '숲의 등불', no: '047', set: 'LK01', level: 1, tint: '#7fae3a', first: '2026.12.25', art: 'r' },
-  sr: { id: 's1', tier: 'sr', name: '이안 로웰', series: '은화 들판', no: '083', set: 'LK01', level: 2, tint: '#3f78d8', first: '2026.12.09', art: 'sr', was: 1 },
-  ssr: { id: 'x1', tier: 'ssr', name: '시안', series: '네온 택배국', no: '128', set: 'LK01', level: 1, tint: '#7a5cff', first: '2026.12.25', art: 'ssr-bg', cut: 'ssr-cut' },
-  ur: { id: 'u1', tier: 'ur', name: '벨카노스', series: '흑요 화산', no: '151', set: 'LK01', level: 1, tint: '#e2341d', first: '2026.12.25', art: 'ur-bg', cut: 'ur-cut' },
-  lr: { id: 'l1', tier: 'lr', name: '루미엘라', series: '별의 서고', no: '160', set: 'LK01', level: 1, tint: '#e9c46a', first: '2026.12.25', art: 'lr-bg', cut: 'lr-cut' },
+  n: { id: 'n1', tier: 'n', name: '로잘린', en: 'Rosalyn', series: '항구 마을 베이커리', no: '012', set: 'LK01', level: 3, tint: '#e59a3c', first: '2026.11.02', art: 'n', was: 2 },
+  r: { id: 'r1', tier: 'r', name: '숲등이', en: 'Sprout', series: '숲의 등불', no: '047', set: 'LK01', level: 1, tint: '#7fae3a', first: '2026.12.25', art: 'r' },
+  sr: { id: 's1', tier: 'sr', name: '이안 로웰', en: 'Ian Lowell', series: '은화 들판', no: '083', set: 'LK01', level: 2, tint: '#3f78d8', first: '2026.12.09', art: 'sr', was: 1 },
+  ssr: { id: 'x1', tier: 'ssr', name: '시안', en: 'Cyan', series: '네온 택배국', no: '128', set: 'LK01', level: 1, tint: '#7a5cff', first: '2026.12.25', art: 'ssr-bg', cut: 'ssr-cut' },
+  ur: { id: 'u1', tier: 'ur', name: '벨카노스', en: 'Velkanos', series: '흑요 화산', no: '151', set: 'LK01', level: 1, tint: '#e2341d', first: '2026.12.25', art: 'ur-bg', cut: 'ur-cut' },
+  lr: { id: 'l1', tier: 'lr', name: '루미엘라', en: 'Lumiella', series: '별의 서고', no: '160', set: 'LK01', level: 1, tint: '#e9c46a', first: '2026.12.25', art: 'lr-bg', cut: 'lr-cut' },
 };
 // `window.REAL` ({ cards, pack }) swaps in other art; without it the generated samples are used.
 const REAL = window.REAL, POOL = Object.fromEntries(TIERS.map(t => [t, REAL ? REAL.cards.filter(c => c.tier === t) : [SAMPLE[t]]]));
@@ -414,7 +414,7 @@ async function start() {
   await Promise.all([...names.map(async n => { const im = new Image(); im.src = window.ART?.[n] || `img/${n}.webp`; await im.decode(); images[n] = im; }), ...['900 40px Pretendard', '700 40px Pretendard', '400 40px Pretendard', '400 40px Anton', '700 40px Cinzel', '700 40px "Noto Sans KR"', '900 40px "Noto Serif KR"'].map(f => document.fonts.load(f, '라코믹스 LAKOMICS 0123').catch(() => 0))]);
   for (const k of ['scene', 'back', 'hero', 'left', 'right']) images[k] = images[COVER[k]]; images.at = COVER.at; mark_('decode'); R = new Renderer(canvas); mark_('gl'); const f = foilTexture(); tex.foil = R.texture(f, { straight: true }); tex.pack = R.texture(packPrint(images), { straight: true }); tex.box = R.texture(boxPrint(images)); tex.mat = R.texture(matPrint()); tex.album = R.texture(albumPrint());
   mark_('print'); const back = CardPrint.back(1.5); tex.back = R.texture(back.color); tex.backMask = R.texture(back.mask);
-  await reface(new URLSearchParams(location.search).get('face') || 'type');
+  await reface(new URLSearchParams(location.search).get('face') || 'latin');
   mark_('cards'); gallery = TIERS.map(t => ({ data: { ...POOL[t][0], key: POOL[t][0].id }, pose: pose([0, 0, -9]), hover: false, lx: 0, ly: 0, spin: 0, spinTo: 0 }));
   resize(); fillBox(); ptr.x = W * .5; ptr.y = MID; restart(); cam.pitch = cam.to.pitch; cam.dist = cam.to.dist; cam.at = cam.to.at; solveCamera();
   preset(location.hash.slice(1)); draw(); $('loading').classList.add('gone'); document.title = document.title.replace(/ …$/, '');
