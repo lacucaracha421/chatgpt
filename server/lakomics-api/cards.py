@@ -30,7 +30,7 @@ from home_publications import Digest, Strict, bounded_body, fail, text
 PREFIX = "/v1/cards"
 MAX_BODY_BYTES = 4096
 MAX_CUTOUT_BYTES = 2 * 1024 * 1024
-CURRENT_CUTOUT_MODEL = "toonout-2"
+CURRENT_CUTOUT_MODEL = "toonout-3"
 KEEP_DAYS = 7
 TICKET_SECONDS = 300
 KST = timezone(timedelta(hours=9))
@@ -115,11 +115,11 @@ class PrepareBody(Strict):
     sha256: Digest
     sizeBytes: int = Field(gt=0, le=MAX_CUTOUT_BYTES)
     contentType: Literal["image/webp", "image/png"]
-    model: Literal["toonout-1", "toonout-2"]
+    model: Literal["toonout-1", "toonout-2", "toonout-3"]
 
 
 class SkipBody(Strict):
-    model: Literal["toonout-2"]
+    model: Literal["toonout-3"]
     reason: text(128)
 
 

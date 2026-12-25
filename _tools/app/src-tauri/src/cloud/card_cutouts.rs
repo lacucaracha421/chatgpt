@@ -8,7 +8,7 @@ use crate::library::error::LibraryError;
 use serde_json::{json, Value};
 
 /// The model id the server accepts (`PrepareBody.model`); it is also part of the local cache key.
-pub(crate) const MODEL_ID: &str = "toonout-2";
+pub(crate) const MODEL_ID: &str = "toonout-3";
 pub(crate) const MAX_CUTOUT_BYTES: u64 = 2 * 1024 * 1024;
 const CANDIDATE_LIMIT: usize = 512 * 1024;
 const MAX_CANDIDATES: usize = 2000;
@@ -256,7 +256,7 @@ mod tests {
     #[test]
     fn prepare_body_is_exact_and_bounded() {
         let body = prepare_body(&spec()).unwrap();
-        assert_eq!(body["model"], "toonout-2");
+        assert_eq!(body["model"], "toonout-3");
         assert_eq!(body["sizeBytes"], 5);
         for bad in [
             UploadSpec {
@@ -349,7 +349,7 @@ mod tests {
         assert!(text[0]
             .to_lowercase()
             .contains("authorization: bearer publisher-secret"));
-        assert!(text[0].contains("\"model\":\"toonout-2\""));
+        assert!(text[0].contains("\"model\":\"toonout-3\""));
         assert!(text[1].starts_with("PUT /put"));
         assert!(text[1].to_lowercase().contains("content-type: image/webp"));
         assert!(text[1].to_lowercase().contains("content-length: 5"));

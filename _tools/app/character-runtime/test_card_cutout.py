@@ -101,6 +101,55 @@ class CardCutoutTests(unittest.TestCase):
         self.assertEqual(out.shape, rgb.shape)
         np.testing.assert_array_equal(out[10:20, 10:20], rgb[10:20, 10:20])  # not near the edge: unchanged
 
+    def test_edge_colour_is_cleaned_against_the_background_beside_it(self):
+        # Red subject on a page that is blue on the left and white on the right.
+        rgb = np.zeros((60, 60, 3), np.uint8)
+        rgb[:, :30], rgb[:, 30:] = (40, 80, 220), (250, 250, 250)
+        alpha = np.zeros((60, 60), np.uint8)
+        alpha[20:40, 15:45] = 255
+        rgb[20:40, 15:45] = (200, 30, 40)
+        alpha[20:40, 14] = alpha[20:40, 45] = 128
+        rgb[20:40, 14], rgb[20:40, 45] = (120, 55, 130), (225, 140, 145)
+        out = card_cutout.decontaminate(rgb, alpha)
+        for x in (14, 45):
+            self.assertLess(int(np.abs(out[30, x].astype(int) - (200, 30, 40)).max()), 40)
+
+    def test_close_ups_add_fine_detail_but_never_open_the_subject_or_replace_it(self):
+        image = Image.new("RGB", (900, 1200))
+        coarse = np.zeros((1200, 900), np.float32)
+        coarse[300:1000, 250:650] = 1.0
+        truth = coarse.copy()
+        truth[600:603, 650:760] = 1.0   # a strand the full view missed
+        truth[500:520, 400:420] = 0.0   # a hole the close-up imagines inside the subject
+        crops = []
+
+        def look(crop):
+            crops.append(crop.size)
+            return next(iter_truth)
+
+        tile = card_cutout.TILE_MIN
+        spots = [(y, x) for y in card_cutout.tile_starts(1200, tile) for x in card_cutout.tile_starts(900, tile)]
+        iter_truth = (truth[y:y + tile, x:x + tile] for y, x in spots)
+        out = card_cutout.refine(image, coarse, look)
+        self.assertEqual(len(crops), len(spots))
+        self.assertGreater(float(out[601, 720]), 0.6)
+        self.assertGreater(float(out[510, 410]), 0.95)
+        # A close-up that loses the subject altogether changes nothing.
+        lost = card_cutout.refine(image, coarse, lambda crop: np.zeros(crop.size[::-1], np.float32))
+        np.testing.assert_allclose(lost[400:900, 300:600], 1.0, atol=0.01)
+        # Stopping early (GPU gone) keeps the full view.
+        np.testing.assert_allclose(card_cutout.refine(image, coarse, lambda crop: None), coarse, atol=0.01)
+
+    def test_close_ups_run_on_a_gpu_only(self):
+        for provider, more in (("DmlExecutionProvider", True), ("CPUExecutionProvider", False)):
+            session = FakeSession()
+            cutter = card_cutout.Cutter(None, session=session, provider_name=provider)
+            reply = card_cutout.handle(cutter, {"type": "cutout", "id": "p", "src": str(self.source((900, 1200), name="p.png")),
+                                                "dstStem": str(self.root / provider)})
+            self.assertTrue(reply["ok"], reply)
+            self.assertEqual((reply["width"], reply["height"]), (825, 1100))
+            self.assertEqual(len(session.calls) > 1, more)
+
     def test_transparent_pixels_take_nearby_foreground_colour(self):
         rgb = np.zeros((20, 20, 3), np.uint8)
         alpha = np.zeros((20, 20), np.uint8)
@@ -183,7 +232,7 @@ class CardCutoutTests(unittest.TestCase):
             card_cutout.serve(cutter, lines)
         replies = [json.loads(line) for line in out.getvalue().splitlines()]
         self.assertEqual([r["type"] for r in replies], ["ready", "result", "result"])
-        self.assertEqual((replies[0]["model"], replies[1]["ok"], replies[2]["ok"]), ("toonout-2", True, False))
+        self.assertEqual((replies[0]["model"], replies[1]["ok"], replies[2]["ok"]), ("toonout-3", True, False))
 
 
 if __name__ == "__main__":

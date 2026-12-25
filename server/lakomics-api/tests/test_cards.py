@@ -635,19 +635,19 @@ class CardRoutes(HomeFixture):
             self.assertEqual(wanted[0], "art3")
             self.assertEqual(set(wanted), {"art3"} | {r[0] for r in db.execute("SELECT art_asset_id FROM card_album")})
 
-    def test_toonout1_cutout_reenters_candidates_upgrades_and_skip_removes_stale_cutout(self):
+    def test_older_cutout_reenters_candidates_upgrades_and_skip_removes_stale_cutout(self):
         self.fixed_open(tiers=["ssr", "ur", "lr", "sr", "n"])
-        self.ok(self.prepare(model="toonout-1"))
+        self.ok(self.prepare(model="toonout-2"))
         self.ok(self.complete())
-        # Old model is ready, so it still re-enters candidates for toonout-2.
+        # Old model is ready, so it still re-enters candidates for toonout-3.
         self.assertEqual(self.candidates(), {"assetIds": ["art1"]})
-        # Upgrading to toonout-2 replaces the old cutout and clears candidates.
+        # Upgrading to toonout-3 replaces the old cutout and clears candidates.
         new_sha = "b" * 64
-        self.ok(self.prepare(sha256=new_sha, model="toonout-2"))
+        self.ok(self.prepare(sha256=new_sha, model="toonout-3"))
         self.ok(self.complete())
         self.assertEqual(self.candidates(), {"assetIds": []})
-        # A stale toonout-1 client cannot downgrade a toonout-2 cutout.
-        self.assertEqual(self.prepare(sha256=SHA, model="toonout-1").status_code, 409)
+        # A stale client cannot downgrade a toonout-3 cutout.
+        self.assertEqual(self.prepare(sha256=SHA, model="toonout-2").status_code, 409)
         # Skipping removes any stored cutout and keeps the asset out of candidates.
         self.ok(self.skip_cutout())
         self.assertEqual(self.candidates(), {"assetIds": []})
