@@ -14,7 +14,7 @@ use std::{
     },
 };
 
-/// Positions of the names that contain the typed text, ignoring case and spaces.
+/// Positions of the names that contain the typed text or initials, ignoring case and spaces.
 pub(crate) fn name_hits(names: impl Iterator<Item = slint::SharedString>, query: &str) -> Vec<i32> {
     let plain = |s: &str| {
         s.chars()
@@ -25,7 +25,10 @@ pub(crate) fn name_hits(names: impl Iterator<Item = slint::SharedString>, query:
     let query = plain(query);
     names
         .enumerate()
-        .filter(|(_, name)| plain(name).contains(&query))
+        .filter(|(_, name)| {
+            let name = plain(name);
+            name.contains(&query) || initials(&name).contains(&query)
+        })
         .map(|(i, _)| i as i32)
         .collect()
 }
