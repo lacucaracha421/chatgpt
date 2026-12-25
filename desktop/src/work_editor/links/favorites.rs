@@ -1,21 +1,23 @@
 //! The standalone list and the work editor share one revisioned Favorites document.
 use super::*;
-use chrono::{Datelike, NaiveDate};
+use crate::FavoriteHub;
 use std::collections::HashMap;
 
 #[derive(Default)]
 pub(super) struct Index {
     pub scope: String,
     pub series: String,
+    pub chosen: String,
 }
 
-fn birthday(p: &Value, today: NaiveDate) -> Option<i64> {
-    let m = p["birthMonth"].as_u64()? as u32;
-    let d = p["birthDay"].as_u64()? as u32;
-    (today.year()..=today.year() + 1)
-        .filter_map(|year| NaiveDate::from_ymd_opt(year, m, d))
-        .map(|day| (day - today).num_days())
-        .find(|n| (0..=30).contains(n))
+/// Pictures the profile panel still has to read for one character.
+pub(in crate::work_editor) struct View {
+    pub key: String,
+    pub cover: String,
+    pub folder: String,
+    pub focus: f32,
+    pub series: String,
+    pub works: Vec<String>,
 }
 
 struct Card<'a> {
@@ -47,7 +49,7 @@ fn option(key: &str, name: &str, count: usize, marked: bool) -> WorkEntry {
 }
 
 impl Index {
-    pub(super) fn draw(&self, ui: &WorkEdit, data: &Value) {
+    pub(super) fn draw(&self, app: &Trial, ui: &WorkEdit, data: &Value) {
         let folders = list(&data["folders"])
             .iter()
             .map(|v| (text(&v["id"]), v))
@@ -96,10 +98,7 @@ impl Index {
             })
             .collect::<Vec<_>>();
         let all = self.scope.is_empty() || !cards.iter().any(|c| c.scope == self.scope);
-        let mut tabs = vec![
-            row("section", "분류함", ""),
-            option("scope:", "전체", cards.len(), all),
-        ];
+        let mut scopes = vec![option("scope:", "전체", cards.len(), all)];
         for folder in list(&data["folders"]) {
             if folder["container"] != true || folder["parent"].is_string() {
                 continue;
@@ -107,7 +106,7 @@ impl Index {
             let id = text(&folder["id"]);
             let n = cards.iter().filter(|c| c.scope == id).count();
             if n > 0 {
-                tabs.push(option(
+                scopes.push(option(
                     &format!("scope:{id}"),
                     text(&labels[id]),
                     n,
@@ -121,68 +120,152 @@ impl Index {
             && cards
                 .iter()
                 .any(|c| c.series == self.series && !c.label.is_empty());
-        let after_scopes = tabs.len();
-        let mut series = Vec::new();
-        for c in &cards {
-            if c.label.is_empty() || series.contains(&c.series.as_str()) {
+        let mut series = vec![option("series:", "모든 시리즈", cards.len(), !selected)];
+        for (i, c) in cards.iter().enumerate() {
+            if c.label.is_empty() || cards[..i].iter().any(|v| v.series == c.series) {
                 continue;
             }
-            series.push(c.series.as_str());
-        }
-        if !series.is_empty() {
-            tabs.push(row("section", "시리즈", ""));
-            tabs.push(option("series:", "전체", cards.len(), !selected));
-            for id in series {
-                let mut group = cards.iter().filter(|c| c.series == id);
-                let first = group.next().unwrap();
-                tabs.push(option(
-                    &format!("series:{id}"),
-                    first.label,
-                    1 + group.count(),
-                    selected && self.series == id,
-                ));
-            }
+            series.push(option(
+                &format!("series:{}", c.series),
+                c.label,
+                cards.iter().filter(|v| v.series == c.series).count(),
+                selected && self.series == c.series,
+            ));
         }
         cards.retain(|c| !selected || c.series == self.series);
-        let today = chrono::Local::now().date_naive();
-        let mut birthdays = cards
+        let hub = app.global::<FavoriteHub>();
+        // Pictures already on screen stay there while the list is redrawn.
+        let shown = hub
+            .get_cards()
             .iter()
-            .filter_map(|c| Some((birthday(&c.entry["profile"], today)?, c)))
-            .collect::<Vec<_>>();
-        birthdays.sort_by_key(|(days, _)| *days);
-        if !birthdays.is_empty() {
-            let mut upcoming = vec![row("section", "다가오는 생일", "")];
-            for (n, c) in birthdays {
-                let when = if n == 0 {
-                    "오늘".into()
-                } else {
-                    format!("D-{n}")
-                };
-                upcoming.push(row(&format!("favorite:{}", c.id), c.name, &when));
-            }
-            tabs.splice(after_scopes..after_scopes, upcoming);
-        }
+            .filter(|r| r.art.size().width > 0)
+            .map(|r| (r.key.clone(), r))
+            .collect::<HashMap<_, _>>();
         let items = cards
             .into_iter()
             .map(|c| {
                 let cover = c.entry["coverAssetId"]
                     .as_str()
                     .unwrap_or_else(|| text(&c.target["thumbnail"]));
-                WorkEntry {
+                let mut card = WorkEntry {
                     focus_y: c.entry["coverY"].as_f64().unwrap_or(50.) as f32,
                     hint: cover.into(),
                     original: text(&c.target["folder"]).into(),
+                    marked: c.target["series"].is_string(),
                     ..row(&format!("favorite:{}", c.id), c.name, c.label)
+                };
+                if let Some(old) = shown.get(&card.key).filter(|old| {
+                    old.hint == card.hint
+                        && old.original == card.original
+                        && old.focus_y == card.focus_y
+                }) {
+                    card.art = old.art.clone();
                 }
+                card
             })
             .collect::<Vec<_>>();
-        ui.set_tabs(model(tabs));
+        let label = |rows: &[WorkEntry]| {
+            rows.iter()
+                .find(|r| r.marked)
+                .map(|r| r.label.clone())
+                .unwrap_or_default()
+        };
+        hub.set_scope_name(label(&scopes));
+        hub.set_series_name(label(&series));
+        hub.set_scopes(model(scopes));
+        hub.set_series(model(series));
+        ui.set_tabs(Default::default());
         show(ui, "favorite-grid", "최애 캐릭터", "", items);
+        hub.set_cards(ui.get_items());
+        hub.set_ready(true);
     }
 }
 
 impl Links {
-    pub(super) fn reorder(&self, ui: &WorkEdit, action: &str, id: &str) -> Next {
+    /// Fill the profile panel. The visible character stays chosen when the filter allows it.
+    pub(super) fn choose(&mut self, app: &Trial, id: &str) {
+        let hub = app.global::<FavoriteHub>();
+        let cards = hub.get_cards();
+        let id = id.strip_prefix("favorite:").unwrap_or(id);
+        let i = cards
+            .iter()
+            .position(|r| r.key.strip_prefix("favorite:") == Some(id))
+            .unwrap_or(0);
+        let Some(card) = cards.row_data(i) else {
+            hub.set_chosen(-1);
+            self.view = None;
+            return;
+        };
+        let id = card.key.strip_prefix("favorite:").unwrap_or_default();
+        if let Some(index) = &mut self.index {
+            index.chosen = id.into();
+        }
+        let none = Value::Null;
+        let entry = find(&self.data["doc"]["entries"], "characterId", id).unwrap_or(&none);
+        let target = find(&self.data["targets"], "id", id).unwrap_or(&none);
+        let p = &entry["profile"];
+        let day = match (p["birthMonth"].as_u64(), p["birthDay"].as_u64()) {
+            (Some(m), Some(d)) => format!("{m}월 {d}일"),
+            _ => String::new(),
+        };
+        let height = match p["heightCm"].as_f64() {
+            Some(n) => format!("{n}cm"),
+            None => String::new(),
+        };
+        let facts = [
+            ("생일", day.as_str()),
+            ("키", &height),
+            ("성우", text(&p["voiceActor"])),
+            ("소속", text(&p["affiliation"])),
+        ]
+        .into_iter()
+        .filter(|(_, v)| !v.is_empty())
+        .map(|(k, v)| row(k, k, v))
+        .collect();
+        let works = list(&entry["workIds"])
+            .iter()
+            .filter_map(|w| find(&self.data["works"], "id", text(w)))
+            .collect::<Vec<_>>();
+        let other = list(&entry["extraWorks"]).iter().map(text);
+        hub.set_name(card.label.clone());
+        hub.set_subtitle(
+            [text(&p["originalName"]), &card.value]
+                .into_iter()
+                .filter(|v| !v.is_empty())
+                .collect::<Vec<_>>()
+                .join("  ·  ")
+                .into(),
+        );
+        hub.set_facts(model(facts));
+        hub.set_intro(text(&p["memo"]).into());
+        hub.set_other_works(other.collect::<Vec<_>>().join("\n").into());
+        hub.set_folder(card.marked);
+        let old = hub.get_works();
+        hub.set_works(model(
+            works
+                .iter()
+                .map(|w| {
+                    let id = text(&w["id"]);
+                    let seen = old.iter().find(|r| r.key == id);
+                    WorkEntry {
+                        art: seen.map(|r| r.art).unwrap_or_default(),
+                        ..row(id, text(&w["name"]), "")
+                    }
+                })
+                .collect(),
+        ));
+        hub.set_chosen(i as i32);
+        self.view = Some(View {
+            key: id.into(),
+            cover: card.hint.to_string(),
+            folder: card.original.to_string(),
+            focus: card.focus_y,
+            series: text(&target["series"]).into(),
+            works: works.iter().map(|w| text(&w["id"]).to_owned()).collect(),
+        });
+    }
+
+    pub(super) fn reorder(&mut self, app: &Trial, ui: &WorkEdit, to: usize, id: &str) -> Next {
         // Replace only visible slots. A filtered or deleted character keeps its position.
         let mut visible = ui
             .get_items()
@@ -193,34 +276,44 @@ impl Links {
             .iter()
             .position(|v| v == id)
             .ok_or("최애 캐릭터 선택 필요")?;
-        let last = visible.len() - 1;
-        let to = match action {
-            "first" => 0,
-            "prev" => i.saturating_sub(1),
-            "next" => (i + 1).min(last),
-            "last" => last,
-            _ => return Err("이동 방향 확인 필요"),
-        };
-        if i == to {
+        if i == to || to >= visible.len() {
             return Ok(None);
         }
         let item = visible.remove(i);
         visible.insert(to, item);
         let entries = list(&self.data["doc"]["entries"]);
         let mut order = visible.iter();
-        let mut ids = Vec::with_capacity(entries.len());
+        let mut next = Vec::with_capacity(entries.len());
         for e in entries {
-            let key = text(&e["characterId"]);
-            ids.push(if visible.iter().any(|v| v == key) {
-                order.next().ok_or("최애 목록 새로고침 필요")?.as_str()
+            let shown = visible.iter().any(|v| v == text(&e["characterId"]));
+            next.push(if shown {
+                let id = order.next().ok_or("최애 목록 새로고침 필요")?;
+                find(&self.data["doc"]["entries"], "characterId", id)
+                    .ok_or("최애 목록 새로고침 필요")?
+                    .clone()
             } else {
-                key
+                e.clone()
             });
         }
         if order.next().is_some() {
             return Err("최애 목록 새로고침 필요");
         }
+        let ids = next
+            .iter()
+            .map(|e| e["characterId"].clone())
+            .collect::<Vec<_>>();
+        // Show the new order at once and put the old one back if saving fails.
+        self.before = std::mem::replace(&mut self.data["doc"]["entries"], json!(next));
+        self.favorites(app, ui, "");
         self.change(json!([{"op":"order","ids":ids}]))
+    }
+
+    pub(in crate::work_editor) fn undo_order(&mut self, app: &Trial, ui: &WorkEdit) {
+        let before = std::mem::take(&mut self.before);
+        if before.is_array() {
+            self.data["doc"]["entries"] = before;
+            self.favorites(app, ui, "");
+        }
     }
 }
 
@@ -235,10 +328,9 @@ pub(crate) async fn check_favorites(app: &Trial, folder: &std::path::Path) {
             |r| r.get(0),
         )
         .unwrap();
-    let today = chrono::Local::now().date_naive();
     let doc = json!({
     "revision":17,"entries":[
-        {"characterId":"a","profile":{"birthMonth":today.month(),"birthDay":today.day()},"coverAssetId":cover},
+        {"characterId":"a","profile":{"originalName":"Narae","birthMonth":4,"birthDay":2,"heightCm":162,"memo":"늘 창가 자리에 앉는 사서."},"coverAssetId":cover},
         {"characterId":"manual-1","name":"유리","seriesName":"소나기","workIds":[]},
         {"characterId":"gone"},{"characterId":"b","workIds":["w"]},{"characterId":"c"}
     ]});
@@ -251,8 +343,10 @@ pub(crate) async fn check_favorites(app: &Trial, folder: &std::path::Path) {
         "works":[{"id":"w","name":"별빛 도서관"}]
     });
     let ui = app.global::<WorkEdit>();
+    let hub = app.global::<FavoriteHub>();
     let mut state = State::default();
     let (op, _) = state.action(app, "favorite-index", "").unwrap().unwrap();
+    assert!(!hub.get_ready());
     state.result(app, &ui, op, data).unwrap();
     assert_eq!(ui.get_items().row_count(), 4);
     let preview = media::Preview::default();
@@ -276,14 +370,62 @@ pub(crate) async fn check_favorites(app: &Trial, folder: &std::path::Path) {
             .count(),
         2
     );
+    preview.profile(app, Some(root.clone()), state.links.view.take());
+    for _ in 0..100 {
+        if hub.get_portrait().size().width > 0 {
+            break;
+        }
+        crate::bench::delay(20).await;
+    }
+    assert_eq!((hub.get_chosen(), hub.get_name().as_str()), (0, "나래"));
+    assert_eq!(hub.get_facts().row_count(), 2);
+    assert!(hub.get_portrait().size().width > 0);
+    crate::bench::delay(260).await;
     crate::scenario::capture(app, &folder.join("favorite-grid.jpg"));
+    // The menu, then a drag that Escape abandons before the drop.
+    {
+        use slint::platform::{Key, PointerEventButton, WindowEvent};
+        let at = |x: f32| slint::LogicalPosition::new(app.get_sidebar_width() + x, 170.);
+        let card = at(90.);
+        crate::desktop_check::click(app, card.x, card.y, PointerEventButton::Right);
+        crate::bench::delay(40).await;
+        crate::scenario::capture(app, &folder.join("favorite-menu.jpg"));
+        crate::scenario::press(app, Key::Escape);
+        let button = PointerEventButton::Left;
+        let window = app.window();
+        window.dispatch_event(WindowEvent::PointerMoved { position: card });
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position: card,
+            button,
+        });
+        for position in [at(110.), at(460.)] {
+            window.dispatch_event(WindowEvent::PointerMoved { position });
+            crate::bench::delay(30).await;
+        }
+        crate::scenario::capture(app, &folder.join("favorite-drag.jpg"));
+        crate::scenario::press(app, Key::Escape);
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position: at(460.),
+            button,
+        });
+        assert!(ui.get_opened());
+        assert_eq!(ui.get_items().row_data(0).unwrap().label, "나래");
+    }
     state.action(app, "pick", "scope:r").unwrap();
     assert_eq!(ui.get_items().row_count(), 3);
     state.action(app, "pick", "series:s").unwrap();
     assert_eq!(ui.get_items().row_count(), 2);
-    assert!(ui.get_tabs().iter().any(|f| f.key == "series:t"));
-    let birthday = ui.get_tabs().iter().find(|f| f.value == "오늘").unwrap();
-    state.action(app, "pick", &birthday.key).unwrap();
+    assert!(hub.get_series().iter().any(|f| f.key == "series:t"));
+    // Choosing keeps the loaded pictures, and the panel follows.
+    state.action(app, "pick", "show:favorite:b").unwrap();
+    assert_eq!((hub.get_chosen(), hub.get_name().as_str()), (1, "다온"));
+    assert_eq!(hub.get_works().row_count(), 1);
+    assert!(ui.get_items().iter().all(|f| f.art.size().width > 0));
+    state.action(app, "pick", "favorite:b").unwrap();
+    assert_eq!(ui.get_section(), "다온");
+    state.action(app, "back", "").unwrap();
+    assert_eq!((hub.get_chosen(), ui.get_items().row_count()), (1, 2));
+    state.action(app, "pick", "favorite:a").unwrap();
     assert_eq!(ui.get_section(), "나래");
     assert!(ui
         .get_items()
@@ -296,7 +438,7 @@ pub(crate) async fn check_favorites(app: &Trial, folder: &std::path::Path) {
     state.action(app, "back", "").unwrap();
     assert_eq!(ui.get_items().row_count(), 2);
     let (op, payload) = state
-        .action(app, "pick", "first:favorite:b")
+        .action(app, "pick", "move:0:favorite:b")
         .unwrap()
         .unwrap();
     assert_eq!(op, "favorite-change");
@@ -305,6 +447,10 @@ pub(crate) async fn check_favorites(app: &Trial, folder: &std::path::Path) {
         payload["commands"],
         json!([{"op":"order","ids":["b","manual-1","gone","a","c"]}])
     );
+    // The new order shows before the answer, and a failed save puts the old one back.
+    assert_eq!(ui.get_items().row_data(0).unwrap().label, "다온");
+    state.links.undo_order(app, &ui);
+    assert_eq!(ui.get_items().row_data(0).unwrap().label, "나래");
     let mut updated = doc;
     updated["entries"].as_array_mut().unwrap().swap(0, 3);
     state.result(app, &ui, op, updated).unwrap();
@@ -325,7 +471,7 @@ pub(crate) async fn check_favorites(app: &Trial, folder: &std::path::Path) {
     super::portrait::check_portraits(app, folder, &mut state, &cover).await;
     state.action(app, "back", "").unwrap();
     assert!(!ui.get_opened());
-    println!("Scoped Favorites, birthday profile, thumbnail loading and filtered order passed");
+    println!("Scoped Favorites, profile panel, thumbnail loading and filtered order passed");
 }
 
 // Use the PC check's real character gallery with a synthetic Favorites reply.

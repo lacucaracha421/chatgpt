@@ -299,6 +299,20 @@ pub fn folder_cover(root: &Path, folder_id: String, safe_only: bool) -> Option<I
     query(root, &q, None, 1, None).ok()?.items.pop()
 }
 
+/// The first pictures a character's gallery shows.
+pub(crate) fn character_images(root: &Path, series: &str, target: &str, limit: usize) -> Vec<Item> {
+    if series.is_empty() {
+        return Vec::new();
+    }
+    let q = Query {
+        folder_id: series.into(),
+        series_filter: format!("target:{target}"),
+        media_filter: 1,
+        ..Default::default()
+    };
+    query(root, &q, None, limit, None).map_or_else(|_| Vec::new(), |page| page.items)
+}
+
 /// Use one guarded catalog read for the review grid. Release the reader
 /// before starting any thumbnail I/O.
 pub fn review_images(

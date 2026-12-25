@@ -1890,6 +1890,22 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         o.get_mode().is_empty(),
         "Enter must close the completed review"
     );
+    // The picker for an existing character filters by the typed name.
+    let names = ["푸른하늘", "여름", "가을"];
+    o.set_options(slint::ModelRc::new(slint::VecModel::from(
+        names.map(|n| super::OrganizeOption { name: n.into(), detail: "이야기".into() }).to_vec(),
+    )));
+    o.set_mode("targets".into());
+    delay(50).await;
+    commit(app, "여 름");
+    delay(50).await;
+    capture(app, &folder.join("link-search.jpg"));
+    let names = names.map(slint::SharedString::from);
+    assert_eq!(crate::find::name_hits(names.clone().into_iter(), "여 름"), [1]);
+    assert_eq!(crate::find::name_hits(names.into_iter(), "ㅇㄹ"), [1]);
+    o.set_mode(Default::default());
+    o.set_options(Default::default());
+    delay(20).await;
     wait_for(app, "series after review", || {
         !app.get_loading() && !app.get_series_loading() && hub.get_editable()
     })
@@ -2709,6 +2725,13 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
             )
             .unwrap();
         assert!(!portraits["images"].as_array().unwrap().is_empty());
+        let shots = crate::library::character_images(
+            &folder.join("asset-edits"),
+            &id,
+            &first.id,
+            8,
+        );
+        assert!(!shots.is_empty());
     }
     app.invoke_show_works();
     crate::work_editor::check_favorite_folder(app, &id, &first.id);

@@ -1,0 +1,433 @@
+import { Graphite, SegmentTrack } from "graphite.slint";
+import { Action, ContextPanel } from "controls.slint";
+import { ScrollView } from "std-widgets.slint";
+import { BusyDelay } from "busy.slint";
+import { WorkEdit, WorkEntry } from "work_editor.slint";
+
+// The grid keeps its own rows, so it stays on screen behind the forms it opens.
+export global FavoriteHub {
+    in property <bool> browsing;
+    in property <bool> ready;
+    in property <[WorkEntry]> scopes;
+    in property <[WorkEntry]> series;
+    in property <[WorkEntry]> cards;
+    in property <string> scope-name;
+    in property <string> series-name;
+    in property <int> chosen: -1;
+    // The selected character.
+    in property <string> name;
+    in property <string> subtitle;
+    in property <string> intro;
+    in property <string> other-works;
+    in property <bool> folder;
+    in property <[WorkEntry]> facts;
+    in property <[WorkEntry]> works;
+    in property <image> portrait;
+    in property <int> shot-slots;
+    in property <[image]> shots;
+}
+
+component Label inherits Text {
+    color: Graphite.ink; font-size: Graphite.body; overflow: elide; vertical-alignment: center;
+}
+
+// A picture that arrives later fades in over its quiet frame.
+component Picture inherits Rectangle {
+    in property <image> art;
+    in property <bool> framed: true;
+    background: framed ? Graphite.surface : transparent;
+    border-radius: Graphite.tile-radius;
+    clip: true;
+    Image {
+        width: 100%; height: 100%; source: root.art; image-fit: cover;
+        opacity: root.art.width > 0 ? 1 : 0;
+        animate opacity { duration: 180ms; easing: ease-out; }
+    }
+}
+
+component Dropdown inherits Action {
+    icon-only: true; height: Graphite.tool-height;
+    width: min(200px, caption.preferred-width + 36px);
+    caption := Text {
+        x: 10px; width: parent.width - 32px; vertical-alignment: center; overflow: elide;
+        text: root.label; color: Graphite.ink; font-size: Graphite.label; font-weight: 500;
+    }
+    Path {
+        x: parent.width - 20px; width: 10px; height: 10px; stroke: Graphite.secondary; stroke-width: 1.5px;
+        viewbox-width: 12; viewbox-height: 12; fill: transparent; commands: "M2 4L6 8L10 4";
+    }
+}
+
+struct MenuRow { op: string, name: string, hint: string, marked: bool, off: bool, danger: bool }
+
+export component FavoriteBrowser inherits Rectangle {
+    callback privacy();
+    callback open-work(string);
+    background: Graphite.bg;
+
+    private property <length> side: self.width >= 900px ? 336px : 288px;
+    private property <int> count: FavoriteHub.cards.length;
+    private property <bool> open: FavoriteHub.chosen >= 0 && FavoriteHub.chosen < count;
+    private property <WorkEntry> current: FavoriteHub.cards[FavoriteHub.chosen];
+    private property <bool> live: WorkEdit.page == "favorite-grid";
+
+    // One menu at a time: "scope", "series", "add" or "card".
+    private property <string> menu;
+    private property <length> menu-x;
+    private property <length> menu-y;
+    private property <int> menu-card: -1;
+    private property <WorkEntry> target: FavoriteHub.cards[menu-card];
+    private property <[MenuRow]> card-rows: [
+        { op: "folder", name: "에셋 보기", off: target.hint == "" && target.original == "" },
+        { op: "edit", name: "프로필 편집" },
+        { op: "portrait", name: "대표 이미지 변경" },
+        { op: "first", name: "맨 앞으로", off: menu-card <= 0 },
+        { op: "prev", name: "앞으로", off: menu-card <= 0 },
+        { op: "next", name: "뒤로", off: menu-card + 1 >= count },
+        { op: "last", name: "맨 뒤로", off: menu-card + 1 >= count },
+        { op: "remove", name: "최애에서 제외", danger: true },
+    ];
+    private property <[MenuRow]> add-rows: [
+        { op: "choose", name: "에셋 캐릭터에서 선택" },
+        { op: "manual", name: "직접 등록" },
+    ];
+
+    // Pointer drag, in the grid's own viewport so it holds while the grid scrolls.
+    private property <int> source: -1;
+    private property <bool> dragging;
+    private property <length> drag-x;
+    private property <length> drag-y;
+    private property <int> over: !dragging ? -1 :
+        clamp(floor((drag-y - grid.content-y) / grid.step) * grid.columns + clamp(floor(drag-x / grid.slot), 0, grid.columns - 1), 0, count - 1);
+    private property <bool> after: over >= 0 && drag-x - mod(over, grid.columns) * grid.slot > grid.slot / 2;
+    private property <int> landing: over < 0 ? -1 : over + (after ? 1 : 0) > source ? over + (after ? 0 : -1) : over + (after ? 1 : 0);
+    function cancel-drag() { source = -1; dragging = false; }
+
+    function act(op: string) { WorkEdit.act("pick", op); }
+    function drop-menu(kind: string, x: length) {
+        menu-x = x; menu-y = 46px; menu-card = -1;
+        menu = menu == kind ? "" : kind;
+        keys.focus();
+    }
+    function close-menu() { menu = ""; keys.focus(); }
+    function move(from: int, to: int) {
+        if from < 0 || to < 0 || from >= count || to >= count || from == to || WorkEdit.busy { return; }
+        act("move:" + to + ":" + FavoriteHub.cards[from].key);
+    }
+    function select(i: int) {
+        if i < 0 || i >= count { return; }
+        if i != FavoriteHub.chosen { act("show:" + FavoriteHub.cards[i].key); }
+        let top = floor(i / grid.columns) * grid.step;
+        if top + grid.content-y < 0px { grid.content-y = -top; }
+        else if top + grid.step + grid.content-y > grid.height { grid.content-y = grid.height - top - grid.step; }
+    }
+    function choose(op: string) {
+        let card = menu-card;
+        let id = target.key;
+        close-menu();
+        if card < 0 { if op != "choose" && op != "manual" { grid.content-y = 0px; } act(op); }
+        else if op == "edit" { act(id); }
+        else if op == "first" { move(card, 0); }
+        else if op == "prev" { move(card, card - 1); }
+        else if op == "next" { move(card, card + 1); }
+        else if op == "last" { move(card, count - 1); }
+        else { act(op + ":" + id); }
+    }
+    function key(e: KeyEvent) -> EventResult {
+        if e.text == Key.F8 { privacy(); }
+        else if e.text == Key.Escape {
+            if menu != "" { close-menu(); }
+            else if source >= 0 { cancel-drag(); }
+            else { WorkEdit.back(); }
+        }
+        else if !live || menu != "" || count == 0 || e.modifiers.control || e.modifiers.meta || e.modifiers.shift { return reject; }
+        else if e.modifiers.alt {
+            if e.text == Key.LeftArrow { move(FavoriteHub.chosen, FavoriteHub.chosen - 1); }
+            else if e.text == Key.RightArrow { move(FavoriteHub.chosen, FavoriteHub.chosen + 1); }
+            else if e.text == Key.Home { move(FavoriteHub.chosen, 0); }
+            else if e.text == Key.End { move(FavoriteHub.chosen, count - 1); }
+            else { return reject; }
+        }
+        else if e.text == Key.LeftArrow { select(FavoriteHub.chosen - 1); }
+        else if e.text == Key.RightArrow { select(FavoriteHub.chosen + 1); }
+        else if e.text == Key.UpArrow { select(FavoriteHub.chosen - grid.columns); }
+        else if e.text == Key.DownArrow { select(FavoriteHub.chosen + grid.columns); }
+        else if e.text == Key.Home { select(0); }
+        else if e.text == Key.End { select(count - 1); }
+        else if e.text == Key.Return && open { act(current.key); }
+        else { return reject; }
+        return accept;
+    }
+    init => { keys.focus(); }
+    changed live => {
+        if live { keys.focus(); }
+        else { menu = ""; cancel-drag(); }
+    }
+    TouchArea { clicked => { keys.focus(); } }
+    keys := FocusScope { width: 0px; key-pressed(e) => { root.key(e) } }
+
+    // Title bar
+    WindowMoveArea { x: 0px; y: 0px; width: parent.width - 108px; height: Graphite.title-height; }
+    Action {
+        x: 12px; y: 12px; width: 30px; height: Graphite.tool-height; icon-only: true;
+        icon: "M7 2L1 8L7 14 M1 8H15"; label: "이전 목록"; busy: WorkEdit.busy;
+        trigger => { WorkEdit.back(); }
+        shortcut(e) => { root.key(e) }
+    }
+    title := Label {
+        x: 52px; y: 0px; height: 52px; width: self.preferred-width;
+        text: "최애 캐릭터"; font-size: Graphite.heading; font-weight: 650;
+    }
+    total := Label {
+        x: title.x + title.width + 8px; y: 1px; height: 52px; width: self.preferred-width;
+        text: FavoriteHub.ready ? root.count + "명" : ""; color: Graphite.muted; font-size: Graphite.label;
+    }
+    private property <bool> scoped: FavoriteHub.scopes.length > 2;
+    private property <bool> wide: track.x + track.width + 220px < add.x;
+    track := SegmentTrack {
+        x: total.x + total.width + 14px; y: 9px; width: segments.preferred-width; framed: true;
+        visible: root.scoped && root.wide;
+        segments := HorizontalLayout {
+            padding: 3px; spacing: 2px; alignment: start;
+            for t in FavoriteHub.scopes: Action {
+                width: self.text-width; label: t.label; active: t.marked; checkable: true; busy: WorkEdit.busy;
+                trigger => { root.act(t.key); grid.content-y = 0px; keys.focus(); }
+                shortcut(e) => { root.key(e) }
+            }
+        }
+    }
+    scope-menu := Dropdown {
+        x: track.x; y: 12px; visible: root.scoped && !root.wide; busy: WorkEdit.busy;
+        label: FavoriteHub.scope-name;
+        trigger => { root.drop-menu("scope", self.x); }
+        shortcut(e) => { root.key(e) }
+    }
+    series-menu := Dropdown {
+        x: !root.scoped ? track.x : root.wide ? track.x + track.width + 8px : scope-menu.x + scope-menu.width + 4px; y: 12px;
+        visible: FavoriteHub.series.length > 2; busy: WorkEdit.busy;
+        label: FavoriteHub.series-name;
+        trigger => { root.drop-menu("series", self.x); }
+        shortcut(e) => { root.key(e) }
+    }
+    add := Action {
+        x: parent.width - 180px; y: 12px; width: 60px; height: Graphite.tool-height; filled: true;
+        label: "추가"; enabled: FavoriteHub.ready; busy: WorkEdit.busy;
+        trigger => { root.drop-menu("add", self.x + self.width - 208px); }
+        shortcut(e) => { root.key(e) }
+    }
+    Rectangle { x: 0px; y: 51px; height: 1px; width: parent.width; background: Graphite.border; }
+
+    grid := ScrollView {
+        x: 14px; y: 52px; height: parent.height - 52px;
+        width: parent.width - self.x - (root.open ? root.side : 0px);
+        // A 6px inset keeps the selection ring inside the clip.
+        property <length> room: self.width - 14px;
+        property <int> columns: max(1, floor(room / 170px));
+        property <length> slot: min(236px, room / columns);
+        property <length> face: (slot - 14px) * 170 / 132;
+        property <length> step: face + 62px;
+        content-width: self.width;
+        content-height: max(self.height, ceil(root.count / columns) * step + 24px);
+        for f[i] in FavoriteHub.cards: Rectangle {
+            x: mod(i, grid.columns) * grid.slot + 6px; y: floor(i / grid.columns) * grid.step + 18px;
+            width: grid.slot - 14px; height: grid.step - 18px;
+            accessible-role: button; accessible-label: f.label + ", " + f.value;
+            accessible-checkable: true; accessible-checked: i == FavoriteHub.chosen;
+            accessible-action-default => { root.select(i); }
+            if root.over == i && root.landing != root.source: Rectangle {
+                x: root.after ? parent.width + 6px : -8px; y: 0px; width: 2px; height: grid.face; background: Graphite.accent;
+            }
+            if i == FavoriteHub.chosen: Rectangle {
+                x: -5px; y: -5px; width: parent.width + 10px; height: grid.face + 10px;
+                border-width: 2px; border-color: Graphite.accent; border-radius: Graphite.tile-radius + 4px;
+            }
+            Rectangle {
+                y: 0px; height: grid.face;
+                opacity: root.dragging && root.source == i ? 0.35 : 1;
+                if f.art.width == 0: Rectangle {
+                    background: Graphite.surface; border-radius: Graphite.tile-radius;
+                    Path {
+                        width: 28px; height: 28px; viewbox-width: 16; viewbox-height: 16; stroke: Graphite.faint; stroke-width: 1px; fill: transparent;
+                        commands: "M8 14L2 8C-1 4 4 0 8 4C12 0 17 4 14 8Z";
+                    }
+                }
+                Picture { width: 100%; height: 100%; framed: false; art: f.art; }
+                Rectangle { background: hit.has-hover && root.source < 0 ? #ffffff12 : transparent; border-radius: Graphite.tile-radius; }
+            }
+            Label { y: grid.face + 7px; height: 20px; width: parent.width; text: f.label; font-weight: 600; }
+            Label { y: grid.face + 27px; height: 17px; width: parent.width; text: f.value; color: Graphite.muted; font-size: Graphite.meta; }
+            hit := TouchArea {
+                private property <length> px: parent.x + self.mouse-x;
+                private property <length> py: parent.y + self.mouse-y + grid.content-y;
+                mouse-cursor: root.dragging ? grabbing : pointer;
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.cancel { root.cancel-drag(); }
+                    else if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                        root.cancel-drag();
+                        root.select(i);
+                        root.menu-x = self.absolute-position.x - root.absolute-position.x + self.mouse-x;
+                        root.menu-y = self.absolute-position.y - root.absolute-position.y + self.mouse-y;
+                        root.menu-card = i;
+                        root.menu = "card";
+                    }
+                    else if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { root.source = i; }
+                    else if e.button == PointerEventButton.left && e.kind == PointerEventKind.up && root.source == i {
+                        let to = root.landing;
+                        let moved = root.dragging;
+                        root.cancel-drag();
+                        keys.focus();
+                        if moved { root.move(i, to); }
+                        else if self.has-hover { root.select(i); }
+                    }
+                }
+                moved => {
+                    if root.source != i { return; }
+                    if !root.dragging && max(abs(self.mouse-x - self.pressed-x), abs(self.mouse-y - self.pressed-y)) >= 6px {
+                        root.dragging = !WorkEdit.busy;
+                    }
+                    root.drag-x = px; root.drag-y = py;
+                }
+                double-clicked => { root.act(f.key); }
+            }
+        }
+    }
+    Timer {
+        interval: 20ms; running: root.dragging && (root.drag-y < 40px || root.drag-y > grid.height - 40px);
+        triggered => { grid.content-y = clamp(grid.content-y + (root.drag-y < 40px ? 12px : -12px), grid.height - grid.content-height, 0px); }
+    }
+    waiting := BusyDelay { active: !FavoriteHub.ready && WorkEdit.busy; label: "불러오는 중…"; }
+    if root.count == 0: Label {
+        x: grid.x; y: grid.y; width: grid.width; height: grid.height; horizontal-alignment: center; color: Graphite.muted;
+        text: FavoriteHub.ready ? "등록된 최애 캐릭터 없음" : WorkEdit.busy ? waiting.message : "";
+    }
+
+    if root.open: Rectangle {
+        x: parent.width - root.side; y: 52px; width: root.side; height: parent.height - 52px;
+        background: Graphite.panel; clip: true;
+        TouchArea { clicked => { keys.focus(); } }
+        Rectangle { x: 0px; width: 1px; background: Graphite.border; }
+        sheet := ScrollView {
+            property <string> shown: root.current.key;
+            changed shown => { self.content-y = 0px; }
+            content-width: self.width; content-height: max(self.height, details.preferred-height);
+            details := VerticalLayout {
+                x: 0px; y: 0px; width: sheet.width; padding: 18px; alignment: start;
+                Rectangle {
+                    height: self.width * 170 / 132;
+                    Picture { width: 100%; height: 100%; art: root.current.art; }
+                    Picture { width: 100%; height: 100%; framed: false; art: FavoriteHub.portrait; }
+                }
+                Rectangle { height: 14px; }
+                Text { text: FavoriteHub.name; font-size: 20px; font-weight: 650; color: Graphite.ink; wrap: word-wrap; }
+                Rectangle { height: 3px; }
+                if FavoriteHub.subtitle != "": Text { text: FavoriteHub.subtitle; font-size: Graphite.label; color: Graphite.muted; wrap: word-wrap; }
+                if FavoriteHub.facts.length > 0: Rectangle { height: 12px; }
+                for f in FavoriteHub.facts: HorizontalLayout {
+                    padding-top: 3px; padding-bottom: 3px; spacing: 10px;
+                    Text { width: 58px; text: f.label; font-size: Graphite.label; color: Graphite.muted; }
+                    Text { horizontal-stretch: 1; text: f.value; font-size: Graphite.label; color: Graphite.ink; wrap: word-wrap; }
+                }
+                if FavoriteHub.intro != "": VerticalLayout {
+                    padding-top: 12px;
+                    Text { text: FavoriteHub.intro; font-size: Graphite.label; color: Graphite.secondary; wrap: word-wrap; }
+                }
+                HorizontalLayout {
+                    padding-top: 16px; spacing: 8px;
+                    if FavoriteHub.folder: Action {
+                        height: Graphite.row-height; horizontal-stretch: 1; filled: true; label: "에셋 보기"; busy: WorkEdit.busy;
+                        trigger => { root.act("folder:" + root.current.key); }
+                        shortcut(e) => { root.key(e) }
+                    }
+                    Action {
+                        height: Graphite.row-height; horizontal-stretch: 1; filled: true; label: "편집"; busy: WorkEdit.busy;
+                        trigger => { root.act(root.current.key); }
+                        shortcut(e) => { root.key(e) }
+                    }
+                }
+                if FavoriteHub.works.length > 0 || FavoriteHub.other-works != "": VerticalLayout {
+                    padding-top: 20px; spacing: 8px;
+                    Text { text: "등장 작품"; font-size: Graphite.caption; font-weight: 600; color: Graphite.muted; }
+                    if FavoriteHub.works.length > 0: Rectangle {
+                        private property <int> cols: max(1, floor((self.width + 10px) / 80px));
+                        height: ceil(FavoriteHub.works.length / cols) * 128px;
+                        for w[i] in FavoriteHub.works: Rectangle {
+                            x: mod(i, cols) * 80px; y: floor(i / cols) * 128px; width: 70px; height: 122px;
+                            Picture { y: 0px; height: 98px; art: w.art; }
+                            Rectangle { y: 0px; height: 98px; border-radius: Graphite.tile-radius; background: link.has-hover ? #ffffff12 : transparent; }
+                            Label { y: 102px; height: 18px; width: parent.width; text: w.label; font-size: Graphite.caption; color: link.has-hover ? Graphite.ink : Graphite.secondary; }
+                            link := TouchArea {
+                                mouse-cursor: pointer; enabled: !WorkEdit.busy;
+                                accessible-role: button; accessible-label: w.label + " 작품 열기";
+                                accessible-action-default => { root.open-work(w.key); }
+                                clicked => { root.open-work(w.key); }
+                            }
+                        }
+                    }
+                    if FavoriteHub.other-works != "": Text { text: FavoriteHub.other-works; font-size: Graphite.meta; color: Graphite.secondary; wrap: word-wrap; }
+                }
+                if FavoriteHub.shot-slots > 0: VerticalLayout {
+                    padding-top: 20px; spacing: 8px;
+                    Text { text: "에셋"; font-size: Graphite.caption; font-weight: 600; color: Graphite.muted; }
+                    Rectangle {
+                        private property <length> cell: (self.width + 4px) / 4;
+                        height: ceil(FavoriteHub.shot-slots / 4) * cell - 4px;
+                        for i in FavoriteHub.shot-slots: Picture {
+                            x: mod(i, 4) * cell; y: floor(i / 4) * cell; width: cell - 4px; height: self.width;
+                            art: FavoriteHub.shots[i];
+                        }
+                        TouchArea { mouse-cursor: pointer; enabled: !WorkEdit.busy; clicked => { root.act("folder:" + root.current.key); } }
+                    }
+                }
+            }
+        }
+    }
+
+    // Problems only. A successful change is visible in the grid itself.
+    if root.live && WorkEdit.notice != "": Rectangle {
+        x: grid.x + (grid.width - self.width) / 2; y: parent.height - 56px; height: 36px;
+        width: min(grid.width - 24px, message.preferred-width + 32px);
+        background: Graphite.raised; border-radius: Graphite.control-radius; border-width: 1px; border-color: Graphite.strong;
+        message := Label { x: 16px; width: parent.width - 32px; text: WorkEdit.notice; font-size: Graphite.label; }
+    }
+
+    if root.menu != "": TouchArea {
+        clicked => { root.close-menu(); }
+        pointer-event(e) => { if e.button == PointerEventButton.right && e.kind == PointerEventKind.down { root.close-menu(); } }
+        scroll-event(_) => { root.close-menu(); return accept; }
+    }
+    if root.menu == "card" || root.menu == "add": ContextPanel {
+        private property <bool> card: root.menu == "card";
+        private property <[MenuRow]> rows: card ? root.card-rows : root.add-rows;
+        width: card ? 184px : 208px; height: rows.length * 34px + (card ? 29px : 11px);
+        x: clamp(root.menu-x, 6px, root.width - self.width - 6px); y: clamp(root.menu-y, 6px, root.height - self.height - 6px);
+        TouchArea { scroll-event(_) => { return accept; } }
+        if card: Rectangle { x: 6px; y: 111px; width: parent.width - 12px; height: 1px; background: Graphite.border; }
+        if card: Rectangle { x: 6px; y: 256px; width: parent.width - 12px; height: 1px; background: Graphite.border; }
+        for r[i] in rows: Action {
+            x: 6px; y: 6px + i * 34px + (!card ? 0px : i >= 7 ? 18px : i >= 3 ? 9px : 0px);
+            width: parent.width - 12px; height: Graphite.row-height; icon-only: true;
+            label: r.name; enabled: !r.off; busy: WorkEdit.busy;
+            Text { x: 10px; width: parent.width - 20px; text: r.name; vertical-alignment: center; color: r.danger ? Graphite.danger : Graphite.ink; font-size: Graphite.body; }
+            trigger => { root.choose(r.op); }
+            shortcut(e) => { root.key(e) }
+        }
+    }
+    if root.menu == "scope" || root.menu == "series": ContextPanel {
+        private property <[WorkEntry]> rows: root.menu == "scope" ? FavoriteHub.scopes : FavoriteHub.series;
+        width: 240px; height: min(rows.length * 34px + 12px, root.height - root.menu-y - 12px);
+        x: clamp(root.menu-x, 6px, root.width - self.width - 6px); y: root.menu-y;
+        TouchArea { scroll-event(_) => { return accept; } }
+        list := ScrollView {
+            x: 6px; y: 5px; width: parent.width - 8px; height: parent.height - 10px;
+            content-width: self.width; content-height: rows.length * 34px;
+            for r[i] in rows: Action {
+                x: 0px; y: i * 34px + 1px; width: list.width - 6px; height: Graphite.row-height; icon-only: true;
+                label: r.label; active: r.marked; checkable: true; busy: WorkEdit.busy;
+                Label { x: 10px; width: parent.width - 58px; text: r.label; font-size: Graphite.label; font-weight: r.marked ? 600 : 400; }
+                Label { x: parent.width - 46px; width: 36px; text: r.value; color: Graphite.muted; font-size: Graphite.meta; horizontal-alignment: right; }
+                trigger => { root.choose(r.key); }
+                shortcut(e) => { root.key(e) }
+            }
+        }
+    }
+}

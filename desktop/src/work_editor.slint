@@ -633,12 +633,14 @@ component PortraitEditor inherits Rectangle {
     border-radius:Graphite.dialog-radius;border-color:Graphite.strong;border-width:1px;
     background:Graphite.panel;
     private property <image> selected:WorkEdit.items[WorkEdit.portrait-index].art;
-    private property <length> side:min(self.width*0.41,self.height - 202px);
+    // The same 132:170 shape as the cards, so the chosen position matches the grid.
+    private property <length> side:min(self.width*0.41,(self.height - 238px)*132/170);
+    private property <length> tall:side*170/132;
     TouchArea {}
     Label {x:24px;y:0px;height:62px;width:parent.width - 48px;text:"대표 이미지 변경";font-size:Graphite.heading;font-weight:650;}
     Rectangle {x:1px;y:61px;height:1px;width:parent.width - 2px;background:Graphite.border;}
     preview := Rectangle {
-        x:24px;y:84px;width:root.side;height:self.width;
+        x:24px;y:84px;width:root.side;height:root.tall;
         background:Graphite.surface;border-radius:Graphite.tile-radius;clip:true;
         if root.selected.width>0: PortraitImage {art:root.selected;focus-y:WorkEdit.portrait-y;}
         if root.selected.width==0: Label {text:WorkEdit.busy ? "이미지 준비 중…" : "선택한 이미지 없음";horizontal-alignment:center;color:Graphite.muted;}
@@ -649,8 +651,8 @@ component PortraitEditor inherits Rectangle {
             moved=>{if self.pressed {WorkEdit.portrait-y=clamp(self.start - (self.mouse-y - self.pressed-y)/self.height*100,0,100);}}
         }
     }
-    Label {x:24px;y:preview.y + root.side + 10px;height:24px;width:root.side;text:"세로 위치  ·  "+round(WorkEdit.portrait-y)+"%";color:Graphite.secondary;font-size:Graphite.label;}
-    Slider {x:24px;y:preview.y + root.side + 35px;width:root.side;height:28px;minimum:0;maximum:100;value <=> WorkEdit.portrait-y;enabled:root.selected.width>0 && !WorkEdit.busy;}
+    Label {x:24px;y:preview.y + root.tall + 10px;height:24px;width:root.side;text:"세로 위치  ·  "+round(WorkEdit.portrait-y)+"%";color:Graphite.secondary;font-size:Graphite.label;}
+    Slider {x:24px;y:preview.y + root.tall + 35px;width:root.side;height:28px;minimum:0;maximum:100;value <=> WorkEdit.portrait-y;enabled:root.selected.width>0 && !WorkEdit.busy;}
     pane := Rectangle {
         x:root.side + 52px;y:84px;width:parent.width - self.x - 24px;height:parent.height - 168px;
         Label {y:0px;height:26px;font-weight:600;text:WorkEdit.portrait-manual ? "외부 파일에서 선택" : "연결된 이미지에서 선택";}
@@ -691,79 +693,6 @@ component PortraitEditor inherits Rectangle {
         text:WorkEdit.busy ? "처리 중…" : WorkEdit.notice!="" ? WorkEdit.notice : WorkEdit.portrait-manual ? "새로 가져온 파일은 최애 전용으로 보관됩니다." : "이미지를 위아래로 끌어 위치 조정";}
     Action {filled:true;x:parent.width - 222px;y:parent.height - 50px;width:90px;height:Graphite.row-height;enabled:!WorkEdit.busy;label:"취소";trigger=>{WorkEdit.back();}}
     Action {x:parent.width - 124px;y:parent.height - 50px;width:100px;height:Graphite.row-height;enabled:!WorkEdit.busy && root.selected.width>0;primary:true;label:"바꾸기";trigger=>{WorkEdit.act("submit","");}}
-}
-
-export component FavoriteBrowser inherits Rectangle {
-    background:Graphite.bg;
-    TouchArea {}
-    WindowMoveArea { x:0px; y:0px; width:parent.width - 400px; height:52px; }
-    Action {
-        x:12px; y:12px; width:30px; height:Graphite.tool-height; icon-only:true;
-        icon:"M10 2L4 8L10 14"; label:"이전 목록"; enabled:!WorkEdit.busy; trigger=>{WorkEdit.back();}
-    }
-    Label {x:50px;y:0px;height:52px;width:parent.width - 464px;text:"최애 캐릭터  ·  "+WorkEdit.items.length;font-size:Graphite.heading;font-weight:650;}
-    HorizontalLayout {
-        x:parent.width - 396px;y:10px;width:264px;height:32px;spacing:8px;
-        Action {filled:true;label:"에셋 캐릭터에서 선택";width:152px;enabled:!WorkEdit.busy;trigger=>{WorkEdit.act("pick","choose");}}
-        Action {filled:true;label:"직접 등록";enabled:!WorkEdit.busy;trigger=>{WorkEdit.act("pick","manual");}}
-    }
-    Rectangle {x:0px;y:51px;height:1px;width:parent.width;background:Graphite.border;}
-    Rectangle {x:212px;y:52px;width:1px;height:parent.height - 104px;background:Graphite.border;}
-    filters := ListView {
-        x:10px;y:74px;width:196px;height:parent.height - 134px;
-        for t in WorkEdit.tabs: Rectangle {
-            width:filters.width;height:Graphite.row-step;
-            if t.key=="section": Label {x:12px;text:t.label;font-size:Graphite.caption;font-weight:600;color:Graphite.muted;}
-            if t.key!="section": Action {
-                x:2px;y:1px;width:parent.width - 16px;height:Graphite.row-height;label:t.label;icon-only:true;
-                active:t.marked;checkable:true;enabled:!WorkEdit.busy;
-                Label {x:12px;width:parent.width - 60px;text:t.label;font-weight:t.marked ? 600 : 400;}
-                Label {x:parent.width - 50px;width:38px;text:t.value;color:Graphite.secondary;font-size:Graphite.meta;horizontal-alignment:right;}
-                trigger=>{WorkEdit.act("pick",t.key);grid.content-y=0px;}
-            }
-        }
-    }
-    grid := ScrollView {
-        x:228px;y:78px;width:parent.width - 240px;height:parent.height - 138px;
-        property <int> columns:max(1,floor((self.width - 18px)/174px));
-        property <length> slot:min(252px,(self.width - 18px)/columns);
-        property <length> step:slot + 88px;
-        content-width:self.width - 18px;
-        content-height:max(self.height - 2px,ceil(WorkEdit.items.length / columns)*step);
-        for f[i] in WorkEdit.items: Rectangle {
-            width:grid.slot - 12px;height:grid.step - 14px;
-            x:mod(i,grid.columns)*grid.slot + 4px;y:floor(i/grid.columns)*grid.step;
-            action := Action {
-                x:0px;y:0px;width:parent.width;height:parent.height - 32px;
-                label:f.label+" 프로필";icon-only:true;enabled:!WorkEdit.busy;
-                trigger=>{WorkEdit.act("pick",f.key);}
-                Rectangle {
-                    y:4px;x:4px;width:parent.width - 8px;height:self.width;
-                    clip:true;border-radius:Graphite.tile-radius;background:Graphite.surface;
-                    if f.art.width>0: PortraitImage {art:f.art;focus-y:f.focus-y;}
-                    if f.art.width==0: Path {
-                        width:32px;height:32px;viewbox-width:16;viewbox-height:16;stroke:Graphite.faint;stroke-width:1px;fill:transparent;
-                        commands:"M8 14L2 8C-1 4 4 0 8 4C12 0 17 4 14 8Z";
-                    }
-                }
-                Label {x:6px;y:parent.width + 1px;height:22px;width:parent.width - 12px;text:f.label;font-weight:600;}
-                Label {x:6px;y:parent.width + 22px;height:19px;width:parent.width - 12px;text:f.value;color:Graphite.secondary;font-size:Graphite.meta;}
-            }
-            HorizontalLayout {
-                x:0px;y:action.height + 4px;height:28px;width:parent.width;spacing:2px;
-                for move-label[j] in ["맨 앞으로","앞으로","뒤로","맨 뒤로"]: Action {
-                    label:f.label+" "+move-label;icon-only:true;
-                    icon:j==0 ? "M3 3V13 M12 3L7 8L12 13" : j==1 ? "M10 3L5 8L10 13" : j==2 ? "M6 3L11 8L6 13" : "M13 3V13 M4 3L9 8L4 13";
-                    enabled:!WorkEdit.busy && (j<2 ? i>0 : i+1<WorkEdit.items.length);
-                    trigger=>{WorkEdit.act("pick",(j==0 ? "first:" : j==1 ? "prev:" : j==2 ? "next:" : "last:")+f.key);}
-                }
-            }
-        }
-    }
-    if WorkEdit.items.length==0: Label {x:grid.x;width:grid.width;y:grid.y;height:grid.height;horizontal-alignment:center;text:"등록된 최애 캐릭터 없음";color:Graphite.muted;}
-    Rectangle {x:1px;y:parent.height - 52px;height:1px;width:parent.width - 2px;background:Graphite.border;}
-    Label {x:24px;y:parent.height - 52px;width:parent.width - 48px;height:52px;font-size:Graphite.label;color:Graphite.secondary;
-        text:WorkEdit.busy ? "저장 중…" : WorkEdit.notice!="" ? WorkEdit.notice : "현재 목록에서 순서를 변경합니다. 필터로 숨긴 항목의 위치는 유지됩니다.";}
 }
 
 component ArtworkEditor inherits Rectangle {

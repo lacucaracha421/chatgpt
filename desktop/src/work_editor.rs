@@ -428,7 +428,12 @@ impl State {
             return self.inbox_action(app, &ui, op, arg);
         }
         if op == "pick" && page == "profile" && arg == "favorite-folder" {
-            return self.favorite_folder(app);
+            return self.favorite_folder(app, "");
+        }
+        if op == "pick" && page == "favorite-grid" {
+            if let Some(id) = arg.strip_prefix("folder:favorite:") {
+                return self.favorite_folder(app, id);
+            }
         }
         if op == "close"
             || op == "privacy"
@@ -455,6 +460,14 @@ impl State {
             };
             let assets = self.asset_changed;
             *self = Self::default();
+            let hub = app.global::<crate::FavoriteHub>();
+            if hub.get_browsing() {
+                hub.set_browsing(false);
+                hub.set_cards(Default::default());
+                hub.set_works(Default::default());
+                hub.set_shots(Default::default());
+                hub.set_portrait(Default::default());
+            }
             ui.set_items(Default::default());
             ui.set_tabs(Default::default());
             ui.set_title("".into());
@@ -530,7 +543,7 @@ impl State {
             *self = Self::default();
             ui.set_opened(true);
             ui.set_docked(false);
-            return self.favorite_index(&ui);
+            return self.favorite_index(app, &ui);
         }
         if page == "av-art" && self.kind() == "av" && !self.safe && op != "tab" {
             if op == "back" {
@@ -553,10 +566,10 @@ impl State {
             return self.credits.action(&ui, op, arg);
         }
         if op == "back" && page == "favorite-cover" {
-            return self.favorite_profile(&ui);
+            return self.favorite_profile(app, &ui);
         }
         if self.browsing_favorites() && (op == "back" || op == "tab") {
-            return self.link_back(&ui);
+            return self.link_back(app, &ui);
         }
         if op == "back" && page == "art" {
             self.providers.preview(&ui, self.id().is_empty());
@@ -572,7 +585,7 @@ impl State {
                 "asset-detail" | "confirm-link" | "related" | "character-picker"
             )
         {
-            return self.link_back(&ui);
+            return self.link_back(app, &ui);
         }
         if ui.get_registering()
             && ((op == "back" && matches!(page.as_str(), "search" | "keys" | "connections"))
@@ -656,7 +669,7 @@ impl State {
         if matches!(self.tab.as_str(), "keys" | "provider") {
             self.provider_action(&ui, op, arg)
         } else {
-            self.link_action(&ui, op, arg)
+            self.link_action(app, &ui, op, arg)
         }
     }
     fn navigate(&mut self, ui: &WorkEdit, target: &str) -> Next {
@@ -820,7 +833,7 @@ impl State {
             _ if matches!(self.tab.as_str(), "keys" | "provider") => {
                 self.provider_result(ui, op, v)
             }
-            _ => self.link_result(ui, op, v),
+            _ => self.link_result(app, ui, op, v),
         }
     }
 }
@@ -831,6 +844,10 @@ struct Session {
     delay: slint::Timer,
 }
 impl Session {
+    fn profile(&self, app: &Trial) {
+        let view = self.state.borrow_mut().links.view.take();
+        self.preview.profile(app, self.library.root.clone(), view);
+    }
     fn run(self: &Rc<Self>, app: &Trial, next: Next) {
         let ui = app.global::<WorkEdit>();
         let (op, data) = match next {
@@ -898,6 +915,9 @@ impl Session {
                     return;
                 }
                 let next = res.and_then(|v| session.state.borrow_mut().result(&app, &ui, op, v));
+                if op == "favorite-change" && next.is_err() {
+                    session.state.borrow_mut().links.undo_order(&app, &ui);
+                }
                 if matches!(
                     op,
                     "links"
@@ -909,6 +929,7 @@ impl Session {
                 ) && next.is_ok()
                 {
                     session.preview.thumbs(&app, session.library.root.clone());
+                    session.profile(&app);
                 }
                 session.run(&app, next);
             },
@@ -1049,7 +1070,8 @@ pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
             return;
         }
         if op != "privacy"
-            && (ui.get_busy()
+            // Looking at another character changes nothing, so it need not wait for a save.
+            && (ui.get_busy() && !arg.starts_with("show:")
                 || app.get_private_mode()
                 || !app.get_allow_asset_edit()
                 || app.get_safe_only()
@@ -1114,12 +1136,14 @@ pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
         }
         if op == "back" && ui.get_page() == "assets"
             || (ui.get_page() == "favorite-grid"
-                || (arg == "portrait" && ui.get_page() == "favorite-cover"))
+                || (arg.starts_with("portrait") && ui.get_page() == "favorite-cover"))
                 && ui.get_opened()
+                && !arg.starts_with("show:")
                 && matches!(&next, Ok(None))
         {
             session.preview.thumbs(&app, session.library.root.clone());
         }
+        session.profile(&app);
         session.run(&app, next);
     });
 }

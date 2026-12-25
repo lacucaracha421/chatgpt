@@ -2,6 +2,7 @@ use super::*;
 mod favorites;
 mod portrait;
 pub(super) use portrait::clipboard_png;
+pub(super) use favorites::View;
 pub(crate) use favorites::{check_favorites, check_favorite_folder};
 
 #[derive(Default)]
@@ -18,6 +19,9 @@ pub(super) struct Links {
     target: String,
     added: Vec<String>,
     pending: Value,
+    before: Value,
+    direct: bool,
+    pub(super) view: Option<View>,
 }
 fn add_selection(count: usize) -> WorkEntry {
     row(
@@ -142,9 +146,12 @@ impl Links {
         }
         "미등록 캐릭터".into()
     }
-    fn favorites(&self, ui: &WorkEdit, id: &str) {
+    fn favorites(&mut self, app: &Trial, ui: &WorkEdit, id: &str) {
         if let Some(index) = &self.index {
-            index.draw(ui, &self.data);
+            index.draw(app, ui, &self.data);
+            let chosen = index.chosen.clone();
+            self.direct = false;
+            self.choose(app, &chosen);
             return;
         }
         let mut rows = vec![
@@ -404,8 +411,18 @@ impl Links {
         self.change(Value::Array(cmds))
     }
 }
+impl Links {
+    fn pick_favorite(&mut self, id: &str) {
+        self.favorite = find(&self.data["doc"]["entries"], "characterId", id)
+            .cloned()
+            .unwrap_or_default();
+    }
+}
 impl State {
-    pub(super) fn favorite_folder(&mut self, app: &Trial) -> Next {
+    pub(super) fn favorite_folder(&mut self, app: &Trial, id: &str) -> Next {
+        if !id.is_empty() {
+            self.links.pick_favorite(id);
+        }
         if app.get_safe_only() || app.get_loading() || app.get_catalog_error() {
             return Err("에셋 목록 확인 필요");
         }
@@ -424,8 +441,15 @@ impl State {
         app.invoke_visit(2, folder.id, folder.name);
         Ok(None)
     }
-    pub(super) fn favorite_index(&mut self, ui: &WorkEdit) -> Next {
+    pub(super) fn favorite_index(&mut self, app: &Trial, ui: &WorkEdit) -> Next {
         self.links.index = Some(Default::default());
+        let hub = app.global::<crate::FavoriteHub>();
+        hub.set_cards(Default::default());
+        hub.set_scopes(Default::default());
+        hub.set_series(Default::default());
+        hub.set_chosen(-1);
+        hub.set_ready(false);
+        hub.set_browsing(true);
         self.tab = "favorites".into();
         ui.set_title("최애 캐릭터".into());
         ui.set_tabs(Default::default());
@@ -447,7 +471,10 @@ impl State {
         }]));
         call("asset-picker", json!({"asset":arg}))
     }
-    pub(super) fn favorite_profile(&mut self, ui: &WorkEdit) -> Next {
+    pub(super) fn favorite_profile(&mut self, app: &Trial, ui: &WorkEdit) -> Next {
+        if self.links.direct {
+            return self.link_back(app, ui);
+        }
         self.links.profile(ui, self.id());
         Ok(None)
     }
@@ -460,7 +487,7 @@ impl State {
             _ => call("favorites", Value::Null),
         }
     }
-    pub(super) fn link_result(&mut self, ui: &WorkEdit, op: &str, v: Value) -> Next {
+    pub(super) fn link_result(&mut self, app: &Trial, ui: &WorkEdit, op: &str, v: Value) -> Next {
         match op {
             "links" | "asset-picker" => {
                 if op == "links" && list(&v).is_empty() && self.links.offset > 0 {
@@ -484,26 +511,32 @@ impl State {
             }
             "favorites" => {
                 self.links.data = v;
-                self.links.favorites(ui, self.id());
+                let id = self.id().to_owned();
+                self.links.favorites(app, ui, &id);
             }
             "favorite-change" => {
                 self.links.data["doc"] = v;
-                self.links.favorites(ui, self.id());
-                ui.set_notice("최애 캐릭터 저장 완료".into());
+                self.links.before = Value::Null;
+                let id = self.id().to_owned();
+                self.links.favorites(app, ui, &id);
+                if !self.browsing_favorites() {
+                    ui.set_notice("최애 캐릭터 저장 완료".into());
+                }
             }
             _ => return Err("연결 결과 확인 필요"),
         }
         Ok(None)
     }
-    pub(super) fn link_back(&mut self, ui: &WorkEdit) -> Next {
+    pub(super) fn link_back(&mut self, app: &Trial, ui: &WorkEdit) -> Next {
         if self.tab == "favorites" {
-            self.links.favorites(ui, self.id());
+            let id = self.id().to_owned();
+            self.links.favorites(app, ui, &id);
         } else {
             self.links.assets(ui);
         }
         Ok(None)
     }
-    pub(super) fn link_action(&mut self, ui: &WorkEdit, op: &str, arg: &str) -> Next {
+    pub(super) fn link_action(&mut self, app: &Trial, ui: &WorkEdit, op: &str, arg: &str) -> Next {
         let id = self.id().to_owned();
         let l = &mut self.links;
         if ui.get_page() == "favorite-cover" {
@@ -544,6 +577,7 @@ impl State {
         let (action, key) = arg.split_once(':').unwrap_or((arg, ""));
         if ui.get_page() == "favorite-grid" {
             let index = l.index.as_mut().ok_or("최애 목록 확인 필요")?;
+            let id = key.strip_prefix("favorite:").unwrap_or_default();
             match action {
                 "scope" | "series" => {
                     if action == "scope" {
@@ -552,15 +586,22 @@ impl State {
                     } else {
                         index.series = key.into();
                     }
-                    index.draw(ui, &l.data);
+                    l.favorites(app, ui, "");
                     return Ok(None);
                 }
-                "first" | "prev" | "next" | "last" => {
-                    return l.reorder(
-                        ui,
-                        action,
-                        key.strip_prefix("favorite:").unwrap_or_default(),
-                    )
+                "show" => {
+                    l.choose(app, id);
+                    return Ok(None);
+                }
+                "move" => {
+                    let (to, id) = key.split_once(":favorite:").ok_or("이동 위치 확인 필요")?;
+                    let to = to.parse().map_err(|_| "이동 위치 확인 필요")?;
+                    return l.reorder(app, ui, to, id);
+                }
+                "portrait" | "remove" => {
+                    l.pick_favorite(id);
+                    l.direct = true;
+                    ui.set_tabs(model(vec![row("favorites", "최애 목록", "")]))
                 }
                 "manual" | "favorite" | "choose" => {
                     ui.set_tabs(model(vec![row("favorites", "최애 목록", "")]))
@@ -615,9 +656,7 @@ impl State {
             "cover" => return call("cover", json!({"asset":l.selected["id"]})),
             "portrait" => return l.open_portrait(ui),
             "manual" | "favorite" => {
-                l.favorite = find(&l.data["doc"]["entries"], "characterId", key)
-                    .cloned()
-                    .unwrap_or_default();
+                l.pick_favorite(key);
                 l.profile(ui, &id);
             }
             "work" => mark(ui, arg),

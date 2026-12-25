@@ -679,9 +679,11 @@ Search text, status and the rating filter start cleared. Films use flat posters.
 separate shelf and stays out of Home and general search.
 Leaving the AV shelf for another workspace resets the category to games.
 With asset editing and a connected account, open 최애 캐릭터 from the
-collection sidebar. Choose a container or series, open a profile from the
-next 30 days of birthdays, or change the order with the four arrows under a
-card. Only the visible positions move. Hidden entries keep their positions.
+collection sidebar. Filter by container or series in the title bar. Click a
+card to read its profile on the right, and double-click it or choose 편집 to
+change the profile. Drag a card to reorder it, or use its context menu or
+Alt with an arrow key, Home or End. Only the visible positions move. Hidden
+entries keep their positions.
 Choose several asset characters across searches and add them together.
 A profile with no associated works can suggest a work with the same name
 as its series. Select the suggestion and save to link it. 에셋 폴더 열기

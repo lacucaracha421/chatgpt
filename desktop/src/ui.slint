@@ -36,8 +36,10 @@ export { PcTools, ToolRow }
 import { BookRun, VolumeTile } from "book_shelf.slint";
 import { Av, AvRow, AvField, PerformerView } from "performers.slint";
 export { Av, AvRow, AvField }
-import { WorkEdit, WorkEditor, FavoriteBrowser, WorkEntry, AvInbox, AvInboxItem, AvInboxRow } from "work_editor.slint";
+import { WorkEdit, WorkEditor, WorkEntry, AvInbox, AvInboxItem, AvInboxRow } from "work_editor.slint";
 export { WorkEdit, WorkEntry, AvInbox, AvInboxItem, AvInboxRow }
+import { FavoriteBrowser, FavoriteHub } from "favorites.slint";
+export { FavoriteHub }
 import { AvJacket } from "av_jacket.slint";
 export { AvJacket }
 import { WorkShelf, WorkTile, WorkSection, WorkPosition, ShelfMemory, ShelfMode, ShelfOrder } from "work_shelf.slint";
@@ -93,7 +95,7 @@ export struct Day {
     top: length, left: length, width: length, height: length, tiles: [Tile]
 }
 
-import { Action, Toolbar, ScrollRail, Tick } from "controls.slint";
+import { Action, Toolbar, ScrollRail, Tick, WindowActions } from "controls.slint";
 import { Archive, ArchiveNav, ArchiveChip, ArchiveCrumb, ArchiveSibling, ArchiveTile, ArchiveSlot, ArchiveTag, ArchiveTags, ArchivePage, ArchiveIndex, ArchiveViewer } from "archive.slint";
 export { Archive, ArchiveNav, ArchiveChip, ArchiveCrumb, ArchiveSibling, ArchiveTile, ArchiveSlot, ArchiveTag }
 import { ViewerControls, VideoControls } from "viewer_controls.slint";
@@ -355,6 +357,8 @@ export component Trial inherits Window {
         keys.focus();
     }
     private property <bool> favorite-page: WorkEdit.opened && WorkEdit.page == "favorite-grid";
+    // The grid stays behind the forms opened from it.
+    private property <bool> favorite-shown: WorkEdit.opened && FavoriteHub.browsing;
     function leave-favorites() -> bool {
         if !favorite-page { return true; }
         if WorkEdit.busy { return false; }
@@ -1921,7 +1925,7 @@ export component Trial inherits Window {
                 y: 28px + i * Graphite.row-height;
                 width: parent.width - 17px; label: item.name; glyph: item.icon;
                 count: root.work-counts.length > item.category ? root.work-counts[item.category] : -1;
-                checkable: true; active: !root.favorite-page && !ReleaseHub.opened && !shelf.showcase && item.category == root.work-category;
+                checkable: true; active: !root.favorite-shown && !ReleaseHub.opened && !shelf.showcase && item.category == root.work-category;
                 trigger => {editions.close();if shelf.showcase {shelf.exhibit();}if Av.shown && item.category == 4 {Av.clear();}root.choose-works(item.category);}
                 shortcut(e) => {shelf.key(e.text)}
             }
@@ -1929,7 +1933,7 @@ export component Trial inherits Window {
             CollectionLink {
                 y: 192px; width: parent.width - 17px;
                 label: "쇼케이스"; glyph: "M7 1Q7 8 1 8Q7 8 7 15Q7 8 13 8Q7 8 7 1 M13 1V6 M10.5 3.5H15.5";
-                checkable: true; active:!root.favorite-page && !ReleaseHub.opened && shelf.showcase;
+                checkable: true; active:!root.favorite-shown && !ReleaseHub.opened && shelf.showcase;
                 trigger=>{if !root.leave-favorites() {return;}editions.close();Av.clear();shelf.exhibit();keys.focus();}
                 shortcut(e)=>{shelf.key(e.text)}
             }
@@ -1942,7 +1946,7 @@ export component Trial inherits Window {
             if favorites: CollectionLink {
                 y: 224px; width: parent.width - 17px;
                 label: "최애 캐릭터"; glyph: "M8 14L2 8C-1 4 4 0 8 4C12 0 17 4 14 8Z";
-                checkable: true; active:root.favorite-page;
+                checkable: true; active:root.favorite-shown;
                 trigger=>{if root.favorite-page {return;}editions.close();shelf.close-menu();Av.clear();WorkEdit.act("favorite-index","");keys.focus();}
                 shortcut(e)=>{shelf.key(e.text)}
             }
@@ -2834,7 +2838,7 @@ export component Trial inherits Window {
         editable: WorkEdit.available && root.allow-asset-edit && !root.private-mode;
         inbox => {editions.close();Av.clear();WorkEdit.act("av-inbox","");}
         add => {WorkEdit.act("new",root.work-category==1 ? "manga" : root.work-category==2 ? "game" : root.work-category==4 ? "av" : "movie");}
-        visible: root.works-open && !root.favorite-page && !root.private-mode;
+        visible: root.works-open && !root.favorite-shown && !root.private-mode;
         x: sidebar.width; y: 0px; width: parent.width - self.x; height: parent.height;
         compact: sidebar.collapsed; sections:root.work-sections;
         pack(sections,cols,stride,spines)=>{root.pack-shelves(sections,cols,stride,spines)}
@@ -2860,14 +2864,13 @@ export component Trial inherits Window {
         maximize => {root.maximized = !root.maximized;}
         quit => {root.close();}
     }
-    if root.favorite-page && !root.private-mode: FavoriteBrowser {
+    if root.favorite-shown && !root.private-mode: FavoriteBrowser {
         x:sidebar.width; y:0px; width:parent.width - self.x; height:parent.height;
-        for name[i] in ["창 최소화",root.maximized ? "이전 크기로" : "창 최대화","창 닫기"]: Action {
-            x:parent.width - 108px + i * 36px; y:12px; width:36px; height:Graphite.tool-height;
-            label:name; icon-only:true;
-            icon:i == 0 ? "M3 8H13" : i == 2 ? "M3.5 3.5L12.5 12.5 M12.5 3.5L3.5 12.5" :
-                root.maximized ? "M2 5H11V14H2Z M5 5V2H14V11H11" : "M3.5 3.5H12.5V12.5H3.5Z";
-            trigger=>{if i == 0 {root.minimized=true;} else if i == 1 {root.maximized=!root.maximized;} else {root.close();}}
+        privacy => {root.toggle-privacy();}
+        open-work(id) => {WorkEdit.act("close","");if !WorkEdit.opened {root.show-work(-1,id);}}
+        WindowActions {
+            x:parent.width - self.width; y:0px; expanded:root.maximized;
+            minimize => {root.minimized=true;} maximize => {root.maximized=!root.maximized;} quit => {root.close();}
         }
     }
     archive-page := ArchivePage {

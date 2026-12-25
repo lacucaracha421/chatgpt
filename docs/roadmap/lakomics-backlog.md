@@ -18,7 +18,7 @@ Use the [tracking guide](../agents/issue-tracker.md) for new requests. See the [
 <a id="favorite-characters-001"></a>
 ## FAVORITE-CHARACTERS-001 — Redesign the favorite characters screen in Collections (2026-12-25)
 
-`PLANNED` — Requested by the user. The present screen shows four move arrows under every card, square thumbnails and a second rail, and a card opens the edit form instead of a profile. The [mockup](../prototypes/fav-characters-20261225/index.html) offers two layouts: A, a portrait card grid with a profile panel and drag reordering (recommended), and B, a one-character stage with a filmstrip. Wait for the user's choice, then build the PC screen first and bring the tablet along.
+`PARTIAL` — Requested by the user. The old screen had four move arrows under every card, square thumbnails and a second rail, and a card opened the edit form instead of a profile. The user chose layout A of the [mockup](../prototypes/fav-characters-20261225/index.html): a portrait card grid with a profile panel and drag reordering. Leave out anything that tracks birthdays, such as upcoming lists or countdowns. The PC screen was built and passed the generated-data checks on 2026-12-25. Check it with the real list after the next install. The tablet follows.
 
 <a id="theme-cassettepunk-001"></a>
 ## THEME-CASSETTEPUNK-001 — Pure Charcoal Cassettepunk theme & Top Deck shell (2026-12-02)
