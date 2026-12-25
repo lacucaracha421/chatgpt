@@ -1,6 +1,6 @@
 # Server tests on Windows
 
-The Cloud API is developed and tested on Windows. Production still runs on Linux, and `posix_catalog.py` and `posix_encoder.py` run only there, so check them on the Linux stage before a deployment. Use a prepared Windows Python environment and a local volume that supports hard links and byte-range locking. Catalog writers take shared locks. Cleanup takes an exclusive lock and retains files in use for a later pass. Run tests against disposable fixtures.
+The Cloud API is developed and tested on Windows. Production still runs on Linux, and `posix_catalog.py` and `posix_encoder.py` run only there. [A GitHub run](../../../.github/workflows/server-tests.yml) covers them: it tests the server on Linux whenever a push to `main` changes the server or its shared fixtures, and GitHub reports a failure to the person who pushed. A deployment from work that is not pushed yet still needs the Linux stage check. [requirements-test.txt](../requirements-test.txt) lists the packages that run needs. Use a prepared Windows Python environment and a local volume that supports hard links and byte-range locking. Catalog writers take shared locks. Cleanup takes an exclusive lock and retains files in use for a later pass. Run tests against disposable fixtures.
 
 From the repository root in PowerShell 7.2 or later, run
 

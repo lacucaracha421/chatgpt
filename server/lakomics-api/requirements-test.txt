@@ -1,0 +1,6 @@
+# What the server tests need on a clean machine, such as the GitHub test run.
+-r requirements-image-thumbnails.txt
+boto3==1.43.83
+fastapi==0.141.1
+httpx==0.28.1
+uvicorn==0.52.4

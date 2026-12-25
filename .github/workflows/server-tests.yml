@@ -1,0 +1,48 @@
+name: Server tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "server/lakomics-api/**"
+      - "tests/fixtures/**"
+      - "_tools/app/src-tauri/src/library/fixtures/**"
+      - "_tools/app/src-tauri/src/library/folder_appearance.rs"
+      - "_tools/app/src/collections/avLimits.json"
+      - ".github/workflows/server-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-tests
+  cancel-in-progress: true
+
+jobs:
+  server:
+    # Production runs on Linux; Windows is covered by scripts/check-project.ps1.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            server/lakomics-api
+            tests/fixtures
+            _tools/app/src-tauri/src
+            _tools/app/src-tauri/migrations
+            _tools/app/src/collections
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: server/lakomics-api/requirements*.txt
+      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg
+      - run: python -m pip install -r requirements-test.txt
+        working-directory: server/lakomics-api
+      - run: |
+          export LAKOMICS_FFMPEG="$(command -v ffmpeg)" LAKOMICS_FFPROBE="$(command -v ffprobe)"
+          python -W ignore -B -m tests.parallel
+        working-directory: server/lakomics-api
