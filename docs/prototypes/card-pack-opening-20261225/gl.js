@@ -261,7 +261,7 @@ void main(){
     // Glitter in the top tiers.
     if(uTier>2.5){ vec2 gp=vUv*vec2(630.,880.)*.36; float gh=hash(floor(gp)); float tw=pow(max(0.,1.-abs(fract(gh*7.+tilt.x*3.3+tilt.y*2.7)-.5)*5.),3.); col+=rb*step(.955,gh)*tw*holo*(.8+L)*.9; }
     // Metal leaf takes its colour from the print.
-    float leaf=m.b*(1.-body); vec3 metal=inkc*(.56+env*.92)+pow(L,2.)*.16; metal=mix(metal,metal*(.72+.55*spectrum(u.x+u.y+tilt.x*1.7)),uTier>4.5?.30:.08); col=mix(col,metal,leaf);
+    float leaf=m.b*(1.-body); vec3 metal=inkc*(.56+env*.92)+pow(L,2.)*.16; metal=mix(metal,metal*(.72+.55*spectrum(u.x+u.y+tilt.x*1.7)),.08); col=mix(col,metal,leaf);
     // Clear coat, none on matte paper.
     float fres=pow(1.-max(dot(N0,E),0.),4.); float coat=uTier<.5?.012:.040; col+=envFlat*(coat+fres*.30);
     col+=uTint*uGlow*smoothstep(-34.,0.,sd)*.9;

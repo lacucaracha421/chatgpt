@@ -26,6 +26,7 @@
     <button id="skip" hidden>연출 건너뛰기</button>
     <div id="choose" hidden><button id="all">전체 선택</button><button id="keep" class="main"></button></div>
   </div>
+  <div id="face" class="seg" role="group" aria-label="카드 시안"><button data-face="now">지금</button><button data-face="type">A 레터링</button><button data-face="frame">B 프레임</button><button data-face="ink">C 잉크</button></div>
   <label id="trial" hidden>시안용 결과 <select id="best"><option value="lr">LR 포함</option><option value="ur">UR 포함</option><option value="ssr">SSR까지</option><option value="sr">SR까지</option></select></label>
   <p id="loading">팩을 준비하는 중</p>
 </main>
@@ -33,6 +34,7 @@
 <script src="gl.js"></script>
 <script src="print.js"></script>
 <script src="cards.js"></script>
+<script src="faces.js"></script>
 <script src="stage.js"></script>
 </body>
 </html>

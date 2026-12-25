@@ -32,6 +32,16 @@ The `카드 디자인` tab shows all six tiers. Hover to tilt, click to enlarge 
 
 A script that sets `window.REAL = { cards, pack }` and `window.ART` (name to data URI) before `stage.js` replaces the sample art. Without a `cut` picture an SSR, UR or LR card shows full art. Copies made with library pictures stay in the ignored `.tmp/` folder and are never committed.
 
+## Card face directions
+
+`faces.js` holds three card face directions. Every tier has its own composition, lettering and material.
+
+- A lettering (`type`): the name grows from a caption to the scenery behind the figure.
+- B frame (`frame`): the window opens tier by tier until the figure steps out of it.
+- C ink (`ink`): one ink, tinted inks, full colour with a spot plate, foil, gold on black, engraved gold.
+
+The switch in the top left (or `?face=now|type|frame|ink`) swaps every card; `now` is the earlier face from `cards.js`.
+
 ## Files
 
 | File | Content |
